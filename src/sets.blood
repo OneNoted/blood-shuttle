@@ -1,0 +1,121 @@
+namespace shuttle
+
+@derive(Copy)
+struct TermSet {
+    bits: [u64;9] = [0;9]
+}
+
+fn singleton(token: u64) -> TermSet {
+    let set = TermSet {}
+    set.bits[token/64] = 1u64 << (token%64)
+    set
+}
+
+fn member(set: TermSet, token: u64) -> bool {
+    (set.bits[token/64] & (1u64 << (token%64))) != 0
+}
+
+fn include(mut set: TermSet, other: TermSet) -> bool {
+    let changed = false
+    for i in 0..9 {
+        let n = set.bits[i] | other.bits[i]
+        if n == set.bits[i] { continue }
+        set.bits[i] = n
+        changed = true
+    }
+    changed
+}
+
+struct Analysis {
+    nullable: Vec<bool>
+    first: Vec<TermSet> = []
+    follow: Vec<TermSet> = []
+}
+
+fn propagate(mut sets: Vec<TermSet>, edges: Vec<Vec<u64>>) {
+    let queue: Vec<u64> = []
+    let pending: Vec<bool> = []
+    for i in 0..sets.len() {
+        pending.push(true)
+        queue.push(i)
+    }
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let source = queue[cursor]
+        cursor += 1
+        pending[source] = false
+        let sent = sets[source]
+        for target in edges[source] {
+            if include(mut sets[target],sent) && !pending[target] {
+                queue.push(target)
+                pending[target] = true
+            }
+        }
+    }
+}
+
+fn first_follow(g: Grammar) -> Analysis {
+    let a = Analysis { nullable: derives(g,false) }
+    let first_edges: Vec<Vec<u64>> = []
+    let follow_edges: Vec<Vec<u64>> = []
+    for i in 0..g.names.len() {
+        a.first.push(if i < g.terminals { singleton(i) } else { TermSet {} })
+        a.follow.push(TermSet {})
+        first_edges.push([])
+        follow_edges.push([])
+    }
+    for rule in g.rules {
+        for id in rule.body {
+            if rule.head != id { first_edges[id].push(rule.head) }
+            if !a.nullable[id] { break }
+        }
+    }
+    propagate(mut a.first,first_edges)
+    a.follow[g.terminals] = singleton(0)
+    for rule in g.rules {
+        let suffix = TermSet {}
+        let empty = true
+        let pos = rule.body.len()
+        while pos > 0 {
+            pos -= 1
+            let id = rule.body[pos]
+            if id >= g.terminals {
+                let _ = include(mut a.follow[id],suffix)
+                if empty && rule.head != id { follow_edges[rule.head].push(id) }
+            }
+            if a.nullable[id] { let _ = include(mut suffix,a.first[id]) }
+            else { suffix = a.first[id]; empty = false }
+        }
+    }
+    propagate(mut a.follow,follow_edges)
+    a
+}
+
+pub struct SymbolSets {
+    symbol: str
+    nullable: bool
+    first: Vec<str>
+    follow: Vec<str>
+}
+
+fn terminals_in(g: Grammar, set: TermSet) -> Vec<str> {
+    let names: Vec<str> = []
+    for i in 0..g.terminals {
+        if member(set,i) { names.push(g.names[i].clone()) }
+    }
+    names
+}
+
+pub fn sets(g: Grammar) -> Vec<SymbolSets> {
+    let a = first_follow(g)
+    let result: Vec<SymbolSets> = []
+    for i in g.terminals+1..g.names.len() {
+        result.push(SymbolSets {
+            symbol: g.names[i].clone()
+            nullable: a.nullable[i]
+            first: terminals_in(g,a.first[i])
+            follow: terminals_in(g,a.follow[i])
+        })
+    }
+    result
+}

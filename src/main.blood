@@ -1,11 +1,21 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words|check GRAMMAR\n       shuttle lex|all GRAMMAR INPUT\n       shuttle scan GRAMMAR TEXT"
+    "usage: shuttle words|check|sets GRAMMAR\n       shuttle lex|all GRAMMAR INPUT\n       shuttle scan GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
+    if args.len() == 2 && args[0] == "sets" {
+        let text = std.sys.Fs.read_text(args[1])?
+        return try {
+            std.sys.Stdio.println(std.json.encode(sets(grammar(text)?)))
+            0u8
+        } catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
+            2u8
+        } }
+    }
     if args.len() == 2 && args[0] == "words" {
         let text = std.sys.Fs.read_text(args[1])?
         return try {
