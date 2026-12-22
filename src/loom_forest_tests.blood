@@ -1,0 +1,34 @@
+namespace shuttle
+
+test "Each committed trace prefix forms a forest with one root per stack entry" {
+    let p = compile("%skip S / +/; s: open \"x\" inner \"y\" close; open: %empty; inner: \"λ\"*; close: %empty;")?
+    let text = "  x λλ  y "
+    let image = web_image(p)
+    let input = as_bytes(text)
+    let tape: [u32;128] = [0;128]
+    let log: [u32;256] = [0;256]
+    let nodes: [u32;128] = [0;128]
+    assert loom.scan(image.view_of(),input.view_of(),mut tape) == 0u32
+    assert loom.run_table(image.view_of(),tape,mut log) == 0u32
+    for i in 0..log[0].to_u64()+1 {
+        assert loom.forest(image.view_of(),tape,log,i.to_u32(),mut nodes) == 0u32
+        let expected = if i == 0 { 0u32 } else { log[4+(i-1)*7+5] }
+        assert nodes[1] == expected
+        let roots: u32 = 0
+        for j in 0..nodes[0].to_u64() {
+            if nodes[2+j*5] == nodes[0] { roots += 1u32 }
+        }
+        assert roots == expected
+    }
+    let tree = parse(p,text)?
+    assert tree.nodes.len() == nodes[0].to_u64()
+    for i in 0..tree.nodes.len() {
+        let n = tree.nodes[i]
+        let j = 2+i*5
+        assert nodes[j+1].to_u64() == n.start && nodes[j+2].to_u64() == n.end
+        assert nodes[j+3].to_u64() == n.symbol && nodes[j+4].to_u64() == n.rule
+        for child in n.children { assert nodes[2+5*child].to_u64() == i }
+    }
+    log[10] = 4294967295u32
+    assert loom.forest(image.view_of(),tape,log,log[0],mut nodes) == 14u32
+}

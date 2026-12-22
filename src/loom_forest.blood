@@ -1,0 +1,79 @@
+namespace loom
+
+fn collect_children(log: [u32], mut nodes: [u32], id: u64, width: u64) -> bool {
+    let cursor = id
+    let dest = 2+5*id
+    let first = nodes[dest+1]
+    let end = first
+    for _ in 0..width {
+        if cursor == 0 { return false }
+        let source = 2+(cursor-1)*5
+        if nodes[source] != nodes[0] { return false }
+        nodes[source] = id.to_u32()
+        if nodes[source+1] != nodes[source+2] {
+            if first == end { end = nodes[source+2] }
+            first = nodes[source+1]
+        }
+        let prev = log[4+(cursor-1)*7+6].to_u64()
+        if prev >= cursor { return false }
+        cursor = prev
+    }
+    nodes[dest+1] = first
+    nodes[dest+2] = end
+    cursor == log[4+id*7+6].to_u64()
+}
+
+fn materialize(a: [u32], tape: [u32], log: [u32], i: u64, mut nodes: [u32]) -> bool {
+    let row = 4+7*i
+    let slot = log[row+4].to_u64()
+    let kind = log[row]
+    let rule = log[row+3]
+    if slot > tape[0].to_u64() { return false }
+    let eof = slot == tape[0].to_u64()
+    let input = 4+5*slot
+    let dest = 2+5*i
+    let start = if eof { tape[1] } else { tape[input+1] }
+    nodes[dest] = nodes[0]
+    nodes[dest+1] = start
+    nodes[dest+4] = rule
+    if kind == 1u32 {
+        if eof || rule != 0u32 || log[row+6].to_u64() != i { return false }
+        let symbol = tape[input]
+        if symbol == 0u32 || symbol >= a[2] || tape[input+2] <= start { return false }
+        nodes[dest+2] = tape[input+2]
+        nodes[dest+3] = symbol
+    } else {
+        if kind != 2u32 || rule == 0u32 || rule >= a[4] { return false }
+        let r = a[9].to_u64()+2*rule.to_u64()
+        let width = a[r+1].to_u64()
+        if width > nodes[1].to_u64() { return false }
+        if !collect_children(log,mut nodes,i,width) { return false }
+        nodes[dest+3] = a[r]
+        nodes[1] -= width.to_u32()
+    }
+    nodes[1] += 1u32
+    nodes[1] == log[row+5]
+}
+
+@export("forest")
+pub fn forest(a: [u32], tape: [u32], log: [u32], count: u32, mut nodes: [u32]) -> u32 {
+    let check = verify(a)
+    if check != 0u32 { return check }
+    if tape.len() < 4 || log.len() < 4 || nodes.len() < 2 { return 6u32 }
+    if tape[0] > 65536u32 || 4+tape[0].to_u64()*5 > tape.len() { return 14u32 }
+    if log[0] > 131072u32 || count > log[0] || 4+count.to_u64()*7 > log.len() { return 14u32 }
+    let n = count.to_u64()
+    let accepted = n > 0 && log[4+(n-1)*7] == 3u32
+    if accepted {
+        if count != log[0] { return 14u32 }
+        n -= 1
+    }
+    if nodes.len() < 2+5*n { return 6u32 }
+    nodes[0] = n.to_u32()
+    nodes[1] = 0u32
+    for i in 0..n {
+        if !materialize(a,tape,log,i,mut nodes) { return 14u32 }
+    }
+    if accepted && nodes[1] != 1u32 { return 14u32 }
+    0u32
+}
