@@ -1,0 +1,31 @@
+namespace measure
+
+test "SI scales preserve case and resolve complete names before prefixes" {
+    let db = registry()
+    assert resolve(db,"kg")?.value == 1.0
+    assert resolve(db,"min")?.value == 60.0
+    assert resolve(db,"mm")?.value == 0.001 && resolve(db,"Mm")?.value == 1000000.0
+    assert resolve(db,"dam")?.value == 10.0 && resolve(db,"uF")?.value == 1e-6
+    assert try { let _ = resolve(db,"kkm")?; false } catch { _ => true }
+}
+
+test "Electrical and mechanical definitions lead to the same energy unit" {
+    let db = registry()
+    let power = multiply(resolve(db,"V")?,resolve(db,"A")?,false)?
+    assert power == resolve(db,"W")?
+    assert multiply(resolve(db,"V")?,resolve(db,"Ah")?,false)? == resolve(db,"Wh")?
+    let joule = multiply(resolve(db,"N")?,resolve(db,"m")?,false)?
+    assert convert(resolve(db,"kWh")?,joule)? == 3600000.0
+    assert convert(resolve(db,"lb")?,resolve(db,"oz")?)? == 16.0
+}
+
+test "Custom units have local scope and cannot replace implicit or standard names" {
+    let db = registry()
+    let crate = multiply(Quantity { value: 12.0 },resolve(db,"kg")?,false)?
+    define(mut db,"crate",crate)?
+    assert resolve(db,"crate")? == crate
+    assert try { let _ = resolve(registry(),"crate")?; false } catch { _ => true }
+    assert try { define(mut db,"km",crate)?; false } catch { _ => true }
+    assert try { define(mut db,"bad",Quantity {})?; false } catch { _ => true }
+    assert try { let _ = convert(crate,resolve(db,"m")?)?; false } catch { _ => true }
+}
