@@ -16,6 +16,7 @@ pub struct Token {
 
 fn build_lexer(spec: Specification) -> Lexer fails { Problem } {
     let nfa = Nfa {}
+    if spec.rules.len() > 0 && spec.tokens.len() == 0 { let _ = new_state(mut nfa,0)? }
     let names = ["$"]
     let ignored = [false]
     for token in spec.tokens {

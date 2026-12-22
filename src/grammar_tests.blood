@@ -1,0 +1,29 @@
+namespace shuttle
+
+test "Augment the selected start and resolve forward references" {
+    let g = grammar("%start list; other: \"x\"; list: item item; item: \"y\" | %empty;")?
+    assert g.names[g.start] == "list" && g.rules[0].head == g.terminals && g.rules[0].body[0] == g.start
+    assert g.warnings.len() == 2 && derives(g,false)[g.start]
+    let first = g.rules[2].body[0]
+    assert g.names[first] == "item" && g.heads[first].len() == 2
+}
+
+test "Reachable infinite recursion fails while seeded left recursion is productive" {
+    let g = grammar("line: line \"x\" | item; item: %empty; unused: unused;")?
+    assert g.warnings.len() == 1 && g.warnings[0].contains("unused")
+    let bad = try { let _ = grammar("line: a; a: b; b: a;")?; false }
+              catch { Problem { at, why } => at == 6 && why.contains("finite") }
+    assert bad
+}
+
+test "Invalid start, skipped references, duplicate rules and missing symbols are diagnosed" {
+    for s in ["%token A \"x\"; A: A;","%start bad; s: \"x\";","%skip A \"x\"; s: A;","s: a;","s: \"x\" | \"x\" @other;","%token ID /a/; %start ID; a: ID;"] {
+        let bad = try { let _ = grammar(s)?; false } catch { Problem { at, why } => at <= s.len() && why != "" }
+        assert bad
+    }
+}
+
+test "Empty-only languages require no visible tokens" {
+    let l = lexer("s: %empty;")?
+    assert tokenize(l,"",false)?.len() == 0
+}

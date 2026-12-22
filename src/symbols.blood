@@ -1,0 +1,70 @@
+namespace shuttle
+
+fn reachable(g: Grammar) -> Vec<bool> {
+    let reached: Vec<bool> = []
+    for _ in g.names { reached.push(false) }
+    reached[g.terminals] = true
+    let queue = [g.terminals]
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let symbol = queue[cursor]
+        cursor += 1
+        for rule in g.heads[symbol] {
+            for id in g.rules[rule].body {
+                if reached[id] { continue }
+                reached[id] = true
+                if id >= g.terminals { queue.push(id) }
+            }
+        }
+    }
+    reached
+}
+
+fn derives(g: Grammar, allow_tokens: bool) -> Vec<bool> {
+    let ready: Vec<bool> = []
+    let uses: Vec<Vec<u64>> = []
+    let pending: Vec<u64> = []
+    let queue: Vec<u64> = []
+    for i in 0..g.names.len() {
+        ready.push(i < g.terminals && allow_tokens)
+        uses.push([])
+    }
+    for i in 0..g.rules.len() {
+        let n: u64 = 0
+        for id in g.rules[i].body {
+            if ready[id] { continue }
+            uses[id].push(i)
+            n += 1
+        }
+        pending.push(n)
+        if n == 0 { queue.push(i) }
+    }
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let head = g.rules[queue[cursor]].head
+        cursor += 1
+        if ready[head] { continue }
+        ready[head] = true
+        for rule in uses[head] {
+            pending[rule] -= 1
+            if pending[rule] == 0 { queue.push(rule) }
+        }
+    }
+    ready
+}
+
+fn check_symbols(mut g: Grammar, spec: Specification) fails { Problem } {
+    let used = reachable(g)
+    let productive = derives(g,true)
+    for i in 1..g.names.len() {
+        if i == g.terminals { continue }
+        let name = g.names[i]
+        if !used[i] {
+            if i < g.terminals && spec.tokens[i-1].skip { continue }
+            g.warnings.push("unreachable symbol '$name'")
+        } else if !productive[i] {
+            let at = g.rules[g.heads[i][0]].at
+            fail Problem { at: at, why: "'$name' has no finite derivation" }
+        }
+    }
+}
