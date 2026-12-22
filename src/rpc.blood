@@ -26,6 +26,7 @@ fn capabilities() -> str {
     providers.push(",\"renameProvider\":{\"prepareProvider\":true}")
     providers.push(",\"documentFormattingProvider\":true,\"foldingRangeProvider\":true")
     providers.push(",\"semanticTokensProvider\":${highlight_provider()}")
+    providers.push(",\"completionProvider\":{\"triggerCharacters\":[\"%\",\"@\",\":\",\"|\"]}")
     "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{$providers,\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
 }
 

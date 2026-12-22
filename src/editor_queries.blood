@@ -94,6 +94,7 @@ fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } 
     let i = buffer_id(ws,uri) ?? fail Problem { at: 0, why: "document not open" }
     let doc = ws.buffers[i]
     if !doc.synchronized { fail Problem { at: 0, why: "document out of sync" } }
+    if method == "textDocument/completion" { return complete_document(doc,params)? }
     if doc.source is .Some(index) {
         if method == "textDocument/semanticTokens/full" { return "{\"data\":${std.json.encode(highlight(index)?)} }" }
         if method == "textDocument/formatting" { return format_document(index,params)? }
@@ -104,6 +105,7 @@ fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } 
 }
 
 fn editor_method(method: str) -> bool {
+    method == "textDocument/completion" ||
     method == "textDocument/semanticTokens/full" ||
     method == "textDocument/formatting" || method == "textDocument/foldingRange" ||
     method == "textDocument/prepareRename" || method == "textDocument/rename" ||
