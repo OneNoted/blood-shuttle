@@ -39,3 +39,6 @@ run = "python tools/ebnf.py"
 
 [tasks.bootstrap]
 run = "python tools/bootstrap.py"
+
+[tasks.prefix]
+run = "python tools/prefix.py"
