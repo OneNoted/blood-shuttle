@@ -1,0 +1,68 @@
+namespace config
+
+pub struct File {
+    doc: shuttle.Concrete
+    labels: Vec<str> = []
+    fields: Map<str,u64> = Map.new<str,u64>()
+    keys: Map<u64,str> = Map.new<u64,str>()
+}
+
+fn decode_string(doc: shuttle.Concrete, id: u64) -> str fails { shuttle.Problem } {
+    let raw = shuttle.node_text(doc,id)?
+    std.json.decode<str>(raw) ?? fail shuttle.Problem { at: doc.tree.nodes[id].start, why: "invalid JSON string" }
+}
+
+pub fn open_file(p: shuttle.Parser, input: str) -> File fails { shuttle.Problem } {
+    if input.len() > 1048576 { fail shuttle.Problem { at: 0, why: "configuration exceeds 1 MiB" } }
+    let file = File { doc: shuttle.concrete(p,input,true)? }
+    for id in 0..file.doc.tree.nodes.len() {
+        let node = file.doc.tree.nodes[id]
+        let label = p.grammar.rules[node.rule].label
+        file.labels.push(label.clone())
+        if label == "string" { let _ = decode_string(file.doc,id)? }
+        if label != "entry" { continue }
+        let parent = file.doc.links[id].parent ?? fail shuttle.Problem { at: node.start, why: "orphan member" }
+        let name = decode_string(file.doc,node.children[0])?
+        let key = "$parent:$name"
+        if file.fields.lookup(key).is_some() {
+            fail shuttle.Problem { at: node.start, why: "duplicate object key ${std.json.encode(name)}" }
+        }
+        file.fields.insert(key,id)
+        file.keys.insert(id,name)
+    }
+    file
+}
+
+fn count_items(file: File, id: u64) -> u64 {
+    (file.doc.tree.nodes[id].children.len()-1)/2
+}
+
+fn select_child(file: File, id: u64, part: str) -> u64 fails { shuttle.Problem } {
+    let node = file.doc.tree.nodes[id]
+    let kind = file.labels[id]
+    if kind == "object" {
+        let key = "$id:$part"
+        let member = file.fields.lookup(key) ?? fail shuttle.Problem { at: node.start, why: "missing key ${std.json.encode(part)}" }
+        return file.doc.tree.nodes[member].children[2]
+    }
+    if kind == "array" {
+        let n = array_slot(part,count_items(file,id),false,node.start)?
+        return node.children[1+2*n]
+    }
+    fail shuttle.Problem { at: node.start, why: "cannot descend through a $kind" }
+}
+
+fn lookup_parts(file: File, parts: Vec<str>, length: u64) -> u64 fails { shuttle.Problem } {
+    let id = file.doc.tree.root
+    for i in 0..length { id = select_child(file,id,parts[i])? }
+    id
+}
+
+pub fn locate(file: File, path: str) -> u64 fails { shuttle.Problem } {
+    let parts = pointer(path)?
+    lookup_parts(file,parts,parts.len())?
+}
+
+pub fn get(file: File, path: str) -> str fails { shuttle.Problem } {
+    shuttle.node_text(file.doc,locate(file,path)?)?
+}

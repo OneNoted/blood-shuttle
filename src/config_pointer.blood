@@ -1,0 +1,59 @@
+namespace config
+
+pub fn escape(raw: str) -> str {
+    let output = ""
+    let pos: u64 = 0
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c != '~' && c != '/' { continue }
+        output.push(raw[pos..i])
+        output.push(if c == '~' { "~0" } else { "~1" })
+        pos = i+1
+    }
+    output.push(raw[pos..raw.len()])
+    output
+}
+
+fn segment(raw: str) -> str fails { shuttle.Problem } {
+    let output = ""
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        i += 1
+        if c != '~' { continue }
+        output.push(raw[pos..i-1])
+        if i >= raw.len() || (raw.byte(i) != '0' && raw.byte(i) != '1') {
+            fail shuttle.Problem { at: 0, why: "expected ~0 or ~1 in JSON pointer" }
+        }
+        output.push(if raw.byte(i) == '0' { "~" } else { "/" })
+        i += 1
+        pos = i
+    }
+    output.push(raw[pos..raw.len()])
+    output
+}
+
+pub fn pointer(path: str) -> Vec<str> fails { shuttle.Problem } {
+    if path == "" { return [] }
+    if !path.starts_with("/") { fail shuttle.Problem { at: 0, why: "expected a JSON pointer starting with /" } }
+    if path.len() > 16384 { fail shuttle.Problem { at: 0, why: "pointer exceeds 16 KiB" } }
+    let parts: Vec<str> = []
+    for part in path[1..path.len()].split("/") {
+        if parts.len() >= 256 { fail shuttle.Problem { at: 0, why: "pointer exceeds 256 segments" } }
+        parts.push(segment(part)?)
+    }
+    parts
+}
+
+fn array_slot(part: str, size: u64, append: bool, at: u64) -> u64 fails { shuttle.Problem } {
+    if append && part == "-" { return size }
+    let error = shuttle.Problem { at: at, why: "invalid array index '$part'" }
+    if part.len() == 0 || (part.len() > 1 && part.byte(0) == '0') { fail error }
+    for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { fail error } }
+    let n = std.text.parse_u64(part) ?? fail error
+    if n > size || (n == size && !append) {
+        fail shuttle.Problem { at: at, why: "index $n outside array of size $size" }
+    }
+    n
+}

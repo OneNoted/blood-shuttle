@@ -1,0 +1,16 @@
+%parser lalr;
+%skip Space /[ \t\r\n]+/;
+%skip Line /\/\/[^\r\n]*/;
+%skip Block /\/\*([^*]|\*+[^*\/])*\*+\//;
+%token String /"([^"\\\x00-\x1f]|\\(["\\\/bfnrt]|u[0-9A-Fa-f]{4}))*"/;
+%token Number /-?(0|[1-9]\d*)(\.\d+)?([Ee][+-]?\d+)?/;
+%start value;
+
+value: String @string
+    | Number @number
+    | "true" @true
+    | "false" @false
+    | "null" @null
+    | "{" %list(member, ",", trailing) "}" @object
+    | "[" %list(value, ",", trailing) "]" @array;
+member: String ":" value @entry;

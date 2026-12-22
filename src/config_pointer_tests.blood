@@ -1,0 +1,35 @@
+namespace config
+
+test "Pointers decode escaped delimiters once and retain empty segments" {
+    assert pointer("")? == []
+    assert pointer("/")? == [""]
+    assert pointer("/~01/a~1b//")? == ["~1","a/b","",""]
+    for raw in ["🍎","~/","a/b","百分",""] { assert pointer("/${escape(raw)}")? == [raw] }
+    for bad in ["#fragment","/~/","/~3","/a~"] {
+        assert try { let _ = pointer(bad)?; false } catch { _ => true }
+    }
+}
+
+test "Configuration indexing understands trailing commas, comments and decoded field names" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let input = "/* head */ {\"a/b\": [true, // line\n {\"\\u007e\":-0.12300e5,},],\"\":\"//\",}"
+        let file = open_file(p,input)?
+        assert get(file,"/a~1b/1/~0")? == "-0.12300e5"
+        assert get(file,"/")? == "\"//\""
+        assert get(file,"")?.starts_with("{")
+        for bad in ["/missing","/a~1b/00","/a~1b/-","/a~1b/2","/a~1b/0/key"] {
+            assert try { let _ = get(file,bad)?; false } catch { _ => true }
+        }
+    }
+}
+
+test "Duplicate decoded keys are rejected and equal keys in separate objects are allowed" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let dup = "{\"a\":1,\"\\u0061\":2}"
+        assert try { let _ = open_file(p,dup)?; false } catch { shuttle.Problem { at, why } => at == 7 && why.contains("duplicate") }
+        let file = open_file(p,"[{\"a\":1},{\"a\":2}]")?
+        assert get(file,"/1/a")? == "2"
+    }
+}
