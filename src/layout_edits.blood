@@ -5,16 +5,21 @@ pub struct Formatted {
     edits: Vec<Patch>
 }
 
+fn gap_boundary(text: str, i: u64) -> bool {
+    if i > 0 && i < text.len() && text.byte(i-1) == 13 && text.byte(i) == 10 { return false }
+    boundary(text,i)
+}
+
 fn gap_change(mut patches: Vec<Patch>, offset: u64, old: str, next: str) fails { Problem } {
     if old == next { return }
     if patches.len() >= 4096 { fail Problem { at: offset, why: "layout exceeds 4096 whitespace edits" } }
     let i: u64 = 0
     while i < old.len() && i < next.len() && old.byte(i) == next.byte(i) { i += 1 }
-    while !boundary(old,i) || !boundary(next,i) { i -= 1 }
+    while !gap_boundary(old,i) || !gap_boundary(next,i) { i -= 1 }
     let a = old.len()
     let b = next.len()
     while a > i && b > i && old.byte(a-1) == next.byte(b-1) { a -= 1; b -= 1 }
-    while !boundary(old,a) || !boundary(next,b) { a += 1; b += 1 }
+    while !gap_boundary(old,a) || !gap_boundary(next,b) { a += 1; b += 1 }
     patches.push(Patch { start: offset+i, end: offset+a, text: next[i..b] })
 }
 

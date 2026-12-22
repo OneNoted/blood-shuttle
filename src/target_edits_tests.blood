@@ -1,0 +1,30 @@
+namespace shuttle
+
+test "Target completion verifies insertions and replaces an unfinished literal" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let source = "[\"🎟\", tr"
+        let list = target_candidates(p,coordinates(source),source.len())?
+        assert list.items.len() == 1
+        let hit = list.items[0]
+        assert hit.label == "true" && hit.textEdit.newText == "true"
+        assert hit.textEdit.range.start.character == 7 && hit.textEdit.range.end.character == 9
+        let after = target_candidates(p,coordinates("[true"),5)?
+        let valid = false
+        for item in after.items { if item.label == "]" { valid = true } }
+        assert valid
+    }
+}
+
+test "Editor formatting handles mixed line endings without splitting CRLF" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let style = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let input = "[\n1, // line\r\n2\r\n]\r\n"
+        let map = coordinates(input)
+        let edits = target_format(p,style,map)?
+        let patches: Vec<Patch> = []
+        for edit in edits { patches.push(editor_patch(map,edit.range,edit.newText)?) }
+        assert splice_text(input,patches)? == "[\n  1,\n  // line\n  2\n]\n"
+    }
+}

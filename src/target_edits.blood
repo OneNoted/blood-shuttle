@@ -1,0 +1,50 @@
+namespace shuttle
+
+struct TargetEdit {
+    range: Range16
+    newText: str
+}
+
+struct TargetCandidate {
+    label: str
+    detail: str
+    textEdit: TargetEdit
+}
+
+struct TargetCandidates {
+    isIncomplete: bool = false
+    items: Vec<TargetCandidate> = []
+}
+
+fn target_candidates(p: Parser, map: Coordinates, at: u64) -> TargetCandidates fails { Problem } {
+    let start = at
+    let list = TargetCandidates {}
+    let viable = try { complete(p,map.text[0..at])? } catch {
+        Problem { at, why } => {
+            if at >= start || start-at > 256 || !boundary(map.text,at) { return list }
+            start = at
+            try { complete(p,map.text[0..start])? } catch { _ => return list }
+        }
+    }
+    let typed = map.text[start..at]
+    let span = editor_range(map,start,at)?
+    list.isIncomplete = viable.limited
+    for item in viable.candidates {
+        if !item.verified || !item.sample.starts_with(typed) { continue }
+        if list.items.len() >= 128 { list.isIncomplete = true; break }
+        let edit = TargetEdit { range: span, newText: item.insert.clone() }
+        list.items.push(TargetCandidate { label: item.sample.clone(), detail: item.name.clone(), textEdit: edit })
+    }
+    list
+}
+
+fn target_format(p: Parser, style: LayoutPolicy, map: Coordinates) -> Vec<TargetEdit> fails { Problem } {
+    let formatted = format_input(p,map.text,style)?
+    if formatted.source.len() > 65536 { fail Problem { at: 0, why: "formatted source exceeds editor limit" } }
+    let result: Vec<TargetEdit> = []
+    for edit in formatted.edits {
+        let span = editor_range(map,edit.start,edit.end)?
+        result.push(TargetEdit { range: span, newText: edit.text.clone() })
+    }
+    result
+}
