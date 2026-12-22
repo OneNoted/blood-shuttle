@@ -45,14 +45,15 @@ pub fn chart_report(parser: ContextFree, input: str) -> ChartReport fails { Prob
     out
 }
 
-fn general_command(grammar_path: str, input_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn general_command(mode: str, grammar_path: str, input_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let source = std.sys.Fs.read_text(grammar_path)?
     let parser = try { context_free(source)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(grammar_path,source,Problem { at: at, why: why })); return 2u8 }
     }
     let input = std.sys.Fs.read_text(input_path)?
     try {
-        std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?))
+        if mode == "forest" { std.sys.Stdio.println(std.json.encode(parse_forest(parser,input)?)) }
+        else { std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?)) }
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(input_path,input,Problem { at: at, why: why }))

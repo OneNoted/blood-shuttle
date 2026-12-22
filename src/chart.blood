@@ -19,6 +19,8 @@ struct Column {
 struct Chart {
     columns: Vec<Column> = []
     items: u64 = 0
+    recording: bool = false
+    links: Vec<Backlink> = []
     visits: u64 = 0
 }
 
@@ -45,6 +47,10 @@ fn advance_item(mut chart: Chart, start: u64, id: u64, end: u64) fails { Problem
     let next = chart.columns[start].items[id]
     next.dot += 1
     let _ = schedule(mut chart,end,next)?
+    if chart.recording {
+        if chart.links.len() >= 262144 { fail Problem { at: 0, why: "forest exceeds 262144 links" } }
+        chart.links.push(Backlink { item: next, split: start, end: end })
+    }
 }
 
 fn predict_item(mut chart: Chart, g: Grammar, at: u64, id: u64, symbol: u64) fails { Problem } {
@@ -83,8 +89,12 @@ fn chart_error(g: Grammar, expected: TermSet, token: Token) -> Problem {
 }
 
 fn earley(g: Grammar, tokens: Vec<Token>, end: u64) -> Chart fails { Problem } {
+    earley_chart(g,tokens,end,false)?
+}
+
+fn earley_chart(g: Grammar, tokens: Vec<Token>, end: u64, recording: bool) -> Chart fails { Problem } {
     if tokens.len() > 4096 { fail Problem { at: tokens[4096].start, why: "Earley input exceeds 4096 tokens" } }
-    let chart = Chart { columns: [Column {}] }
+    let chart = Chart { recording: recording, columns: [Column {}] }
     let _ = schedule(mut chart,0,ChartItem { rule: 0, origin: 0 })?
     for at in 0..(tokens.len()+1) {
         let token = if at < tokens.len() { tokens[at] } else { Token { symbol: 0, start: end, end: end } }

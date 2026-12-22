@@ -1,0 +1,36 @@
+namespace shuttle
+
+test "Binary ambiguity shares each terminal once and records both possible splits" {
+    let p = context_free("s: s s @join | \"x\" @leaf;")?
+    let forest = parse_forest(p,"xxx")?
+    assert forest.nodes[0].choices.len() == 2 && forest.nodes[0].last == 3
+    let leaves: u64 = 0
+    for node in forest.nodes {
+        if node.symbol < p.grammar.terminals { leaves += 1; assert node.choices.len() == 0 }
+        else { assert node.choices.len() > 0 }
+    }
+    assert leaves == 3
+}
+
+test "Empty cyclic derivations retain a back edge and a terminating alternative" {
+    let p = context_free("s: s @again | %empty @stop;")?
+    let forest = parse_forest(p,"")?
+    assert forest.nodes.len() == 1
+    let choices = forest.nodes[0].choices
+    assert choices.len() == 2 && choices[0].children.len() == 0 && choices[1].children == [0u64]
+}
+
+test "Unfinished alternatives are pruned and token offsets exclude skipped input" {
+    let p = context_free("%skip Space / +/; p: a \"🍐\" | b \"🍎\"; a: \"x\"; b: \"x\";")?
+    let forest = parse_forest(p,"  x 🍐  ")?
+    assert forest.nodes[0].start == 2 && forest.nodes[0].end == 8
+    for node in forest.nodes { assert forest.symbols[node.symbol] != "b" }
+}
+
+test "Ambiguity within a dotted prefix is independent of the last symbol" {
+    let p = context_free("s: a a \"!\"; a: \"x\" | %empty;")?
+    let forest = parse_forest(p,"x!")?
+    assert forest.nodes[0].choices.len() == 1
+    let prefix = forest.nodes[forest.nodes[0].choices[0].children[0]]
+    assert prefix.dot == 2 && prefix.prefix == 1 && prefix.choices.len() == 2
+}
