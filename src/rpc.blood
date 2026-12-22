@@ -23,6 +23,7 @@ fn response(id: str, payload: str) -> str {
 
 fn capabilities() -> str {
     let providers = "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true"
+    providers.push(",\"renameProvider\":{\"prepareProvider\":true}")
     "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{$providers,\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
 }
 
@@ -30,6 +31,7 @@ fn handle_request(mut server: LanguageServer, id: str, method: str, params: str)
     if server.shutdown { return rpc_error(id,-32600,"server shut down") }
     if method == "initialize" {
         if server.initialized { return rpc_error(id,-32600,"server already initialized") }
+        server.workspace.versioned = supports_versions(params)
         server.initialized = true
         return response(id,capabilities())
     }

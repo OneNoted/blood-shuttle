@@ -12,6 +12,7 @@ struct Buffer {
 }
 
 struct Workspace {
+    versioned: bool = false
     buffers: Vec<Buffer> = []
 }
 

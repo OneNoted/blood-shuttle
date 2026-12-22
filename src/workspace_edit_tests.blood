@@ -1,0 +1,27 @@
+namespace shuttle
+
+test "Version-aware clients receive atomic identifier replacements against an open snapshot" {
+    let s = LanguageServer {}
+    let init = "{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}}}"
+    assert request(mut s,"initialize",init).contains("prepareProvider")
+    let _ = open_grammar(mut s,"%token Arrow \"->\";\ns: Arrow | \"->\";")
+    assert request(mut s,"textDocument/prepareRename",cursor(1,4)).contains("\"placeholder\":\"Arrow\"")
+    assert request(mut s,"textDocument/prepareRename",cursor(1,13)) == response("\"雪\"","null")
+    let base = cursor(1,4)
+    let params = "${base[0..base.len()-1]},\"newName\":\"Pair\"}"
+    let answer = request(mut s,"textDocument/rename",params)
+    assert answer.contains("documentChanges") && answer.contains("\"version\":7")
+    assert answer.split("newText").len() == 3 && answer.contains("Pair")
+    assert request(mut s,"textDocument/hover",base).contains("Arrow")
+    s.workspace.versioned = false
+    assert request(mut s,"textDocument/rename",params).contains("\"changes\":{\"file:///test.shuttle\"")
+}
+
+test "Rename rejects collisions and skips unbound names" {
+    let s = LanguageServer { initialized: true }
+    let _ = open_grammar(mut s,"a: b | missing;\nb: %empty;")
+    let base = cursor(0,0)
+    let params = "${base[0..base.len()-1]},\"newName\":\"b\"}"
+    assert request(mut s,"textDocument/rename",params).contains("already used")
+    assert request(mut s,"textDocument/prepareRename",cursor(0,8)) == response("\"雪\"","null")
+}

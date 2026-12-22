@@ -70,11 +70,15 @@ fn location_list(uri: str, index: SourceIndex, hit: HitSite, references: bool, d
     std.json.encode(output)
 }
 
-fn query_index(uri: str, index: SourceIndex, method: str, params: str) -> str fails { Problem } {
+fn query_index(doc: Buffer, versioned: bool, index: SourceIndex, method: str, params: str) -> str fails { Problem } {
+    let uri = doc.uri
     if method == "textDocument/documentSymbol" { return document_symbols(uri,index)? }
     let input = std.json.decode<CursorParams>(params) ?? fail Problem { at: 0, why: "expected a cursor position" }
     let at = byte_at(index.map,input.position)?
     let hit = find_site(index,at) ?? return "null"
+    if method == "textDocument/prepareRename" || method == "textDocument/rename" {
+        return offer_rename(doc,versioned,index,hit,method,params)?
+    }
     if method == "textDocument/hover" {
         let detail = std.json.encode(hover_text(index,hit.binding))
         let range = std.json.encode(editor_range(index.map,hit.start,hit.end)?)
@@ -90,11 +94,12 @@ fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } 
     let i = buffer_id(ws,uri) ?? fail Problem { at: 0, why: "document not open" }
     let doc = ws.buffers[i]
     if !doc.synchronized { fail Problem { at: 0, why: "document out of sync" } }
-    if doc.source is .Some(index) { return query_index(uri,index,method,params)? }
+    if doc.source is .Some(index) { return query_index(doc,ws.versioned,index,method,params)? }
     "null"
 }
 
 fn editor_method(method: str) -> bool {
+    method == "textDocument/prepareRename" || method == "textDocument/rename" ||
     method == "textDocument/documentSymbol" || method == "textDocument/definition" ||
         method == "textDocument/references" || method == "textDocument/hover"
 }
