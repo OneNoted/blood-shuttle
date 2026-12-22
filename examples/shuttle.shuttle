@@ -1,0 +1,23 @@
+%parser lalr;
+%skip Space /[ \t\r\n]+/;
+%skip Comment /#[^\n]*/;
+%token Name /[a-zA-Z_]\w*/;
+%token Quoted /"([^"\\\r\n]|\\[^\r\n])*"/;
+%token Regex /\/([^\/\\\r\n]|\\[^\r\n])*\//;
+%token Unknown /%[a-zA-Z_]\w*/;
+
+document: declaration* @document;
+declaration: ("%token" | "%skip") Name (Quoted | Regex) ";" @lexical
+           | "%start" Name ";" @start
+           | "%parser" Name ";" @parser
+           | ("%left" | "%right" | "%precedence" | "%nonassoc") (Name | Quoted)+ ";" @level
+           | Name ":" alternatives ";" @production
+           | Unknown @unknown;
+
+alternatives: %list1(alternative, "|") @choices;
+alternative: ("%empty" | factor+) ("%prec" (Name | Quoted))? ("@" Name)? @branch;
+factor: atom ("?" | "*" | "+")? @factor;
+atom: Name @symbol
+    | Quoted @literal
+    | "(" alternatives ")" @group
+    | ("%list" | "%list1") "(" atom "," atom ("," Name)? ")" @list;
