@@ -15,6 +15,7 @@ struct Relation {
 }
 
 struct Explorer {
+    starters: Starters
     grammar: WebGrammar
     definitions: Vec<Declaration>
     states: Vec<InspectorRow>
@@ -65,6 +66,7 @@ fn explorer(source: str) -> Explorer fails { Problem } {
     let build = compile_machine(spec)?
     let states = inspector_rows(build.parser,build.pool)?
     Explorer {
+        starters: starter_cases(build.parser)
         grammar: web_metadata(source,spec,build.parser)
         definitions: outline(source)?
         states: move states

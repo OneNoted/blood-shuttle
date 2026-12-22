@@ -1,0 +1,49 @@
+namespace shuttle
+
+struct Starter {
+    title: str
+    text: str
+    target: u64
+    covers: Vec<u64>
+}
+
+struct Starters {
+    examples: Vec<Starter> = []
+    covered: u64 = 0
+    limited: bool = false
+}
+
+fn starter_title(g: Grammar, id: u64) -> str {
+    let rule = g.rules[id]
+    let name = if rule.label == "" { g.names[rule.head] } else { rule.label.clone() }
+    if name.len() > 40 || !visible_rule(g,id) { return "Rule $id" }
+    "Rule $id · $name"
+}
+
+fn starter_cases(p: Parser) -> Starters {
+    let result = Starters {}
+    if p.grammar.rules.len() > 129 || p.table.entries > 8192 { return Starters { limited: true } }
+    let report = suggestions(p,[])
+    let seen = Map.new<u64,bool>()
+    let bytes: u64 = 0
+    for target in report.selection.targets {
+        let sample = report.samples[target-1]
+        let text = sample.text ?? continue
+        if result.examples.len() == 24 || bytes+text.len() > 32768 { result.limited = true; break }
+        if sample.steps+sample.tokens.len() > 1700 { result.limited = true; continue }
+        bytes += text.len()
+        for rule in sample.covers {
+            if seen.lookup(rule).is_some() { continue }
+            seen.insert(rule,true)
+            result.covered += 1
+        }
+        result.examples.push(Starter {
+            target: target
+            text: text.clone()
+            title: starter_title(p.grammar,target)
+            covers: sample.covers.clone()
+        })
+    }
+    if result.covered+1 < p.grammar.rules.len() { result.limited = true }
+    result
+}

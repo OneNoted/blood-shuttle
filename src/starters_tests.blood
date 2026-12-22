@@ -1,0 +1,25 @@
+namespace shuttle
+
+test "Explorer starter cases run, cover the advertised rules and keep empty input" {
+    let source = "s: \"x\" @letter | %empty @absent;"
+    let report = explorer(source)?
+    let p = compile(source)?
+    let starters = report.starters
+    assert starters.covered == 2 && !starters.limited && starters.examples.len() == 2
+    assert starters.examples[0].text == "" && starters.examples[0].title.contains("absent")
+    for item in starters.examples {
+        let hits = coverage(p,item.text)?
+        assert hits.rules[item.target] != 0
+        for rule in item.covers { assert hits.rules[rule] > 0 }
+    }
+}
+
+test "Explorer limits are explicit for many alternatives and shadowed tokens" {
+    let source = "s: \"x\""
+    for i in 0..30 { source.push(" | \"x$i\"") }
+    source.push(";")
+    let cases = starter_cases(compile(source)?)
+    assert cases.limited && cases.examples.len() == 24 && cases.covered == 24
+    let partial = starter_cases(compile("%token X /x/; %token Y /x/; s: X | Y;")?)
+    assert partial.limited && partial.covered == 1
+}
