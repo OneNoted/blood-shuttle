@@ -53,6 +53,7 @@ fn general_command(mode: str, grammar_path: str, input_path: str) -> u8 needs { 
     let input = std.sys.Fs.read_text(input_path)?
     try {
         if mode == "forest" { std.sys.Stdio.println(std.json.encode(parse_forest(parser,input)?)) }
+        else if mode == "ambiguity" { std.sys.Stdio.println(std.json.encode(ambiguity(parse_forest(parser,input)?))) }
         else { std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?)) }
         0u8
     } catch { Problem { at, why } => {

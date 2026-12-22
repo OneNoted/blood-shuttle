@@ -1,0 +1,68 @@
+namespace shuttle
+
+const DERIVATION_LIMIT: u64 = 9007199254740991
+
+@derive(Copy)
+struct Cardinality {
+    value: u64
+    saturated: bool = false
+    infinite: bool = false
+}
+
+fn family_count(counts: Vec<Cardinality>, family: Family) -> Cardinality {
+    let n: u64 = 1
+    for id in family.children {
+        let c = counts[id]
+        if c.saturated || n > DERIVATION_LIMIT/c.value {
+            return Cardinality { value: DERIVATION_LIMIT, saturated: true }
+        }
+        n *= c.value
+    }
+    Cardinality { value: n }
+}
+
+fn node_count(counts: Vec<Cardinality>, node: PackedNode) -> Cardinality {
+    if node.choices.len() == 0 { return Cardinality { value: 1 } }
+    let n: u64 = 0
+    for family in node.choices {
+        let c = family_count(counts,family)
+        if c.saturated || n > DERIVATION_LIMIT-c.value {
+            return Cardinality { value: DERIVATION_LIMIT, saturated: true }
+        }
+        n += c.value
+    }
+    Cardinality { value: n }
+}
+
+fn forest_counts(forest: Forest) -> Vec<Cardinality> {
+    let counts: Vec<Cardinality> = []
+    let parents: Vec<Vec<u64>> = []
+    let pending: Vec<u64> = []
+    let queue: Vec<u64> = []
+    for _ in forest.nodes {
+        counts.push(Cardinality { value: 0, infinite: true })
+        parents.push([])
+    }
+    for i in 0..forest.nodes.len() {
+        let n: u64 = 0
+        for choice in forest.nodes[i].choices {
+            for id in choice.children {
+                parents[id].push(i)
+                n += 1
+            }
+        }
+        pending.push(n)
+        if n == 0 { queue.push(i) }
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let id = queue[at]
+        counts[id] = node_count(counts,forest.nodes[id])
+        for parent in parents[id] {
+            pending[parent] -= 1
+            if pending[parent] == 0 { queue.push(parent) }
+        }
+        at += 1
+    }
+    counts
+}

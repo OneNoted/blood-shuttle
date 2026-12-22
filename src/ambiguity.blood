@@ -1,0 +1,78 @@
+namespace shuttle
+
+pub struct AlternativeSite {
+    rule: u64
+    label: str
+    declaration: u64
+    split: u64
+}
+
+pub struct AmbiguousSpan {
+    id: u64
+    symbol: str
+    start: u64
+    end: u64
+    first: u64
+    last: u64
+    prefix: u64
+    dot: u64
+    alternatives: Vec<AlternativeSite> = []
+}
+
+pub struct Ambiguity {
+    count: Option<u64> = .None
+    saturated: bool
+    infinite: bool
+    ambiguous: bool
+    nodes: u64
+    families: u64 = 0
+    forks: u64 = 0
+    smallest: Vec<AmbiguousSpan> = []
+}
+
+fn ambiguous_span(forest: Forest, id: u64) -> AmbiguousSpan {
+    let node = forest.nodes[id]
+    let span = AmbiguousSpan {
+        id: id
+        symbol: forest.symbols[node.symbol].clone()
+        start: node.start
+        end: node.end
+        first: node.first
+        last: node.last
+        prefix: node.prefix
+        dot: node.dot
+    }
+    for choice in node.choices {
+        let rule = forest.rules[choice.rule]
+        let split = if choice.children.len() < 2 { node.first } else { forest.nodes[choice.children[1]].first }
+        span.alternatives.push(AlternativeSite { rule: choice.rule, label: rule.label.clone(), declaration: rule.at, split: split })
+    }
+    span
+}
+
+pub fn ambiguity(forest: Forest) -> Ambiguity {
+    let total = forest_counts(forest)[forest.root]
+    let out = Ambiguity {
+        ambiguous: total.infinite || total.value > 1
+        infinite: total.infinite
+        saturated: total.saturated
+        nodes: forest.nodes.len()
+    }
+    if !total.infinite { out.count = .Some(total.value) }
+    let order: Vec<u64> = []
+    for id in 0..forest.nodes.len() {
+        let node = forest.nodes[id]
+        out.families += node.choices.len()
+        if node.choices.len() >= 2 {
+            let priority = ((node.last-node.first) << 16) | node.first
+            order.push((priority << 24) | id)
+        }
+    }
+    out.forks = order.len()
+    order.sort_by_key(|key: u64| -> u64 { key })
+    for key in order {
+        if out.smallest.len() == 16 { break }
+        out.smallest.push(ambiguous_span(forest,key & 16777215))
+    }
+    out
+}
