@@ -1,0 +1,122 @@
+namespace parser
+
+pub struct Context {
+    fields: Map<str,str> = Map.new<str,str>()
+    remaining: u64 = 16777216
+}
+
+pub struct Value {
+    at: u64
+    text: str = ""
+    missing: Option<Problem> = .None
+}
+
+fn on_token(mut context: Context, event: Event) -> Value fails { Problem } {
+    let value = Value { at: event.start }
+    if event.name == "Text" || event.name == "Field" || event.name == "Literal" {
+        value.text = event.text.clone()
+    } else if event.name == "Escape" {
+        value.text = event.text[1..event.text.len()]
+    }
+    value
+}
+
+fn charge(mut context: Context, at: u64, size: u64) fails { Problem } {
+    if size > context.remaining { fail Problem { at: at, why: "template work exceeds 16 MiB" } }
+    context.remaining -= size
+}
+
+fn join_text(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let value = Value { at: event.start }
+    for part in children {
+        if part.missing.is_some() { return part.clone() }
+        charge(mut context,part.at,part.text.len())?
+        value.text.push(part.text)
+    }
+    value
+}
+
+fn on_label_document(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let value = join_text(mut context,event,children)?
+    if value.missing is .Some(problem) { fail problem }
+    value
+}
+
+fn on_label_string(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    join_text(mut context,event,children)?
+}
+
+fn on_label_constant(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    children[0].clone()
+}
+
+fn on_label_field(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let key = children[0].text
+    if context.fields.lookup(key) is .Some(value) {
+        charge(mut context,event.start,value.len())?
+        return Value { at: event.start, text: value.clone() }
+    }
+    let missing = Problem { at: event.start, why: "missing field '$key'" }
+    Value { at: event.start, missing: .Some(missing) }
+}
+
+fn on_label_default(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let value = on_label_field(mut context,event,children)?
+    if value.missing.is_some() { return children[2].clone() }
+    value
+}
+
+fn on_label_filter(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let value = children[0].clone()
+    let i: u64 = 2
+    while i < children.len() {
+        let filter = children[i]
+        if filter.text == "upper" { value.text = value.text.upper() }
+        else if filter.text == "lower" { value.text = value.text.lower() }
+        else if filter.text == "trim" { value.text = value.text.trim() }
+        else if filter.text == "json" { value.text = std.json.encode(value.text) }
+        else { fail Problem { at: filter.at, why: "unknown filter '${filter.text}'" } }
+        if value.text.len() > 4194304 { fail Problem { at: filter.at, why: "filter result exceeds 4 MiB" } }
+        charge(mut context,filter.at,value.text.len())?
+        i += 2
+    }
+    value
+}
+
+fn render_card(path: str, input: str, mut context: Context) -> u8 needs { std.sys.Stdio } {
+    try {
+        let value = evaluate(load()?,input,mut context)?
+        std.sys.Stdio.print(value.text)
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        2u8
+    } }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemFs } {
+        let path = std.sys.Env.arg(0) ?? ""
+        if path == "" {
+            std.sys.Stdio.eprintln("usage: postcard TEMPLATE [name=value ...]")
+            return 2u8
+        }
+        let context = Context {}
+        let i: u64 = 1
+        loop {
+            let pair = std.sys.Env.arg(i) ?? break
+            let pos: u64 = 0
+            while pos < pair.len() && pair.byte(pos) != '=' { pos += 1 }
+            if pos == 0 || pos == pair.len() {
+                std.sys.Stdio.eprintln("expected name=value for argument $i")
+                return 2u8
+            }
+            context.fields.insert(pair[0..pos],pair[pos+1..pair.len()])
+            i += 1
+        }
+        try {
+            let input = std.sys.Fs.read_text(path)?
+            render_card(path,input,mut context)
+        } catch { std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 } }
+    }
+}
