@@ -4,6 +4,7 @@ fn operation(p: shuttle.Parser, file: File, args: Vec<str>) -> str fails { shutt
     let mode = args[0]
     if mode == "paths" { return "${std.json.encode(catalog(file)?)}\n" }
     if mode == "get" { return get(file,args[2])? }
+    if mode == "strict" { return strict(file,locate(file,args[2])?)? }
     let payload = if args.len() == 4 { args[3].clone() } else { "" }
     edit(p,file,mode,args[2],payload)?.doc.source
 }
@@ -12,12 +13,12 @@ fn valid_args(args: Vec<str>) -> bool {
     if args.len() < 2 { return false }
     let mode = args[0]
     if mode == "paths" { return args.len() == 2 }
-    if mode == "get" || mode == "remove" || mode == "patch" { return args.len() == 3 }
+    if mode == "strict" || mode == "get" || mode == "remove" || mode == "patch" { return args.len() == 3 }
     (mode == "add" || mode == "replace") && args.len() == 4
 }
 
 fn process(p: shuttle.Parser, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let help = "usage: config paths FILE\n       config {get|remove} FILE POINTER\n       config {add|replace} FILE POINTER VALUE\n       config patch FILE OPERATIONS"
+    let help = "usage: config paths FILE\n       config {get|strict|remove} FILE POINTER\n       config {add|replace} FILE POINTER VALUE\n       config patch FILE OPERATIONS"
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(help); return 0u8 }
     if !valid_args(args) { std.sys.Stdio.eprintln(help); return 2u8 }
     let path = args[1]
