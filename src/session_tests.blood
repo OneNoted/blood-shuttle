@@ -1,0 +1,40 @@
+namespace shuttle
+
+test "A rejected push rolls back even pending context-dependent reductions" {
+    let p = compile("s: \"a\" word \"c\" | \"b\" word \"d\"; word: \"x\";")?
+    let s = begin(p)
+    let input = "axc"
+    let tokens = tokenize(p.lexer,input,false)?
+    feed(mut s,input,tokens[0])?
+    feed(mut s,input,tokens[1])?
+    let before = std.json.encode(s.stack)
+    let wrong = Token { symbol: 4, start: 2, end: 3 }
+    let bad = try { feed(mut s,"axd",wrong)?; false }
+              catch { Problem { at, why } => at == 2 && why.contains("expected \"c\"") }
+    assert bad && expected(s)? == [2u64] && std.json.encode(s.stack) == before
+    let early = try { let _ = finish(mut s,"ax")?; false } catch { _ => true }
+    assert early && std.json.encode(s.stack) == before
+    feed(mut s,input,tokens[2])?
+    let tree = finish(mut s,input)?
+    assert std.json.encode(tree) == std.json.encode(parse(p,input)?)
+    let closed = try { let _ = finish(mut s,input)?; false } catch { _ => true }
+    assert closed
+}
+
+test "External tokens must be visible, ordered and aligned with scalar boundaries" {
+    let p = compile("%skip S / +/; %token M /./; s: M+;")?
+    let s = begin(p)
+    let input = "🍂 x"
+    for t in [Token { symbol: 0, start: 0, end: 4 },Token { symbol: 1, start: 4, end: 5 },
+              Token { symbol: 2, start: 1, end: 4 },Token { symbol: 2, start: 0, end: 2 },
+              Token { symbol: 2, start: 0, end: 9 },Token { symbol: 9, start: 0, end: 4 }] {
+        let rejected = try { feed(mut s,input,t)?; false } catch { _ => true }
+        assert rejected && s.count == 0
+    }
+    let first = Token { symbol: 2, start: 0, end: 4 }
+    feed(mut s,input,first)?
+    let overlap = try { feed(mut s,input,first)?; false } catch { _ => true }
+    assert overlap && expected(s)? == [0u64,2u64]
+    feed(mut s,input,Token { symbol: 2, start: 5, end: 6 })?
+    assert finish(mut s,input)?.root > 0
+}

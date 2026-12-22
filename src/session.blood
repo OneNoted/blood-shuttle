@@ -1,0 +1,75 @@
+namespace shuttle
+
+pub struct Session {
+    parser: Parser
+    stack: Stack = Stack {}
+    offset: u64 = 0
+    count: u64 = 0
+    closed: bool = false
+}
+
+pub fn begin(parser: Parser) -> Session {
+    Session { parser: parser.clone() }
+}
+
+fn check_open(s: Session) fails { Problem } {
+    if s.closed { fail Problem { at: s.offset, why: "parser session already finished" } }
+}
+
+pub fn expected(s: Session) -> Vec<u64> fails { Problem } {
+    check_open(s)?
+    expected_tokens(s.parser,s.stack.states,s.offset)?
+}
+
+fn boundary(text: str, i: u64) -> bool {
+    i == text.len() || (i < text.len() && (text.byte(i) & 192) != 128)
+}
+
+fn plan_token(s: Session, input: str, token: Token) -> Trial fails { Problem } {
+    let remaining = 524288-s.stack.nodes.len()
+    let work = remaining+1
+    let trial = probe(s.parser.grammar,s.parser.table,s.stack.states,token.symbol,mut work,true)
+    let extra = if trial.action.kind == SHIFT { 1u64 } else { 0u64 }
+    if trial.action.kind == HALTED || trial.reductions.len()+extra > remaining {
+        fail Problem { at: token.start, why: "parse tree exceeds 524288 nodes" }
+    }
+    if trial.action.kind == 0 { fail syntax_problem(s.parser,s.stack.states,token,input) }
+    trial
+}
+
+fn commit_token(mut s: Session, token: Token, trial: Trial) fails { Problem } {
+    for id in trial.reductions { reduce(mut s.stack,s.parser,id,token.start)? }
+    if trial.action.kind == SHIFT {
+        shift(mut s.stack,token,trial.action.target)
+        s.count += 1
+    }
+    s.offset = token.end
+}
+
+pub fn feed(mut s: Session, input: str, token: Token) fails { Problem } {
+    check_open(s)?
+    if s.count >= 262144 { fail Problem { at: s.offset, why: "input exceeds 262144 tokens" } }
+    if token.symbol == 0 || token.symbol >= s.parser.grammar.terminals || s.parser.lexer.skipped[token.symbol] {
+        fail Problem { at: s.offset, why: "expected a visible token" }
+    }
+    if token.start < s.offset || token.start >= token.end || !boundary(input,token.start) || !boundary(input,token.end) {
+        fail Problem { at: s.offset, why: "invalid or overlapping token span" }
+    }
+    let trial = plan_token(s,input,token)?
+    commit_token(mut s,token,trial)?
+}
+
+pub fn finish(mut s: Session, input: str) -> Tree fails { Problem } {
+    check_open(s)?
+    if input.len() < s.offset { fail Problem { at: input.len(), why: "input ends before the last token" } }
+    let eof = Token { symbol: 0, start: input.len(), end: input.len() }
+    let trial = plan_token(s,input,eof)?
+    commit_token(mut s,eof,trial)?
+    if s.stack.values.len() != 1 || trial.action.kind != ACCEPT {
+        fail Problem { at: input.len(), why: "invalid parser accept" }
+    }
+    s.closed = true
+    let nodes = move s.stack.nodes
+    s.stack.nodes = []
+    Tree { nodes: move nodes, root: s.stack.values[0] }
+}
