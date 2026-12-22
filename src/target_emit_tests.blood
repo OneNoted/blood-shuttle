@@ -1,0 +1,12 @@
+namespace shuttle
+
+test "Standalone server exports include editor services and a compact named grammar" {
+    provide { std.sys.SystemFs } {
+        let options = export_options(["emit-server","--namespace","stations","--compact","examples/jsonc.shuttle"])?
+        let source = export_target(options,std.sys.Fs.read_text(options.path)?)?
+        assert source.starts_with("namespace stations\n")
+        assert source.contains("pub fn serve_input(") && source.contains("pub fn main() -> u8")
+        assert source.contains("fn target_fixes(") && source.contains("fn target_format(")
+        assert !source.contains("fn source_index(") && !source.contains("fn compile(")
+    }
+}

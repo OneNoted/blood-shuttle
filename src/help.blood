@@ -25,6 +25,7 @@ fn grammar_commands() -> Vec<Command> {
         command("emit-general-cli","Include parser.main for forest and ranking queries"),
         command("emit-general-fold","Include typed callbacks for a selected reading"),
         command("emit-cli","Include parser.main for file processing"),
+        command("emit-server","Build a standalone language server for the input language"),
         command("emit-fold","Write a parser library with typed semantic dispatch"),
         command("emit-hooks","Write editable Blood callback stubs"),
         command("bootstrap-check","Verify two grammar reader generations"),
@@ -55,7 +56,7 @@ fn usage() -> str {
     output.push("\n       shuttle diff-lexer GRAMMAR OTHER_GRAMMAR")
     output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n       shuttle lookup GRAMMAR BYTE")
-    output.push("\n       shuttle {emit|emit-general|emit-general-cli|emit-general-fold|emit-cli|emit-fold|web|explore} --compact GRAMMAR")
+    output.push("\n       shuttle {emit|emit-general|emit-general-cli|emit-general-fold|emit-cli|emit-server|emit-fold|web|explore} --compact GRAMMAR")
     output.push("\n       shuttle emit[-TARGET] --namespace NAME GRAMMAR")
     output.push("\n       shuttle lsp")
     output.push("\n\nGrammar commands")

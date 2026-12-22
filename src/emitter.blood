@@ -58,3 +58,15 @@ pub fn emit_fold(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys
     result.push(reducer_source(p.grammar)?)
     result
 }
+
+pub fn emit_server(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let result = emit(p)?
+    result.push("\n")
+    for module in ["coordinates","framing","wire","workspace_wire","target_buffers","target_navigation",
+                   "target_edits","target_fixes","target_queries","target_rpc"] {
+        let path = "src/${module}.blood"
+        append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
+    }
+    result.push("\npub fn main() -> u8 { standalone_target(parser_data()) }")
+    result
+}

@@ -8,7 +8,7 @@ struct ExportOptions {
 }
 
 fn blood_target(mode: str) -> bool {
-    mode == "emit" || mode == "emit-cli" || mode == "emit-general" || mode == "emit-general-cli" ||
+    mode == "emit" || mode == "emit-cli" || mode == "emit-server" || mode == "emit-general" || mode == "emit-general-cli" ||
         mode == "emit-general-fold" || mode == "emit-fold" || mode == "emit-hooks"
 }
 
@@ -67,6 +67,7 @@ fn export_target(options: ExportOptions, text: str) -> str needs { std.sys.Fs } 
     } else {
         let p = target_parser(text,options.compact)?
         if mode == "emit-cli" { result = emit_cli(p)? }
+        else if mode == "emit-server" { result = emit_server(p)? }
         else if mode == "emit-fold" { result = emit_fold(p)? }
         else { result = emit(p)? }
     }
