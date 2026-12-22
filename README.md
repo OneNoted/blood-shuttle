@@ -1,6 +1,6 @@
 # Shuttle
 
-Build deterministic scanners and SLR parsers, inspect conflicts and recover exact source spans from a parse tree.
+Build deterministic scanners and LR parsers, inspect conflicts and recover exact source spans from a parse tree.
 
 ## Build
 
@@ -73,6 +73,23 @@ mise run parse
 ```
 
 - **tree** prints an outline with skipped text omitted. **parse** and **parse-text** produce a JSON document with a root index and a postorder array named `nodes`. A terminal has rule zero and carries the matched text. Reductions have a production number starting at one and an optional label. All child indices precede the parent. Empty productions point to the lookahead or EOF. A nonempty span starts at the first consumed token and ends immediately after the last.
-- **check** validates grammar references and productivity, warns about unreachable productions, builds the SLR table and fails on conflicts. **sets** returns nullable, FIRST and FOLLOW facts. **states** lists dotted productions, actions and unresolved alternatives. In reports `$` denotes EOF and a viable prefix describes the path to the conflicted state in grammar symbols.
+- **check** validates grammar references and productivity, warns about unreachable productions, builds the selected LR table and fails on conflicts. **sets** returns nullable, FIRST and FOLLOW facts. **states** lists dotted productions, actions and unresolved alternatives. In reports `$` denotes EOF and a viable prefix describes the path to the conflicted state in grammar symbols.
 - A parser accepts up to 2,048 alternatives with at most 256 symbols each, 4,096 states, 131,072 LR items and 524,288 tree nodes. Reports and tables also have work and output limits. Scanning precedes parsing, so a lexical error later in a file can appear before a syntax error.
 - **mise run parse** compares arithmetic trees with Python’s AST and checks syntax failures and conflicts. See [the release notes](docs/releases/v0.2.0.md) for a walkthrough.
+
+## Choose a parser
+
+SLR remains the default. Write `%parser lalr;` for direct LALR lookahead propagation or `%parser lr1;` to keep distinct canonical LR(1) contexts. `%parser slr;` selects the default explicitly. Start with **compare** to see how the strategies differ for your grammar.
+
+```sh
+mise run run -- compare examples/assign.shuttle
+mise run run -- parse-text examples/assign.shuttle '**slot = *temp'
+mise run run -- states examples/split.shuttle
+mise run run -- automaton examples/split.shuttle
+```
+
+**compare** returns one JSON object per strategy in a single array. Check `error` before using its counts. Conflicts count unresolved state/token pairs. A shift with multiple competing reductions counts once as shift/reduce. **automaton** exports the selected parser as versioned JSON even when conflicts prevent execution.
+
+In version 1 the arrays `symbols`, `rules` and `states` are indexed by ID. Symbol zero is EOF. Symbols below `terminals` are terminals. Rule zero is the augmented start. State zero is initial. A dotted item records a rule ID, the number of symbols already recognized and its lookahead IDs (empty for SLR). Actions have a symbol and operation. The target represents a state for shift and goto, a rule for reduce and zero for accept. Unresolved cells appear separately as conflicts with competing choices.
+
+With GNU Bison 3.8 installed, `mise run automata` checks twenty LR tables against the XML output from Bison. This optional comparison includes ambiguous grammars. See [0.3.0](docs/releases/v0.3.0.md) for worked examples.
