@@ -23,10 +23,9 @@ pub fn compile(text: str) -> Parser fails { Problem } {
     let spec = specification(text)?
     let grammar = build_grammar(spec)?
     let scanner = build_lexer(spec)?
-    let pool = lr0(grammar)?
-    let table = slr(grammar,pool)?
-    if table.conflicts.len() != 0 { fail conflict_problem(grammar,pool,table) }
-    Parser { grammar: move grammar, lexer: move scanner, table: move table }
+    let build = construct(grammar,first_follow(grammar),algorithm(spec))?
+    if build.table.conflicts.len() != 0 { fail conflict_problem(grammar,build.pool,build.table) }
+    Parser { grammar: move grammar, lexer: move scanner, table: move build.table }
 }
 
 struct Stack {

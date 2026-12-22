@@ -13,6 +13,7 @@ struct TokenDef {
 }
 
 struct Specification {
+    algorithm: str = ""
     tokens: Vec<TokenDef> = []
     ids: Map<str,u64> = Map.new<str,u64>()
     start: str = ""
@@ -51,6 +52,7 @@ fn specification(text: str) -> Specification fails { Problem } {
             continue
         }
         let t = expect(mut cursor,"directive")?
+        if t.text == "%parser" { parser_decl(mut spec,mut cursor)?; continue }
         if t.text == "%start" { start_rule(mut spec,mut cursor)?; continue }
         if t.text == "%skip" || t.text == "%token" {
             lexical_decl(mut spec,mut cursor,t.text == "%skip")?

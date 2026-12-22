@@ -1,0 +1,25 @@
+namespace shuttle
+
+test "Directive selects the same parser for checking and execution" {
+    let text = "%parser lalr; s: l \"=\" r | r; l: \"*\" r | \"x\"; r: l;"
+    assert inspect("check",text)?.contains("LALR start s")
+    assert inspect("states",text)?.contains("[$]")
+    assert parse(compile(text)?,"**x=*x")?.root > 0
+    let metrics = compare(grammar(text)?)
+    assert metrics[0].shift_reduce == 1 && metrics[1].shift_reduce == 0
+    assert metrics[2].states > metrics[1].states
+}
+
+test "Canonical split selects the right reduction in each context" {
+    let p = compile("%parser lr1; s: \"a\" x \"d\" | \"b\" x \"e\" | \"a\" y \"e\" | \"b\" y \"d\"; x: \"c\"; y: \"c\";")?
+    for text in ["acd","bce"] { assert parse(p,text)?.nodes[2].rule == 5 }
+    for text in ["ace","bcd"] { assert parse(p,text)?.nodes[2].rule == 6 }
+}
+
+test "Algorithm names and duplicate directives fail at their source" {
+    let bad = try { let _ = specification("%parser lr;")?; false }
+              catch { Problem { at, why } => at == 8 && why.contains("lalr") }
+    let twice = try { let _ = specification("%parser slr; %parser lalr;")?; false }
+                catch { Problem { at, why } => why.contains("duplicate") }
+    assert bad && twice
+}
