@@ -1,0 +1,12 @@
+{
+  "route": "Nørreport → Lufthavnen",
+  "active": true,
+  "legs": [
+    {"name": "Kongens Nytorv", "minutes": 2, "transfer": ["M3", "M4"]},
+    {"name": "Christianshavn", "minutes": 4, "transfer": ["M1"]},
+    {"name": "Lufthavnen", "minutes": 15, "transfer": []}
+  ],
+  "platform": null,
+  "reading": -3.1e-4,
+  "note": "Train \"M2\" \u2192 Copenhagen Airport"
+}

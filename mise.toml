@@ -27,3 +27,6 @@ run = "python tools/parse.py"
 
 [tasks.automata]
 run = "python tools/automata.py"
+
+[tasks.generated]
+run = "python tools/generated.py"
