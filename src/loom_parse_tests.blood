@@ -1,0 +1,46 @@
+namespace shuttle
+
+fn check_numeric_trace(p: Parser, input: str) fails { Problem } {
+    let image = web_image(p)
+    let bytes = as_bytes(input)
+    let tape: [u32;4096] = [0;4096]
+    let log: [u32;8192] = [0;8192]
+    assert loom.scan(image.view_of(),bytes.view_of(),mut tape) == 0u32
+    let status = loom.run_table(image.view_of(),tape,mut log)
+    let expected = trace(p,input)?
+    if expected.accepted {
+        assert status == 0u32 && log[0].to_u64() == expected.steps.len()
+    } else {
+        assert status == 13u32 && log[0].to_u64()+1 == expected.steps.len()
+        assert log[2].to_u64() == expected.steps[expected.steps.len()-1].state
+    }
+    for i in 0..log[0].to_u64() {
+        let e = expected.steps[i]
+        let base = 4+7*i
+        let slot = log[base+4].to_u64()
+        if slot == tape[0].to_u64() { assert e.lookahead == 0 }
+        else { assert tape[4+slot*5].to_u64() == e.lookahead }
+        assert log[base+1].to_u64() == e.state && log[base+2].to_u64() == e.target
+        assert log[base+3].to_u64() == e.rule && log[base+5].to_u64() == e.depth
+        assert log[base+6].to_u64() <= i
+    }
+}
+
+test "Numeric and tree runtimes agree on precedence and speculative errors" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/operators.shuttle")?)?
+        for text in ["1+2*3","(1+2)*3","1**2**3","1+","2<3<4","(4+3))","1 2",""] {
+            check_numeric_trace(p,text)?
+        }
+    }
+}
+
+test "Numeric parser handles epsilon, deep stacks and bounded output" {
+    let p = compile("s: \"(\" s \")\" | %empty;")?
+    check_numeric_trace(p,"")?
+    check_numeric_trace(p,"(((())))")?
+    let image = web_image(p)
+    let log: [u32;10] = [0;10]
+    assert loom.run_table(image.view_of(),[0u32,0,0,0],mut log) == 6u32
+    assert loom.run_table(image.view_of(),[1u32,1,0,0],mut log) == 14u32
+}
