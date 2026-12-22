@@ -108,3 +108,9 @@ run = "python tools/readings.py"
 
 [tasks.general]
 run = "python tools/general.py"
+
+[tasks.worksheet]
+run = "python tools/worksheet.py"
+
+[tasks.quantities]
+run = "python tools/quantities.py"
