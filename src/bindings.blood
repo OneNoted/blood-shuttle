@@ -1,0 +1,128 @@
+namespace shuttle
+
+pub struct Site {
+    start: u64
+    end: u64
+    role: str
+    editable: bool
+}
+
+pub struct Binding {
+    name: str
+    kind: str
+    sites: Vec<Site> = []
+}
+
+struct Catalog {
+    entries: Vec<Binding> = []
+    ids: Map<str,u64> = Map.new<str,u64>()
+    aliases: Map<str,str> = Map.new<str,str>()
+}
+
+fn domain(kind: str) -> str {
+    if kind == "token" || kind == "skip" || kind == "production" || kind == "precedence" { return "symbol" }
+    kind.clone()
+}
+
+fn site(mut catalog: Catalog, kind: str, name: str, word: Word, role: str, editable: bool) {
+    let key = "${domain(kind)}:$name"
+    let id = catalog.ids.lookup(key) ?? catalog.entries.len()
+    if id == catalog.entries.len() {
+        catalog.ids.insert(key,id)
+        catalog.entries.push(Binding { name: name.clone(), kind: kind.clone() })
+    } else if role == "definition" && catalog.entries[id].kind == "symbol" {
+        catalog.entries[id].kind = kind.clone()
+    }
+    let item = Site { start: word.start, end: word.end, role: role.clone(), editable: editable }
+    catalog.entries[id].sites.push(move item)
+}
+
+fn symbol_site(mut catalog: Catalog, word: Word, role: str) {
+    if word.tag == "literal" {
+        if catalog.aliases.lookup(word.text) is .Some(name) {
+            site(mut catalog,"symbol",name,word,role,false)
+        } else { site(mut catalog,"literal",word.text,word,role,false) }
+    } else { site(mut catalog,"symbol",word.text,word,role,true) }
+}
+
+fn index_definitions(mut catalog: Catalog, s: Syntax) fails { Problem } {
+    let initial = true
+    for id in s.tree.nodes[s.tree.root].children {
+        let role = s.roles[id]
+        if role == "lexical" {
+            let tag = part(s,id,0)?.text
+            let kind = tag[1..tag.len()]
+            let name = part(s,id,1)?
+            let pattern = part(s,id,2)?
+            site(mut catalog,kind,name.text,name,"definition",true)
+            if kind != "fragment" && pattern.tag == "literal" {
+                site(mut catalog,kind,name.text,pattern,"spelling",false)
+                if initial && !catalog.aliases.lookup(pattern.text).is_some() {
+                    catalog.aliases.insert(pattern.text,name.text)
+                }
+            }
+        } else if role == "production" {
+            let head = part(s,id,0)?
+            site(mut catalog,role,head.text,head,"definition",true)
+        } else if role == "mode" {
+            let mode = part(s,id,1)?
+            initial = mode.text == "INITIAL"
+            site(mut catalog,role,mode.text,mode,"definition",!initial)
+        }
+    }
+}
+
+fn index_precedence(mut catalog: Catalog, s: Syntax, id: u64) fails { Problem } {
+    let end = s.tree.nodes[id].children.len()-1
+    for i in 1..end {
+        let name = part(s,id,i)?
+        if name.tag == "name" && !catalog.ids.lookup("symbol:${name.text}").is_some() {
+            site(mut catalog,"precedence",name.text,name,"definition",true)
+        } else { symbol_site(mut catalog,name,"precedence") }
+    }
+}
+
+fn index_uses(mut catalog: Catalog, s: Syntax) fails { Problem } {
+    for id in 0..s.roles.len() {
+        let role = s.roles[id]
+        let n = s.tree.nodes[id]
+        if role == "lexical" {
+            let body = part(s,id,2)?
+            if body.tag == "pattern" { index_fragments(mut catalog,body) }
+            if n.children.len() == 6 {
+                let mode = part(s,id,4)?
+                site(mut catalog,"mode",mode.text,mode,"transition",mode.text != "INITIAL")
+            }
+        } else if role == "symbol" || role == "literal" {
+            symbol_site(mut catalog,part(s,id,0)?,"reference")
+        } else if role == "start" {
+            symbol_site(mut catalog,part(s,id,1)?,"start")
+        } else if role == "branch" {
+            for i in 0..n.children.len()-1 {
+                if s.tree.nodes[n.children[i]].rule != 0 { continue }
+                let op = part(s,id,i)?
+                if op.text == "@" {
+                    let label = part(s,id,i+1)?
+                    site(mut catalog,"label",label.text,label,"definition",true)
+                } else if op.text == "%prec" { symbol_site(mut catalog,part(s,id,i+1)?,"override") }
+            }
+        }
+    }
+}
+
+fn catalog_for(s: Syntax) -> Catalog fails { Problem } {
+    let catalog = Catalog {}
+    index_definitions(mut catalog,s)?
+    for id in s.tree.nodes[s.tree.root].children {
+        if s.roles[id] == "level" { index_precedence(mut catalog,s,id)? }
+    }
+    index_uses(mut catalog,s)?
+    for i in 0..catalog.entries.len() {
+        catalog.entries[i].sites.sort_by_key(|x: Site| -> u64 { x.start })
+    }
+    catalog
+}
+
+pub fn bindings(text: str) -> Vec<Binding> fails { Problem } {
+    catalog_for(syntax_tree(embedded_reader()?,text)?)?.entries
+}
