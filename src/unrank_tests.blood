@@ -1,0 +1,41 @@
+namespace shuttle
+
+test "Unranking restores ordinary postorder trees including skipped and empty spans" {
+    let grammar = "%skip WS / +/; s: a (\"+\" a)* e; e: %empty; a: \"x\";"
+    let general = context_free(grammar)?
+    let deterministic = compile(grammar)?
+    for text in [" x ","x + x","x+x+x   "] {
+        let forest = parse_forest(general,text)?
+        assert derivation(forest,0)? == parse(deterministic,text)?
+    }
+}
+
+test "All binary parenthesizations have distinct ranks" {
+    let p = context_free("s: s s | \"x\";")?
+    let f = parse_forest(p,"xxxxx")?
+    let seen = Map.new<str,bool>()
+    for rank in 0..14 {
+        let tree = derivation(f,rank)?
+        let key = std.json.encode(tree)
+        assert !seen.lookup(key).is_some()
+        assert tree.nodes.len() == 14 && tree.root == 13
+        seen.insert(key,true)
+    }
+    assert try { let _ = derivation(f,14)?; false } catch { _ => true }
+}
+
+test "Each occurrence of a shared zero-width span has its own ordinal" {
+    let p = context_free("s: a a; a: x | y; x: %empty; y: %empty;")?
+    let f = parse_forest(p,"")?
+    for rank in 0..4 {
+        let tree = derivation(f,rank)?
+        let first = tree.nodes[tree.nodes[tree.root].children[0]].rule
+        let last = tree.nodes[tree.nodes[tree.root].children[1]].rule
+        assert first == 2+rank/2 && last == 2+rank%2
+    }
+}
+
+test "Ranked extraction rejects infinite productive cycles" {
+    let f = parse_forest(context_free("s: s | %empty;")?,"")?
+    assert try { let _ = derivation(f,0)?; false } catch { Problem { at, why } => why.contains("infinitely") }
+}

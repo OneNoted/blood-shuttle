@@ -45,7 +45,7 @@ pub fn chart_report(parser: ContextFree, input: str) -> ChartReport fails { Prob
     out
 }
 
-fn general_command(mode: str, grammar_path: str, input_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn general_command(mode: str, grammar_path: str, input_path: str, rank: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let source = std.sys.Fs.read_text(grammar_path)?
     let parser = try { context_free(source)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(grammar_path,source,Problem { at: at, why: why })); return 2u8 }
@@ -54,6 +54,10 @@ fn general_command(mode: str, grammar_path: str, input_path: str) -> u8 needs { 
     try {
         if mode == "forest" { std.sys.Stdio.println(std.json.encode(parse_forest(parser,input)?)) }
         else if mode == "ambiguity" { std.sys.Stdio.println(std.json.encode(ambiguity(parse_forest(parser,input)?))) }
+        else if mode == "derive" {
+            let tree = derivation(parse_forest(parser,input)?,rank)?
+            std.sys.Stdio.println(tree_json(parser.grammar,tree,input)?)
+        }
         else { std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?)) }
         0u8
     } catch { Problem { at, why } => {

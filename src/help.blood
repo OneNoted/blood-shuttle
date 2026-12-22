@@ -43,6 +43,7 @@ fn usage() -> str {
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
     output.push("\n       shuttle {chart|forest|ambiguity} GRAMMAR INPUT")
+    output.push("\n       shuttle derive GRAMMAR INPUT RANK")
     output.push("\n       shuttle diff-lexer GRAMMAR OTHER_GRAMMAR")
     output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n       shuttle lookup GRAMMAR BYTE")
