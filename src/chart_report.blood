@@ -1,0 +1,61 @@
+namespace shuttle
+
+pub struct ContextFree {
+    grammar: Grammar
+    lexer: Lexer
+}
+
+pub struct ChartPoint {
+    offset: u64
+    items: u64
+    expected: Vec<u64> = []
+}
+
+pub struct ChartReport {
+    symbols: Vec<str>
+    tokens: Vec<Token>
+    points: Vec<ChartPoint> = []
+    items: u64
+    visits: u64
+}
+
+pub fn context_free(source: str) -> ContextFree fails { Problem } {
+    let spec = specification(source)?
+    ContextFree { grammar: build_grammar(spec)?, lexer: build_lexer(spec)? }
+}
+
+pub fn chart_report(parser: ContextFree, input: str) -> ChartReport fails { Problem } {
+    let tokens = tokenize(parser.lexer,input,false)?
+    let chart = earley(parser.grammar,tokens,input.len())?
+    let out = ChartReport {
+        symbols: parser.grammar.names.clone()
+        tokens: tokens.clone()
+        items: chart.items
+        visits: chart.visits
+    }
+    for i in 0..chart.columns.len() {
+        let column = chart.columns[i]
+        let offset = if i < tokens.len() { tokens[i].start } else { input.len() }
+        let item = ChartPoint { offset: offset, items: column.items.len() }
+        for symbol in 0..parser.grammar.terminals {
+            if member(column.expected,symbol) { item.expected.push(symbol) }
+        }
+        out.points.push(move item)
+    }
+    out
+}
+
+fn general_command(grammar_path: str, input_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let source = std.sys.Fs.read_text(grammar_path)?
+    let parser = try { context_free(source)? } catch {
+        Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(grammar_path,source,Problem { at: at, why: why })); return 2u8 }
+    }
+    let input = std.sys.Fs.read_text(input_path)?
+    try {
+        std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?))
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(input_path,input,Problem { at: at, why: why }))
+        1u8
+    } }
+}
