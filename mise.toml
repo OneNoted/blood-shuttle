@@ -78,3 +78,6 @@ run = "python tools/explorer.py"
 [tasks.browser]
 depends = ["explorer"]
 run = "node tools/browser.mjs"
+
+[tasks.navigation]
+run = "python tools/navigation.py"
