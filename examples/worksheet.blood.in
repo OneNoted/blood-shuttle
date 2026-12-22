@@ -1,0 +1,144 @@
+namespace worksheet
+
+pub struct Context {
+    sheet: measure.Sheet
+    input: str
+}
+
+pub struct Value {
+    q: measure.Quantity = measure.Quantity {}
+    text: str = ""
+    at: u64 = 0
+}
+
+fn on_token(mut context: Context, event: Event) -> Value fails { Problem } {
+    Value { text: event.text, at: event.start }
+}
+
+fn on_rule(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    children[0].clone()
+}
+
+fn on_label_book(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } { Value {} }
+
+fn on_label_assign(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try {
+        measure.assign(mut context.sheet,children[1].text,children[3].q)?
+        Value {}
+    } catch { measure.Invalid { why } => fail Problem { at: children[1].at, why: why } }
+}
+
+fn on_label_define(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try {
+        measure.define(mut context.sheet.registry,children[1].text,children[3].q)?
+        Value {}
+    } catch { measure.Invalid { why } => fail Problem { at: children[1].at, why: why } }
+}
+
+fn on_label_show(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let target: Option<measure.Quantity> = .None
+    let unit = ""
+    let at = children[1].at
+    if children.len() == 9 {
+        target = .Some(children[6].q)
+        at = children[5].at+1
+        unit = context.input[at..children[7].at]
+    }
+    try {
+        measure.show(mut context.sheet,children[1].text,children[3].q,target,unit,event.start,event.end)?
+        Value {}
+    } catch { measure.Invalid { why } => fail Problem { at: at, why: why } }
+}
+
+fn on_label_reference(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.reference(context.sheet,children[0].text)? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn on_label_symbol(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.resolve(context.sheet.registry,children[0].text)? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn on_label_number(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.number(children[0].text)? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn on_label_negativePower(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.number("-${children[1].text}")? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn on_label_quantity(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.multiply(measure.number(children[0].text)?,children[2].q,false)? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn on_label_binary(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.binary(children[1].text,children[0].q,children[2].q)? } }
+    catch { measure.Invalid { why } => fail Problem { at: children[1].at, why: why } }
+}
+
+fn on_label_negative(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let q = children[1].q
+    q.value = -q.value
+    Value { q: q }
+}
+
+fn on_label_parentheses(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    children[1].clone()
+}
+
+fn on_label_raised(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    try { Value { q: measure.raised(children[0].q,children[2].q)? } }
+    catch { measure.Invalid { why } => fail Problem { at: children[1].at, why: why } }
+}
+
+fn on_label_call(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {
+    let args: Vec<measure.Quantity> = []
+    let i: u64 = 2
+    while i+1 < children.len() { args.push(children[i].q); i += 2 }
+    try { Value { q: measure.call(children[0].text,args)? } }
+    catch { measure.Invalid { why } => fail Problem { at: event.start, why: why } }
+}
+
+fn evaluate_sheet(input: str) -> Vec<measure.Output> fails { Problem } {
+    if input.len() > 262144 { fail Problem { at: 0, why: "worksheet exceeds 256 KiB" } }
+    let context = Context { sheet: measure.sheet(), input: input.clone() }
+    let _ = evaluate(load()?,input,mut context)?
+    context.sheet.rows
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let i: u64 = 0
+        let json = (std.sys.Env.arg(0) ?? "") == "--json"
+        if json { i += 1 }
+        let source = std.sys.Env.arg(i) ?? "crossing.sheet"
+        let path = source.clone()
+        let input = ""
+        if source == "--expr" {
+            let expr = std.sys.Env.arg(i+1) ?? { std.sys.Stdio.eprintln("missing expression"); return 2u8 }
+            if expr.contains(";") { std.sys.Stdio.eprintln("expected a single expression"); return 2u8 }
+            input = "show result = $expr;"
+            path = "<expression>"
+            i += 1
+        } else {
+            input = std.sys.Fs.read_text(path) ?? { std.sys.Stdio.eprintln("cannot read $path"); return 2u8 }
+        }
+        if std.sys.Env.arg(i+1).is_some() {
+            std.sys.Stdio.eprintln("usage: worksheet [--json] [FILE | --expr EXPRESSION]")
+            return 2u8
+        }
+        try {
+            let rows = evaluate_sheet(input)?
+            if json { std.sys.Stdio.println(std.json.encode(rows)) }
+            else { std.sys.Stdio.print(measure.table(rows)) }
+            0u8
+        } catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+            1u8
+        } }
+    }
+}

@@ -37,7 +37,7 @@ pub fn show(mut book: Sheet, name: str, q: Quantity, target: Option<Quantity>, l
     let row = Output { name: name.clone(), value: q.value, unit: dimension(q), start: start, end: end }
     if target is .Some(unit) {
         row.value = convert(q,unit)?
-        row.unit = label.clone()
+        row.unit = unit_text(label)
     }
     assign(mut book,name,q)?
     book.rows.push(move row)

@@ -36,3 +36,14 @@ test "Decimal conversion rejects nonzero literals that silently round to zero" {
     assert try { let _ = number("1.2e-999")?; false } catch { _ => true }
     assert (call("hypot",[number("3e200")?,number("4e200")?])?.value/5e200-1.0).abs() < 1e-14
 }
+
+test "Worksheet tables align quantities, use scientific notation and normalize compound units" {
+    let book = sheet()
+    let x = Quantity { value: 12.5 }
+    show(mut book,"distance",x,.Some(Quantity { value: 1.0 })," kg *  m / s ^ 2 ",0,10)?
+    show(mut book,"rate",number("5e-9")?,.None,"",11,20)?
+    let rendered = table(book.rows)
+    assert rendered.contains("distance") && rendered.contains("kg*m/s^2")
+    assert rendered.contains("rate") && rendered.contains("e-9")
+    assert display_number(0.0) == "0"
+}
