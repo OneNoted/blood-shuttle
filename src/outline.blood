@@ -34,7 +34,8 @@ fn declarations(s: Syntax) -> Vec<Declaration> fails { Problem } {
         let kind = role.clone()
         let index: u64 = 0
         if role == "lexical" {
-            kind = if part(s,id,0)?.text == "%skip" { "skip" } else { "token" }
+            let directive = part(s,id,0)?.text
+            kind = directive[1..directive.len()]
             index = 1
         } else if role == "parser" || role == "start" { index = 1 }
         let name = part(s,id,index)?

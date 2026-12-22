@@ -27,6 +27,7 @@ test "Handwritten and embedded readers agree on every example" {
             let seed = seed_specification(text)?
             let current = specification(text)?
             assert std.json.encode(seed.tokens) == std.json.encode(current.tokens)
+            assert seed.fragment_names == current.fragment_names
             assert std.json.encode(seed.rules) == std.json.encode(current.rules)
             assert std.json.encode(seed.levels) == std.json.encode(current.levels)
             assert expand(build_grammar(seed)?,seed)? == expand(build_grammar(current)?,current)?

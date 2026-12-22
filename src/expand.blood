@@ -57,6 +57,11 @@ fn rank_tag(direction: u64) -> str {
 fn expand(g: Grammar, spec: Specification) -> str fails { Problem } {
     let names = expanded_names(g,spec)
     let out = "%parser ${algorithm(spec)};\n%start ${names[g.start]};\n"
+    for name in spec.fragment_names {
+        let word = spec.fragments.lookup(name) ?? fail Problem { at: 0, why: "missing fragment definition" }
+        let text = if word.tag == "literal" { print_literal(word.text) } else { "/${word.text}/" }
+        out.push("%fragment $name $text;\n")
+    }
     for i in 0..spec.tokens.len() {
         let token = spec.tokens[i]
         let tag = if token.skip { "%skip" } else { "%token" }

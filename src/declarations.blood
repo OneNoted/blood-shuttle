@@ -85,9 +85,11 @@ fn seed_specification(text: str) -> Specification fails { Problem } {
             let _ = expect(mut cursor,";")?
             continue
         }
-        if t.text == "%skip" || t.text == "%token" {
+        if t.text == "%skip" || t.text == "%token" || t.text == "%fragment" {
             let name = expect(mut cursor,"name")?
-            register_token(mut spec,name,cursor.items[cursor.pos],t.text == "%skip")?
+            let body = cursor.items[cursor.pos]
+            if t.text == "%fragment" { register_fragment(mut spec,name,body)? }
+            else { register_token(mut spec,name,body,t.text == "%skip")? }
             cursor.pos += 1
             let _ = expect(mut cursor,";")?
         } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }

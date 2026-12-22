@@ -1,13 +1,14 @@
 %parser lalr;
 %skip Space /[ \t\r\n]+/;
 %skip Comment /#[^\n]*/;
-%token Name /[a-zA-Z_]\w*/;
+%fragment Identifier /[a-zA-Z_]\w*/;
+%token Name /{Identifier}/;
 %token Quoted /"([^"\\\r\n]|\\[^\r\n])*"/;
 %token Regex /\/([^\/\\\r\n]|\\[^\r\n])*\//;
-%token Unknown /%[a-zA-Z_]\w*/;
+%token Unknown /%{Identifier}/;
 
 document: declaration* @document;
-declaration: ("%token" | "%skip") Name (Quoted | Regex) ";" @lexical
+declaration: ("%token" | "%skip" | "%fragment") Name (Quoted | Regex) ";" @lexical
            | "%start" Name ";" @start
            | "%parser" Name ";" @parser
            | ("%left" | "%right" | "%precedence" | "%nonassoc") (Name | Quoted)+ ";" @level

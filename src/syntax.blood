@@ -59,7 +59,8 @@ fn bind_declaration(mut spec: Specification, s: Syntax, id: u64) fails { Problem
     if role == "lexical" && width == 4 {
         let name = part(s,id,1)?
         let pattern = part(s,id,2)?
-        register_token(mut spec,name,pattern,head.text == "%skip")?
+        if head.text == "%fragment" { register_fragment(mut spec,name,pattern)? }
+        else { register_token(mut spec,name,pattern,head.text == "%skip")? }
     } else if role == "start" && width == 3 {
         register_start(mut spec,part(s,id,1)?)?
     } else if role == "parser" && width == 3 {

@@ -36,3 +36,26 @@ test "Unused cycles, malformed references and unknown names are diagnosed" {
         assert bad
     }
 }
+
+test "Both readers support forward fragments and distinct token and fragment namespaces" {
+    let source = "%token Id /{Id}/; %fragment Id /{Letter}{1,8}/; %fragment Letter /[a-z]/; s: Id;"
+    let seed = compile_spec(seed_specification(source)?)?
+    let p = compile(source)?
+    assert pack(seed)? == pack(p)?
+    assert parse(p,"shuttle")?.root == 1
+    let list = outline(source)?
+    assert list[1].kind == "fragment" && list[1].name == "Id"
+    let plain = inspect("expand",source)?
+    assert plain == inspect("expand",plain)?
+    assert parse(compile(plain)?,"valid")?.root == 1
+}
+
+test "Fragment references preserve their own error spans" {
+    let source = "%fragment Wrong /{Missing}/; %token A /{Wrong}/;"
+    let bad = try { let _ = lexer(source)?; false }
+              catch { Problem { at, why } => at == 17 && why.contains("Missing") }
+    assert bad
+    let duplicate = try { let _ = specification("%fragment A /x/; %fragment A /y/;")?; false }
+                    catch { Problem { at, why } => why.contains("duplicate fragment") }
+    assert duplicate
+}
