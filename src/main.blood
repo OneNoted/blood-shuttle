@@ -18,7 +18,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             2u8
         } }
     }
-    let scanner = mode == "scan" || mode == "lex" || mode == "all"
+    let scanner = mode == "scan" || mode == "scan-trace" || mode == "lex" || mode == "all"
     let inline = accepts_command(inline_commands(),mode)
     if args.len() == 3 && !scanner && (inline || accepts_command(file_commands(),mode)) {
         let text = std.sys.Fs.read_text(args[1])?
@@ -41,8 +41,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
         let path = if args[0] == "scan" { "<text>" } else { args[2].clone() }
         let input = if args[0] == "scan" { args[2].clone() } else { std.sys.Fs.read_text(path)? }
         return try {
-            let tokens = tokenize(machine,input,args[0] == "all")?
-            std.sys.Stdio.println(describe_tokens(machine,input,tokens)?)
+            std.sys.Stdio.println(scanner_output(machine,mode,input)?)
             0u8
         } catch { Problem { at, why } => {
             std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))

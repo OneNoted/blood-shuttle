@@ -1,8 +1,8 @@
 namespace shuttle
 
 fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
-    if mode == "lex" || mode == "all" {
-        return describe_tokens(p.lexer,input,tokenize(p.lexer,input,mode == "all")?)?
+    if mode == "lex" || mode == "all" || mode == "scan-trace" {
+        return scanner_output(p.lexer,mode,input)?
     }
     if mode == "complete" || mode == "suggest" { return std.json.encode(complete(p,input)?) }
     if mode == "repair" || mode == "repair-text" { return std.json.encode(repair(p,input,3)?) }
@@ -37,6 +37,7 @@ fn file_commands() -> Vec<Command> {
     [
         command("lex","Scan visible tokens into JSON"),
         command("all","Include skipped tokens"),
+        command("scan-trace","Trace scanner visits and longest-match rewinds"),
         command("parse","Return the postorder tree as JSON"),
         command("tree","Print an indented tree with source spans"),
         command("flat","Splice EBNF helpers out of the JSON tree"),

@@ -1,0 +1,62 @@
+namespace shuttle
+
+@derive(Copy)
+pub struct Visit {
+    at: u64
+    code: u64
+    state: u64
+    accept: u64
+}
+
+pub struct Attempt {
+    start: u64
+    end: u64
+    symbol: u64
+    skipped: bool
+    rewind: u64
+    visits: Vec<Visit>
+}
+
+pub struct ScanTrace {
+    complete: bool = true
+    at: u64 = 0
+    names: Vec<str>
+    attempts: Vec<Attempt> = []
+}
+
+struct Walk {
+    recording: bool = false
+    furthest: u64 = 0
+    remaining: u64 = 65536
+    visits: Vec<Visit> = []
+}
+
+pub fn scan_trace(lexer: Lexer, input: str) -> ScanTrace fails { Problem } {
+    if input.len() > 4194304 { fail Problem { at: 0, why: "input exceeds 4 MiB" } }
+    let report = ScanTrace { names: lexer.names.clone() }
+    let walk = Walk { recording: true }
+    let budget = 8192+input.len()*32
+    while report.at < input.len() {
+        let start = report.at
+        walk.furthest = start
+        let hit = walk_dfa(lexer.dfa,input,start,mut budget,mut walk)?
+        report.attempts.push(Attempt {
+            start: start
+            end: hit.end
+            symbol: hit.token
+            skipped: lexer.skipped[hit.token]
+            rewind: walk.furthest-hit.end
+            visits: move walk.visits
+        })
+        walk.visits = []
+        if hit.token == 0 { report.complete = false; break }
+        report.at = hit.end
+    }
+    report
+}
+
+fn scanner_output(lexer: Lexer, mode: str, input: str) -> str fails { Problem } {
+    if mode == "scan-trace" { return std.json.encode(scan_trace(lexer,input)?) }
+    let tokens = tokenize(lexer,input,mode == "all")?
+    describe_tokens(lexer,input,tokens)?
+}

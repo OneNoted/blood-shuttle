@@ -20,13 +20,25 @@ fn transition(edges: Vec<Edge>, code: u64) -> u64 {
 }
 
 fn longest(dfa: Dfa, input: str, start: u64, mut budget: u64) -> Hit fails { Problem } {
+    let walk = Walk {}
+    walk_dfa(dfa,input,start,mut budget,mut walk)?
+}
+
+fn walk_dfa(dfa: Dfa, input: str, start: u64, mut budget: u64, mut walk: Walk) -> Hit fails { Problem } {
     let state: u64 = 0
     let i = start
     let best = Hit { end: start }
     while i < input.len() {
         if budget == 0 { fail Problem { at: start, why: "lexer lookahead budget exceeded" } }
         budget -= 1
-        state = transition(dfa.states[state].edges,scalar(input,i))
+        let code = scalar(input,i)
+        state = transition(dfa.states[state].edges,code)
+        if walk.recording {
+            if walk.remaining == 0 { fail Problem { at: i, why: "scanner trace exceeds 65536 steps" } }
+            walk.remaining -= 1
+            walk.visits.push(Visit { at: i, code: code, state: state, accept: dfa.states[state].accept })
+            if state != 0 { walk.furthest = i+scalar_width(input.byte(i)) }
+        }
         if state == 0 { break }
         i += scalar_width(input.byte(i))
         if dfa.states[state].accept != 0 { best = Hit { token: dfa.states[state].accept, end: i } }
