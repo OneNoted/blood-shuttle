@@ -1,0 +1,67 @@
+namespace shuttle
+
+struct Alternative {
+    head: Word
+    body: Vec<Word> = []
+    label: str = ""
+    at: u64
+}
+
+fn start_rule(mut spec: Specification, mut c: Cursor) fails { Problem } {
+    let name = expect(mut c,"name")?
+    if spec.start != "" { fail Problem { at: name.start, why: "duplicate %start directive" } }
+    spec.start = name.text.clone()
+    spec.start_at = name.start
+    let _ = expect(mut c,";")?
+}
+
+fn production(mut spec: Specification, mut c: Cursor) fails { Problem } {
+    let head = expect(mut c,"name")?
+    let _ = expect(mut c,":")?
+    loop {
+        let first = c.items[c.pos]
+        let rule = Alternative { head: head.clone(), at: first.start }
+        if first.tag == "directive" && first.text == "%empty" { c.pos += 1 }
+        else {
+            while c.items[c.pos].tag == "name" || c.items[c.pos].tag == "literal" {
+                let item = c.items[c.pos]
+                if rule.body.len() == 256 { fail Problem { at: item.start, why: "alternative exceeds 256 symbols" } }
+                if item.text == "" { fail Problem { at: item.start, why: "use %empty for an empty production" } }
+                rule.body.push(item.clone())
+                c.pos += 1
+            }
+            if rule.body.len() == 0 { fail Problem { at: first.start, why: "expected a grammar symbol or %empty" } }
+        }
+        if c.items[c.pos].tag == "@" {
+            c.pos += 1
+            rule.label = expect(mut c,"name")?.text
+        }
+        if spec.rules.len() == 2048 { fail Problem { at: first.start, why: "grammar exceeds 2048 alternatives" } }
+        spec.rules.push(move rule)
+        let next = c.items[c.pos]
+        if next.tag == ";" { c.pos += 1; break }
+        if next.tag != "|" { fail Problem { at: next.start, why: "expected | or ; after production" } }
+        c.pos += 1
+    }
+}
+
+fn install_literals(mut spec: Specification) fails { Problem } {
+    let extra: Vec<TokenDef> = []
+    for token in spec.tokens {
+        if token.pattern.tag != "literal" || spec.literals.lookup(token.pattern.text).is_some() { continue }
+        spec.literals.insert(token.pattern.text,token.name.clone())
+    }
+    for rule in spec.rules {
+        for word in rule.body {
+            if word.tag != "literal" || spec.literals.lookup(word.text).is_some() { continue }
+            if extra.len()+spec.tokens.len() >= 512 { fail Problem { at: word.start, why: "more than 512 tokens including literals" } }
+            let name = std.json.encode(word.text)
+            spec.literals.insert(word.text,name.clone())
+            extra.push(TokenDef { name: name, pattern: word.clone(), skip: false, at: word.start })
+        }
+    }
+    if extra.len() == 0 { return }
+    for token in spec.tokens { extra.push(token.clone()) }
+    spec.tokens = move extra
+    for i in 0..spec.tokens.len() { spec.ids.insert(spec.tokens[i].name,i+1) }
+}

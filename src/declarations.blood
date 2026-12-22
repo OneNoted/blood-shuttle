@@ -15,6 +15,10 @@ struct TokenDef {
 struct Specification {
     tokens: Vec<TokenDef> = []
     ids: Map<str,u64> = Map.new<str,u64>()
+    start: str = ""
+    start_at: u64 = 0
+    rules: Vec<Alternative> = []
+    literals: Map<str,str> = Map.new<str,str>()
 }
 
 fn expect(mut c: Cursor, tag: str) -> Word fails { Problem } {
@@ -42,10 +46,16 @@ fn specification(text: str) -> Specification fails { Problem } {
     let cursor = Cursor { items: words(text)? }
     let spec = Specification {}
     while cursor.items[cursor.pos].tag != "eof" {
+        if cursor.items[cursor.pos].tag == "name" {
+            production(mut spec,mut cursor)?
+            continue
+        }
         let t = expect(mut cursor,"directive")?
+        if t.text == "%start" { start_rule(mut spec,mut cursor)?; continue }
         if t.text == "%skip" || t.text == "%token" {
             lexical_decl(mut spec,mut cursor,t.text == "%skip")?
         } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }
     }
+    install_literals(mut spec)?
     spec
 }
