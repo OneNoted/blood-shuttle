@@ -44,6 +44,7 @@ fn usage() -> str {
     output.push("\n       shuttle misses GRAMMAR INPUT...")
     output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n       shuttle lookup GRAMMAR BYTE")
+    output.push("\n       shuttle {emit|emit-cli|emit-fold|web|explore} --compact GRAMMAR")
     output.push("\n       shuttle lsp")
     output.push("\n\nGrammar commands")
     output.push(command_help(grammar_commands()))

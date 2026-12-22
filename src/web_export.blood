@@ -15,8 +15,13 @@ struct WebGrammar {
 }
 
 fn web_grammar(source: str) -> WebGrammar fails { Problem } {
+    web_target(source,false)?
+}
+
+fn web_target(source: str, compact: bool) -> WebGrammar fails { Problem } {
     let spec = specification(source)?
     let p = compile_spec(spec)?
+    if compact { minimize_scanner(mut p)? }
     web_metadata(source,spec,p)
 }
 

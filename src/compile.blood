@@ -21,3 +21,14 @@ fn compile_machine(spec: Specification) -> CompiledMachine fails { Problem } {
     let parser = Parser { grammar: move grammar, lexer: move scanner, table: move build.table }
     CompiledMachine { parser: move parser, pool: move build.pool }
 }
+
+pub fn minimize_scanner(mut parser: Parser) fails { Problem } {
+    let q = verified_quotient(parser.lexer)?
+    parser.lexer.dfa = move q.dfa
+}
+
+fn target_parser(text: str, compact: bool) -> Parser fails { Problem } {
+    let p = compile(text)?
+    if compact { minimize_scanner(mut p)? }
+    p
+}

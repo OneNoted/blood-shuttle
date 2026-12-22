@@ -62,8 +62,13 @@ fn inspector_rows(p: Parser, pool: Collection) -> Vec<InspectorRow> fails { Prob
 }
 
 fn explorer(source: str) -> Explorer fails { Problem } {
+    explorer_target(source,false)?
+}
+
+fn explorer_target(source: str, compact: bool) -> Explorer fails { Problem } {
     let spec = specification(source)?
     let build = compile_machine(spec)?
+    if compact { minimize_scanner(mut build.parser)? }
     let states = inspector_rows(build.parser,build.pool)?
     Explorer {
         starters: starter_cases(build.parser)
