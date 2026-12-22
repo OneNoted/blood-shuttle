@@ -1,0 +1,75 @@
+namespace shuttle
+
+pub struct Patch {
+    start: u64
+    end: u64
+    text: str
+}
+
+pub struct Reuse {
+    prefix: u64 = 0
+    suffix: u64 = 0
+    rescanned: u64 = 0
+    steps: u64 = 0
+}
+
+struct Window {
+    start: u64
+    before: u64
+    after: u64
+    index: u64 = 0
+}
+
+fn edited_text(input: str, patch: Patch) -> str fails { Problem } {
+    if patch.start > patch.end || !boundary(input,patch.start) || !boundary(input,patch.end) {
+        fail Problem { at: 0, why: "replacement must span whole UTF-8 characters inside the document" }
+    }
+    let size = input.len()-(patch.end-patch.start)+patch.text.len()
+    if size > 4194304 { fail Problem { at: patch.start, why: "input exceeds 4 MiB" } }
+    "${input[0..patch.start]}${patch.text}${input[patch.end..input.len()]}"
+}
+
+fn cached_match(lexer: Lexer, old: Tape, mut window: Window, head: Head) -> Option<MatchRecord> {
+    let pos = head.offset
+    let suffix = pos >= window.after
+    if !suffix && pos >= window.start { return .None }
+    let prev = if suffix { pos-window.after+window.before } else { pos }
+    while window.index < old.entries.len() && old.entries[window.index].token.start < prev {
+        window.index += 1
+    }
+    if window.index == old.entries.len() { return .None }
+    let record = old.entries[window.index]
+    if record.token.start != prev || (!suffix && record.through > window.start) { return .None }
+    if mode_action(lexer,record.token.symbol).source != active_mode(head.modes) { return .None }
+    let token = Token { symbol: record.token.symbol, start: pos, end: record.token.end-prev+pos }
+    .Some(MatchRecord { token: token, through: record.through-prev+pos, cost: record.cost })
+}
+
+fn rescan(lexer: Lexer, old: Tape, mut tape: Tape, mut window: Window, mut reuse: Reuse) fails { Problem } {
+    let head = Head { budget: 8192+tape.input.len()*32 }
+    while head.offset < tape.input.len() {
+        if cached_match(lexer,old,mut window,head) is .Some(record) {
+            if record.cost > head.budget { fail Problem { at: head.offset, why: "lexer lookahead budget exceeded" } }
+            head.budget -= record.cost
+            append_match(lexer,mut tape,mut head,record)?
+            if record.token.start >= window.after { reuse.suffix += 1 }
+            else { reuse.prefix += 1 }
+        } else {
+            let record = scan_match(lexer,tape.input,head.offset,active_mode(head.modes),mut head.budget)?
+            append_match(lexer,mut tape,mut head,record)?
+            reuse.rescanned += 1
+            reuse.steps += record.cost
+        }
+    }
+    if !balanced(head.modes) { fail mode_error(lexer,head.modes) }
+}
+
+pub fn revise_tape(lexer: Lexer, old: Tape, patch: Patch, mut reuse: Reuse) -> Tape fails { Problem } {
+    let text = edited_text(old.input,patch)?
+    let tape = Tape { input: move text }
+    let window = Window { start: patch.start, before: patch.end, after: patch.start+patch.text.len() }
+    reuse = Reuse {}
+    try { rescan(lexer,old,mut tape,mut window,mut reuse)? }
+    catch { Problem { at, why } => { tape.error = .Some(Problem { at: at, why: why }) } }
+    tape
+}
