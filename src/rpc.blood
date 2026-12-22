@@ -1,0 +1,80 @@
+namespace shuttle
+
+struct LanguageServer {
+    initialized: bool = false
+    shutdown: bool = false
+    exited: bool = false
+}
+
+struct Envelope {
+    jsonrpc: str
+    method: str
+    params: Option<std.json.Value>
+}
+
+fn rpc_error(id: str, code: i64, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}"
+}
+
+fn response(id: str, payload: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$payload}"
+}
+
+fn capabilities() -> str {
+    "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\"}}"
+}
+
+fn handle_request(mut server: LanguageServer, id: str, method: str, params: str) -> str {
+    if server.shutdown { return rpc_error(id,-32600,"server shut down") }
+    if method == "initialize" {
+        if server.initialized { return rpc_error(id,-32600,"server already initialized") }
+        server.initialized = true
+        return response(id,capabilities())
+    }
+    if !server.initialized { return rpc_error(id,-32002,"server not initialized") }
+    if method == "shutdown" {
+        server.shutdown = true
+        return response(id,"null")
+    }
+    rpc_error(id,-32601,"unknown method $method")
+}
+
+fn handle_event(mut server: LanguageServer, method: str, params: str) -> str {
+    if method == "exit" { server.exited = true }
+    ""
+}
+
+fn rpc(mut server: LanguageServer, body: str) -> str {
+    let packet = std.json.decode<std.json.Value>(body) ?? return rpc_error("null",-32700,"invalid JSON")
+    let envelope = std.json.decode<Envelope>(body) ?? return rpc_error("null",-32600,"invalid request")
+    if envelope.jsonrpc != "2.0" { return rpc_error("null",-32600,"expected JSON-RPC 2.0") }
+    let params = std.json.encode(envelope.params)
+    let id = packet.get("id") ?? return handle_event(mut server,envelope.method,params)
+    let raw = std.json.encode(id)
+    if !(id is .Str) {
+        let n = std.json.decode<i64>(raw) ?? return rpc_error("null",-32600,"invalid request id")
+        if n < -2147483648 || n > 2147483647 { return rpc_error("null",-32600,"request id out of range") }
+    }
+    handle_request(mut server,raw,envelope.method,params)
+}
+
+fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let server = LanguageServer {}
+    let f = Framer {}
+    try {
+        loop {
+            if std.sys.Stdio.read_in(mut f.bytes)? == 0 {
+                finish_messages(f)?
+                return 1u8
+            }
+            loop {
+                let body = next_message(mut f)? ?? break
+                let output = rpc(mut server,body)
+                if output != "" { std.sys.Stdio.write_out(message_frame(output).bytes())? }
+                if server.exited { return if server.shutdown { 0u8 } else { 1u8 } }
+            }
+        }
+    } catch {
+        Problem { at, why } => { std.sys.Stdio.eprintln("editor stream at $at: $why"); 2u8 }
+    }
+}

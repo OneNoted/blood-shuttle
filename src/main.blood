@@ -3,6 +3,7 @@ namespace shuttle
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
+    if args.len() == 1 && mode == "lsp" { return serve()? }
     if (args.len() == 5 && mode == "rename") || (args.len() == 3 && mode == "lookup") {
         let source = std.sys.Fs.read_text(args[1])?
         return try {
