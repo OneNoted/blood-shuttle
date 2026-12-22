@@ -57,3 +57,6 @@ run = "python tools/postcard.py"
 
 [tasks.semantics]
 run = "python tools/semantics.py"
+
+[tasks.coverage]
+run = "python tools/coverage.py"
