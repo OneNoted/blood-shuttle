@@ -96,8 +96,37 @@ def verify_card(root):
     print("120 Unicode, JSON and fallback filter chains match Python. Missing fields and unknown filter locations checked.")
 
 
+def incompatible(root):
+    package(root,"parser")
+    source = root/"grammar"
+    source.write_text('s: "a" "b" @pair;')
+    for mode in ["emit-fold","emit-hooks"]:
+        (root/"src"/(mode+".blood")).write_text(shuttle(mode,source))
+    source.write_text('s: "a" @pair;')
+    library = shuttle("emit",source)
+    loader = library[library.index("fn parser_data()"):library.index("pub fn load()")].replace("parser_data","changed_data")
+    (root/"src/main.blood").write_text("namespace parser\n"+loader+'''
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        let context = Context {}
+        try {
+            let _ = evaluate(unpack(changed_data())?,"a",mut context)?
+            1u8
+        } catch { Problem { at, why } => {
+            std.sys.Stdio.println(why)
+            if context.tokens == 1 && context.reductions == 0 { 0u8 } else { 2u8 }
+        } }
+    }
+}
+''')
+    assert "incompatible reduction" in run(root,"go")
+    print("A parser with a changed callback width was rejected before the mismatched handler ran")
+
+
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as d:
         verify_stubs(Path(d))
     with tempfile.TemporaryDirectory() as d:
         verify_card(Path(d))
+    with tempfile.TemporaryDirectory() as d:
+        incompatible(Path(d))
