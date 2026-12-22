@@ -22,6 +22,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
         let text = std.sys.Fs.read_text(args[1])?
         return try {
             if mode == "emit" { std.sys.Stdio.println(emit(compile(text)?)?) }
+            else if mode == "format" { std.sys.Stdio.print(format_grammar(text,"    ")?) }
             else if mode == "web" { std.sys.Stdio.println(std.json.encode(web_grammar(text)?)) }
             else if mode == "explore" { std.sys.Stdio.println(std.json.encode(explorer(text)?)) }
             else if mode == "emit-cli" { std.sys.Stdio.println(emit_cli(compile(text)?)?) }

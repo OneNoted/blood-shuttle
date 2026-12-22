@@ -3,6 +3,7 @@ namespace shuttle
 fn grammar_commands() -> Vec<Command> {
     [
         command("check","Validate definitions, analyze conflicts and count states"),
+        command("format","Format grammar source while preserving spellings and comments"),
         command("outline","List declarations and source ranges as JSON"),
         command("bindings","Index declarations, references and aliases"),
         command("scanner","Inspect DFA edges, samples and priority ties"),

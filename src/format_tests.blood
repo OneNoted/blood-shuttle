@@ -1,0 +1,27 @@
+namespace shuttle
+
+test "Formatting distinguishes outer alternatives from nested groups, lists and postfixes" {
+    let raw = "%token  W/[a-z]+/;p: ( W| \"w\" ) +@many|%list1 ( W,\",\" , trailing ) @ list ;"
+    let expected = "%token W /[a-z]+/;\np: (W | \"w\")+ @many\n    | %list1(W, \",\", trailing) @list;\n"
+    assert format_grammar(raw,"    ")? == expected
+    assert format_grammar(expected,"    ")? == expected
+}
+
+test "Retain comment boundaries and CRLF, including comments within alternatives" {
+    let raw = "# header\r\n\r\n\r\np: \"#\"# note \r\n |# inline\r\n\"🍪\";\r\n# footer"
+    let result = "# header\r\n\r\np: \"#\"  # note\r\n\t|  # inline\r\n\t\"🍪\";\r\n# footer\r\n"
+    assert format_grammar(raw,"\t")? == result
+    assert format_grammar(result,"\t")? == result
+}
+
+test "Preserve exact literal and regex spelling even when escapes are redundant" {
+    let text = "%token Path /[a-z]+\\/[a-z]+/;\ns: \"a\\/b\" %prec Sl @slash;\n"
+    assert format_grammar(text,"  ")? == text
+}
+
+test "Formatting refuses syntax errors and arbitrary indentation" {
+    for input in ["%unknown","s:","s: a |;","%token ID /abc"] {
+        assert try { let _ = format_grammar(input,"  ")?; false } catch { _ => true }
+    }
+    assert try { let _ = format_grammar("s: %empty;","#")?; false } catch { _ => true }
+}
