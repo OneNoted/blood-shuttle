@@ -47,6 +47,7 @@ fn inspect(mode: str, text: str) -> str fails { Problem } {
     let pool = move build.pool
     let table = move build.table
     if mode == "states" { return state_report(g,pool,table)? }
+    if mode == "automaton" { return automaton_json(g,name,pool,table)? }
     if table.conflicts.len() > 0 { fail conflict_problem(g,pool,table) }
     summary.push("\n${algorithm_name(name)} start ${g.names[g.start]}, ${g.rules.len()-1} rules, ${pool.states.len()} states, ${table.entries} entries")
     for warning in g.warnings { summary.push("\nwarning: $warning") }
