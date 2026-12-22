@@ -13,6 +13,7 @@ struct Jump {
 }
 
 struct ItemSet {
+    lookahead: Vec<TermSet> = []
     items: Vec<Item>
     moves: Vec<Jump> = []
     parent: u64 = 0
@@ -80,21 +81,35 @@ fn add_lr_state(mut pool: Collection, items: Vec<Item>, parent: u64, symbol: u64
 }
 
 fn lr0(g: Grammar) -> Collection fails { Problem } {
+    build_collection(g,Analysis { nullable: [] },false)?
+}
+
+fn build_collection(g: Grammar, a: Analysis, canonical: bool) -> Collection fails { Problem } {
     let kernels = Map.new<str,u64>()
     let pool = Collection {}
     let initial = [Item { rule: 0 }]
-    kernels.insert(kernel_key(initial),0)
     add_lr_state(mut pool,lr_closure(g,initial),0,0,g.rules[0].at)?
+    let seed: Vec<TermSet> = []
+    if canonical {
+        seed.push(singleton(0))
+        pool.states[0].lookahead = lr1_closure(g,a,pool.states[0].items,initial,seed)?
+    }
+    kernels.insert(context_key(initial,seed),0)
     let cursor: u64 = 0
     while cursor < pool.states.len() {
         let moves = successors(g,pool.states[cursor].items)
         for next in moves {
-            let key = kernel_key(next.kernel)
+            let tokens: Vec<TermSet> = []
+            if canonical { tokens = step_context(pool.states[cursor],next.kernel)? }
+            let key = context_key(next.kernel,tokens)
             let id = kernels.lookup(key) ?? pool.states.len()
             if id == pool.states.len() {
                 let items = lr_closure(g,next.kernel)
                 let at = g.rules[next.kernel[0].rule].at
                 add_lr_state(mut pool,items,cursor,next.symbol,at)?
+                if canonical {
+                    pool.states[id].lookahead = lr1_closure(g,a,items,next.kernel,tokens)?
+                }
                 kernels.insert(key,id)
             }
             pool.states[cursor].moves.push(Jump { symbol: next.symbol, state: id })

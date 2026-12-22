@@ -1,0 +1,39 @@
+namespace shuttle
+
+fn split_core() -> Grammar fails { Problem } {
+    grammar("s: \"a\" x \"d\" | \"b\" x \"e\" | \"a\" y \"e\" | \"b\" y \"d\"; x: \"c\"; y: \"c\";")?
+}
+
+test "Canonical states distinguish swapped lookaheads on identical kernels" {
+    let g = split_core()?
+    let a = first_follow(g)
+    let pool = lr1(g,a)?
+    let t = lr_table(g,pool,a)?
+    assert t.conflicts.len() == 0
+    assert pool.states.len() == 14 && lr0(g)?.states.len() == 13
+    let matches: Vec<u64> = []
+    for i in 0..pool.states.len() {
+        let state = pool.states[i]
+        if state.items[0].rule == 5 && state.items[0].dot == 1 { matches.push(i) }
+    }
+    assert matches.len() == 2
+    let left = pool.states[matches[0]]
+    let right = pool.states[matches[1]]
+    assert kernel_key(left.items) == kernel_key(right.items)
+    assert terminals_in(g,left.lookahead[0]) == terminals_in(g,right.lookahead[1])
+    assert terminals_in(g,left.lookahead[0]) != terminals_in(g,right.lookahead[0])
+}
+
+test "Canonical LR(1) separates inner and outer expression contexts" {
+    let g = arithmetic()?
+    let a = first_follow(g)
+    let pool = lr1(g,a)?
+    assert pool.states.len() == 22
+    assert lr_table(g,pool,a)?.conflicts.len() == 0
+}
+
+test "Canonical contexts do not hide genuine ambiguity" {
+    let g = grammar("s: s s | \"a\";")?
+    let a = first_follow(g)
+    assert lr_table(g,lr1(g,a)?,a)?.conflicts.len() == 1
+}
