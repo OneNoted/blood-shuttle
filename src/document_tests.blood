@@ -1,0 +1,52 @@
+namespace shuttle
+
+fn matches_batch(doc: Document) -> bool {
+    let batch = try { std.json.encode(parse(doc.parser,doc.tape.input)?) }
+                catch { Problem { at, why } => "$at $why" }
+    let cached = try { std.json.encode(snapshot(doc)?) }
+                 catch { Problem { at, why } => "$at $why" }
+    batch == cached && doc.history.nodes.len() == doc.history.links.len()
+}
+
+test "Editing a suffix restores a deep persistent stack and rebuilds EOF reductions" {
+    let p = compile("s: \"(\" s \")\" | %empty;")?
+    let doc = document(p,"(((())))")?
+    assert matches_batch(doc)
+    let change = revise(mut doc,Patch { start: 4, end: 4, text: "()" })?
+    assert change.reused_shifts == 4 && change.reused_nodes == 4
+    assert change.lex.suffix == 4 && matches_batch(doc)
+    let missing = revise(mut doc,Patch { start: 9, end: 10, text: "" })?
+    assert missing.reused_shifts == 9 && doc.error.is_some() && matches_batch(doc)
+    let fixed = revise(mut doc,Patch { start: 9, end: 9, text: ")" })?
+    assert fixed.shifted == 1 && !doc.error.is_some() && matches_batch(doc)
+}
+
+test "Different text at equal token spans reuses structural nodes and rebinds leaves" {
+    let p = compile("%skip S / +/; %token T /[a-z]+/; s: T+ tail; tail: %empty;")?
+    let doc = document(p,"one two three")?
+    let update = revise(mut doc,Patch { start: 4, end: 7, text: "six" })?
+    assert update.reused_shifts == 3 && update.shifted == 0 && matches_batch(doc)
+    assert tree_json(p.grammar,snapshot(doc)?,doc.tape.input)?.contains("six")
+    let trailing = revise(mut doc,Patch { start: 13, end: 13, text: "   " })?
+    assert trailing.reused_shifts == 3 && matches_batch(doc)
+}
+
+test "A different lookahead replaces the previous reduction at the same prefix" {
+    let p = compile("%parser lalr; s: left \"a\" | right \"b\"; left: \"x\"; right: \"x\";")?
+    let doc = document(p,"xa")?
+    let edit = revise(mut doc,Patch { start: 1, end: 2, text: "b" })?
+    assert edit.reused_nodes == 1 && matches_batch(doc)
+    let bad = revise(mut doc,Patch { start: 1, end: 2, text: "?" })?
+    assert doc.error.is_some() && matches_batch(doc)
+    let fixed = revise(mut doc,Patch { start: 1, end: 2, text: "a" })?
+    assert fixed.reused_nodes == 1 && matches_batch(doc)
+}
+
+test "Invalid replacement ranges preserve document and valid prefix" {
+    let p = compile("s: \"🚢\"*;")?
+    let doc = document(p,"🚢")?
+    let bad = try { let _ = revise(mut doc,Patch { start: 2, end: 3, text: "" })?; false } catch { _ => true }
+    assert bad && doc.tape.input == "🚢" && matches_batch(doc)
+    let clear = revise(mut doc,Patch { start: 0, end: 4, text: "" })?
+    assert clear.shifted == 0 && matches_batch(doc)
+}

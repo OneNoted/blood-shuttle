@@ -1,0 +1,68 @@
+namespace shuttle
+
+@derive(Copy)
+struct Link {
+    state: u64
+    below: u64
+}
+
+struct History {
+    nodes: Vec<Node> = []
+    links: Vec<Link> = []
+    ends: Vec<u64> = []
+}
+
+fn checkpoint(history: History, tokens: Vec<Token>) -> u64 {
+    let count: u64 = 0
+    while count < tokens.len() && count < history.ends.len() {
+        let leaf = history.nodes[history.ends[count]-1]
+        let t = tokens[count]
+        if leaf.symbol != t.symbol || leaf.start != t.start || leaf.end != t.end { break }
+        count += 1
+    }
+    count
+}
+
+fn restore_stack(mut history: History, count: u64) -> Stack {
+    let keep = if count == 0 { 0u64 } else { history.ends[count-1] }
+    while history.ends.len() > count { let _ = history.ends.pop() }
+    while history.nodes.len() > keep {
+        let _ = history.nodes.pop()
+        let _ = history.links.pop()
+    }
+    let top = keep
+    let path: Vec<u64> = []
+    while top > 0 {
+        path.push(top-1)
+        top = history.links[top-1].below
+    }
+    let stack = Stack { nodes: move history.nodes }
+    history.nodes = []
+    loop {
+        let index = path.pop() ?? break
+        stack.values.push(index)
+        stack.states.push(history.links[index].state)
+    }
+    stack
+}
+
+fn keep_top(mut history: History, stack: Stack) {
+    let len = stack.values.len()
+    let below = if len == 1 { 0u64 } else { stack.values[len-2]+1 }
+    history.links.push(Link { state: stack.states[len], below: below })
+}
+
+fn extend_history(p: Parser, input: str, mut history: History, mut stack: Stack, token: Token) fails { Problem } {
+    let trial = plan_shift(p,stack,input,token)?
+    for id in trial.reductions {
+        reduce(mut stack,p,id,token.start)?
+        keep_top(mut history,stack)
+    }
+    if trial.action.kind == SHIFT {
+        shift(mut stack,token,trial.action.target)
+        keep_top(mut history,stack)
+        history.ends.push(stack.nodes.len())
+    } else if trial.action.kind != ACCEPT || token.symbol != 0 || stack.values.len() != 1 {
+        fail Problem { at: token.start, why: "invalid parser accept" }
+    }
+}

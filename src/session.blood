@@ -26,14 +26,18 @@ fn boundary(text: str, i: u64) -> bool {
 }
 
 fn plan_token(s: Session, input: str, token: Token) -> Trial fails { Problem } {
-    let remaining = 524288-s.stack.nodes.len()
+    plan_shift(s.parser,s.stack,input,token)?
+}
+
+fn plan_shift(p: Parser, stack: Stack, input: str, token: Token) -> Trial fails { Problem } {
+    let remaining = 524288-stack.nodes.len()
     let work = remaining+1
-    let trial = probe(s.parser.grammar,s.parser.table,s.stack.states,token.symbol,mut work,true)
+    let trial = probe(p.grammar,p.table,stack.states,token.symbol,mut work,true)
     let extra = if trial.action.kind == SHIFT { 1u64 } else { 0u64 }
     if trial.action.kind == HALTED || trial.reductions.len()+extra > remaining {
         fail Problem { at: token.start, why: "parse tree exceeds 524288 nodes" }
     }
-    if trial.action.kind == 0 { fail syntax_problem(s.parser,s.stack.states,token,input) }
+    if trial.action.kind == 0 { fail syntax_problem(p,stack.states,token,input) }
     trial
 }
 

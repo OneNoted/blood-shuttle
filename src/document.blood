@@ -1,0 +1,60 @@
+namespace shuttle
+
+pub struct Update {
+    lex: Reuse = Reuse {}
+    reused_shifts: u64 = 0
+    reused_nodes: u64 = 0
+    shifted: u64 = 0
+    built: u64 = 0
+}
+
+pub struct Document {
+    parser: Parser
+    tape: Tape
+    history: History = History {}
+    error: Option<Problem> = .None
+}
+
+fn reparse(mut doc: Document, mut stats: Update) {
+    let tokens = visible_tokens(doc.parser.lexer,doc.tape)
+    let prefix = checkpoint(doc.history,tokens)
+    let stack = restore_stack(mut doc.history,prefix)
+    stats.reused_shifts = prefix
+    stats.reused_nodes = stack.nodes.len()
+    doc.error = doc.tape.error.clone()
+    try {
+        for i in prefix..tokens.len() {
+            extend_history(doc.parser,doc.tape.input,mut doc.history,mut stack,tokens[i])?
+        }
+        if !doc.tape.error.is_some() {
+            let size = doc.tape.input.len()
+            let eof = Token { symbol: 0, start: size, end: size }
+            extend_history(doc.parser,doc.tape.input,mut doc.history,mut stack,eof)?
+        }
+    } catch { Problem { at, why } => {
+        if !doc.tape.error.is_some() { doc.error = .Some(Problem { at: at, why: why }) }
+    } }
+    stats.shifted = doc.history.ends.len()-prefix
+    stats.built = stack.nodes.len()-stats.reused_nodes
+    doc.history.nodes = move stack.nodes
+}
+
+pub fn document(p: Parser, input: str) -> Document fails { Problem } {
+    let doc = Document { parser: p.clone(), tape: scan_tape(p.lexer,input)? }
+    let stats = Update {}
+    reparse(mut doc,mut stats)
+    doc
+}
+
+pub fn revise(mut doc: Document, patch: Patch) -> Update fails { Problem } {
+    let stats = Update {}
+    let next = revise_tape(doc.parser.lexer,doc.tape,patch,mut stats.lex)?
+    doc.tape = move next
+    reparse(mut doc,mut stats)
+    stats
+}
+
+pub fn snapshot(doc: Document) -> Tree fails { Problem } {
+    if doc.error is .Some(problem) { fail problem }
+    Tree { nodes: doc.history.nodes.clone(), root: doc.history.nodes.len()-1 }
+}
