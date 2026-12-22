@@ -1,0 +1,30 @@
+namespace shuttle
+
+fn initial_context(g: Grammar, id: u64) -> Vec<str> fails { Problem } {
+    let kernel = [Item { rule: 0 }]
+    let items = lr_closure(g,kernel)
+    let sets = lr1_closure(g,first_follow(g),items,kernel,[singleton(0)])?
+    terminals_in(g,sets[item_index(items,Item { rule: id })?])
+}
+
+test "LR(1) predicts FIRST of the remaining suffix, not every FOLLOW token" {
+    let g = grammar("s: a b \"y\" | \"x\" a \"z\"; a: \"d\"; b: \"b\" | %empty;")?
+    let names = initial_context(g,3)?
+    assert names == ["\"y\"","\"b\""]
+}
+
+test "Nullable suffix propagation reaches a fixed point across recursion" {
+    let g = grammar("s: a b; a: c | \"a\"; b: \"b\" | %empty; c: a | a \"x\";")?
+    let names = initial_context(g,3)?
+    assert names == ["$","\"b\"","\"x\""]
+    assert names == initial_context(g,6)?
+}
+
+test "Multiple prediction sites share a relay with all alternatives" {
+    let g = grammar("s: a \"x\" | a \"y\" | a \"z\"; a: \"c\" | %empty;")?
+    let net = Network {}
+    let items = lr_closure(g,[Item { rule: 0 }])
+    let _ = predictions(mut net,g,first_follow(g),items)?
+    assert net.sets.len() == items.len()+2
+    assert initial_context(g,4)? == initial_context(g,5)?
+}
