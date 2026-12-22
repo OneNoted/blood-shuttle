@@ -19,20 +19,16 @@ fn start_rule(mut spec: Specification, mut c: Cursor) fails { Problem } {
 fn production(mut spec: Specification, mut c: Cursor) fails { Problem } {
     let head = expect(mut c,"name")?
     let _ = expect(mut c,":")?
+    grammar_alternatives(mut spec,mut c,head,0)?
+}
+
+fn grammar_alternatives(mut spec: Specification, mut c: Cursor, head: Word, depth: u64) fails { Problem } {
+    let end = if depth == 0 { ";" } else { ")" }
     loop {
         let first = c.items[c.pos]
         let rule = Alternative { head: head.clone(), at: first.start }
         if first.tag == "directive" && first.text == "%empty" { c.pos += 1 }
-        else {
-            while c.items[c.pos].tag == "name" || c.items[c.pos].tag == "literal" {
-                let item = c.items[c.pos]
-                if rule.body.len() == 256 { fail Problem { at: item.start, why: "alternative exceeds 256 symbols" } }
-                if item.text == "" { fail Problem { at: item.start, why: "use %empty for an empty production" } }
-                rule.body.push(item.clone())
-                c.pos += 1
-            }
-            if rule.body.len() == 0 { fail Problem { at: first.start, why: "expected a grammar symbol or %empty" } }
-        }
+        else { rule.body = production_body(mut spec,mut c,depth)? }
         if c.items[c.pos].tag == "directive" && c.items[c.pos].text == "%prec" {
             c.pos += 1
             rule.override = .Some(precedence_name(mut c)?)
@@ -41,11 +37,10 @@ fn production(mut spec: Specification, mut c: Cursor) fails { Problem } {
             c.pos += 1
             rule.label = expect(mut c,"name")?.text
         }
-        if spec.rules.len() == 2048 { fail Problem { at: first.start, why: "grammar exceeds 2048 alternatives" } }
-        spec.rules.push(move rule)
+        add_alternative(mut spec,rule,depth > 0)?
         let next = c.items[c.pos]
-        if next.tag == ";" { c.pos += 1; break }
-        if next.tag != "|" { fail Problem { at: next.start, why: "expected | or ; after production" } }
+        if next.tag == end { c.pos += 1; break }
+        if next.tag != "|" { fail Problem { at: next.start, why: "expected | or $end after production" } }
         c.pos += 1
     }
 }
@@ -56,14 +51,19 @@ fn install_literals(mut spec: Specification) fails { Problem } {
         if token.pattern.tag != "literal" || spec.literals.lookup(token.pattern.text).is_some() { continue }
         spec.literals.insert(token.pattern.text,token.name.clone())
     }
+    let literals: Vec<Word> = []
     for rule in spec.rules {
         for word in rule.body {
-            if word.tag != "literal" || spec.literals.lookup(word.text).is_some() { continue }
-            if extra.len()+spec.tokens.len() >= 512 { fail Problem { at: word.start, why: "more than 512 tokens including literals" } }
-            let name = std.json.encode(word.text)
-            spec.literals.insert(word.text,name.clone())
-            extra.push(TokenDef { name: name, pattern: word.clone(), skip: false, at: word.start })
+            if word.tag == "literal" { literals.push(word.clone()) }
         }
+    }
+    literals.sort_by_key(|word: Word| -> u64 { word.start })
+    for word in literals {
+        if spec.literals.lookup(word.text).is_some() { continue }
+        if extra.len()+spec.tokens.len() >= 512 { fail Problem { at: word.start, why: "more than 512 tokens including literals" } }
+        let name = std.json.encode(word.text)
+        spec.literals.insert(word.text,name.clone())
+        extra.push(TokenDef { name: name, pattern: word.clone(), skip: false, at: word.start })
     }
     if extra.len() == 0 { return }
     for token in spec.tokens { extra.push(token.clone()) }

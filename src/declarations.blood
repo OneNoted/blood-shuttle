@@ -13,6 +13,8 @@ struct TokenDef {
 }
 
 struct Specification {
+    generated: u64 = 0
+    helpers: Vec<Alternative> = []
     levels: Vec<Level> = []
     algorithm: str = ""
     tokens: Vec<TokenDef> = []
@@ -63,6 +65,8 @@ fn specification(text: str) -> Specification fails { Problem } {
             lexical_decl(mut spec,mut cursor,t.text == "%skip")?
         } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }
     }
+    for rule in spec.helpers { spec.rules.push(rule.clone()) }
+    spec.helpers = []
     install_literals(mut spec)?
     spec
 }
