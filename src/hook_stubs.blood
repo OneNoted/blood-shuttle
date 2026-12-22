@@ -1,0 +1,33 @@
+namespace shuttle
+
+pub fn emit_hooks(g: Grammar) -> str fails { Problem } {
+    let out = "namespace parser\n"
+    for line in [
+        "",
+        "pub struct Context {",
+        "    tokens: u64 = 0",
+        "    reductions: u64 = 0",
+        "}",
+        "",
+        "pub struct Value {",
+        "    text: str",
+        "}",
+        "",
+        "fn on_token(mut context: Context, event: Event) -> Value fails { Problem } {",
+        "    context.tokens += 1",
+        "    Value { text: event.text.clone() }",
+        "}",
+        "",
+        "fn combine(mut context: Context, children: Vec<Value>) -> Value {",
+        "    context.reductions += 1",
+        "    let text = \"\"",
+        "    for child in children { text.push(child.text) }",
+        "    Value { text: move text }",
+        "}"
+    ] { out.push("\n$line") }
+    for hook in callback_bindings(g)? {
+        out.push("\n\nfn ${hook.callback}(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {\n")
+        out.push("    combine(mut context,children)\n}")
+    }
+    out
+}

@@ -50,3 +50,9 @@ pub fn emit_cli(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys.
     result.push("\npub fn main() -> u8 { standalone(parser_data()) }")
     result
 }
+
+pub fn emit_fold(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let result = emit(p)?
+    result.push(reducer_source(p.grammar)?)
+    result
+}

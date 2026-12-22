@@ -1,0 +1,28 @@
+namespace shuttle
+
+test "A shared group and production label generate one semantic callback" {
+    let g = grammar("s: (\"a\" @node | \"b\")* @node | \"z\";")?
+    let source = emit_hooks(g)?
+    assert source.split("fn on_label_node(").len() == 2
+    assert source.contains("fn on_rule(")
+    assert !source.contains("on_label_append") && !source.contains("on_label_empty")
+    let reducer = reducer_source(g)?
+    assert reducer.contains("event.label == \"node\"")
+    assert reducer.contains("event.label == \"\"") && reducer.contains("pub fn evaluate(")
+}
+
+test "Unsafe labels from manually assembled grammars are rejected before emission" {
+    for label in ["foo\n","a-b","a\"","0foo","λ","x) {"] {
+        let g = grammar("s: %empty;")?
+        g.rules[1].label = label.clone()
+        let stubs = try { let _ = emit_hooks(g)?; false } catch { _ => true }
+        let dispatch = try { let _ = reducer_source(g)?; false } catch { _ => true }
+        assert stubs && dispatch
+    }
+}
+
+test "Callback source omits grammar literals and named terminals" {
+    let g = grammar("%token Type \"} fn spoof() {\"; s: Type @fn;")?
+    let source = emit_hooks(g)?
+    assert !source.contains("spoof") && !source.contains("Type") && source.contains("on_label_fn(")
+}

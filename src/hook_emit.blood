@@ -1,0 +1,60 @@
+namespace shuttle
+
+fn callback_bindings(g: Grammar) -> Vec<Hook> fails { Problem } {
+    let result = hooks(g)
+    for hook in result {
+        let name = hook.label
+        if name.len() > 128 {
+            fail Problem { at: hook.reductions[0].at, why: "callback label exceeds 128 bytes" }
+        }
+        for i in 0..name.len() {
+            if !letter(name.byte(i)) && (i == 0 || !digit(name.byte(i))) {
+                fail Problem { at: hook.reductions[0].at, why: "invalid callback label" }
+            }
+        }
+    }
+    result
+}
+
+fn reducer_source(g: Grammar) -> str fails { Problem } {
+    let out = "\n\nfn apply_rule(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {\n"
+    for hook in callback_bindings(g)? {
+        out.push("    if event.label == \"${hook.label}\" { return ${hook.callback}(mut context,event,children)? }\n")
+    }
+    out.push("    fail Problem { at: event.start, why: \"unknown reduction callback\" }\n}\n")
+    for line in [
+        "",
+        "fn arguments(mut values: Vec<Value>, event: Event) -> Vec<Value> fails { Problem } {",
+        "    if values.len() != event.base+event.width { fail Problem { at: event.start, why: \"invalid value stack\" } }",
+        "    let reverse: Vec<Value> = []",
+        "    let children: Vec<Value> = []",
+        "    while values.len() > event.base {",
+        "        let v = values.pop() ?? fail Problem { at: event.start, why: \"missing child\" }",
+        "        reverse.push(move v)",
+        "    }",
+        "    loop {",
+        "        let v = reverse.pop() ?? break",
+        "        children.push(move v)",
+        "    }",
+        "    children",
+        "}",
+        "",
+        "pub fn evaluate(p: Parser, input: str, mut context: Context) -> Value fails { Problem } {",
+        "    let cursor = events(p,input)?",
+        "    let values: Vec<Value> = []",
+        "    loop {",
+        "        let event = next_event(p,mut cursor)? ?? break",
+        "        if event.rule == 0 { values.push(on_token(mut context,event)?) }",
+        "        else {",
+        "            let children = arguments(mut values,event)?",
+        "            values.push(apply_rule(mut context,event,children)?)",
+        "        }",
+        "    }",
+        "    if values.len() != 1 { fail Problem { at: 0, why: \"invalid result stack\" } }",
+        "    values.pop() ?? fail Problem { at: 0, why: \"empty result stack\" }"
+    ] {
+        out.push("$line\n")
+    }
+    out.push("}")
+    out
+}
