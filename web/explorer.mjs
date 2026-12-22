@@ -312,6 +312,19 @@ function sourceView() {
             decode.decode(bytes.subarray(target.end)))
     } else pre.textContent=g.source
     ui.source.replaceChildren(pre)
+    if (bundle.starters?.examples.length) {
+        const samples=bundle.starters
+        ui.source.append($("h3","Try a production"))
+        const reach=samples.covered+" of "+(g.rules.length-1)+" rules covered"
+        ui.source.append($("p",reach+(samples.limited?" · partial sample set":""),"muted"))
+        for (const [i,sample] of samples.examples.entries()) {
+            ui.source.append(control(shorten(sample.title,42),()=>{
+                ui.example.value=entry.examples.length+i
+                applyExample(sample)
+                view("tree")
+            }))
+        }
+    }
     if (bundle.relations?.length) {
         ui.source.append($("h3","Nonterminals"))
         for (const r of bundle.relations.slice(0,100)) {
@@ -382,7 +395,12 @@ function play() {
 
 function setExample(i) {
     ui.example.value=i
-    ui.input.value=entry.examples[i].text
+    const sample=entry.examples[i] ?? bundle.starters.examples[i-entry.examples.length]
+    applyExample(sample)
+}
+
+function applyExample(sample) {
+    ui.input.value=sample.text
     ui.input.scrollTop=0
     ui.tokens.scrollTop=0
     focusedOffset=undefined
@@ -399,6 +417,13 @@ function switchLanguage(index) {
     g=bundle.grammar
     ui.grammar.value=index
     ui.example.replaceChildren(...entry.examples.map((e,i)=>choice(e.title,i)))
+    const starters=bundle.starters?.examples || []
+    if (starters.length) {
+        const group=$("optgroup")
+        group.label="Verified productions"
+        for (const [i,item] of starters.entries()) group.append(choice(shorten(item.title,42),entry.examples.length+i))
+        ui.example.append(group)
+    }
     setExample(0)
 }
 
@@ -406,7 +431,10 @@ function openBundle(payload) {
     const image=payload?.grammar ?? payload
     if (!["slr","lr1","lalr"].includes(image?.algorithm)) throw Error("Unsupported parser strategy")
     if (payload?.image) return {grammar:payload}
-    const {grammar,states,definitions,relations}=payload
+    const {grammar,states,definitions,relations,starters}=payload
+    if (starters!==undefined && (!Array.isArray(starters?.examples) || starters.examples.length>24 ||
+        !Number.isInteger(starters.covered) || !starters.examples.every(item=>typeof item.title==="string" &&
+        typeof item.text==="string" && item.text.length<=32768))) throw Error("Invalid starter examples")
     if (!grammar?.image || !Array.isArray(states) || states.length!==grammar.image[6] || states.length>4096 ||
         !Array.isArray(definitions) || !Array.isArray(relations)) throw Error("Expected an explore or web grammar bundle")
     const index=(id,n)=>Number.isInteger(id) && id>=0 && id<n
@@ -472,7 +500,8 @@ ui.file.onchange=async()=>{
     try {
         if (file.size>8388608) throw Error("Bundles must fit in 8 MiB")
         const candidate=openBundle(JSON.parse(await file.text()))
-        const item={title:shorten(file.name),examples:[{title:"Empty",text:""}],bundle:candidate}
+        const examples=candidate.starters?.examples.length ? [] : [{title:"Empty",text:""}]
+        const item={title:shorten(file.name),examples,bundle:candidate}
         if (library.length>=24) throw Error("Reload to open more bundles")
         const index=library.length
         library.push(item)

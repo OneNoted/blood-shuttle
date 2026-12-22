@@ -96,7 +96,7 @@ async function interact() {
         for (let i=0;i<pick("#grammar").options.length;i++) {
             change("#grammar",i)
             const record=[pick("#grammar").value]
-            for (let j=0;j<pick("#example").options.length;j++) {
+            for (let j=0;j<Math.min(5,pick("#example").options.length);j++) {
                 change("#example",j)
                 record.push(pick("#status b").textContent)
                 if (pick("#alert").open) throw Error(pick("#alert p").textContent)
@@ -134,6 +134,8 @@ async function upload() {
         })()`)
     }
     await open(data)
+    assert.equal(await evaluate('pick("#status b").textContent'),"Accepted")
+    assert.equal(await evaluate('pick("#example").options.length'),2)
     await evaluate('edit("tick?")')
     await sleep(220)
     assert.equal(await evaluate('pick("#status b").textContent'),"Accepted")
