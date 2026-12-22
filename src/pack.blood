@@ -33,3 +33,41 @@ fn pack_symbols(mut out: str, p: Parser) {
         for id in rule.body { pack_uint(mut out,id) }
     }
 }
+
+fn pack_scanner(mut out: str, dfa: Dfa) {
+    pack_uint(mut out,dfa.states.len())
+    for state in dfa.states {
+        pack_uint(mut out,state.accept)
+        pack_uint(mut out,state.edges.len())
+        let base: u64 = 0
+        for edge in state.edges {
+            pack_uint(mut out,edge.low-base)
+            pack_uint(mut out,edge.high-edge.low)
+            pack_uint(mut out,edge.target)
+            base = edge.high+1
+        }
+    }
+}
+
+fn pack_table(mut out: str, table: Table) {
+    pack_uint(mut out,table.rows.len())
+    for row in table.rows {
+        pack_uint(mut out,row.len())
+        let base: u64 = 0
+        for action in row {
+            pack_uint(mut out,action.symbol-base)
+            pack_uint(mut out,action.target*4+action.kind-1)
+            base = action.symbol+1
+        }
+    }
+}
+
+fn pack(p: Parser) -> str fails { Problem } {
+    if p.table.conflicts.len() > 0 { fail Problem { at: 0, why: "cannot pack conflicting parser" } }
+    let out = "SH1"
+    pack_symbols(mut out,p)
+    pack_scanner(mut out,p.lexer.dfa)
+    pack_table(mut out,p.table)
+    if out.len() > 16777216 { fail Problem { at: 0, why: "parser data exceeds 16 MiB" } }
+    out
+}

@@ -27,3 +27,29 @@ test "Source-safe parser symbols preserve UTF-8 and quoted literals" {
     assert r.i == data.len() && restored.skipped == p.lexer.skipped
     assert std.json.encode(restored.grammar) == std.json.encode(p.grammar)
 }
+
+test "Round-tripped Unicode scanner and tables reproduce named trees" {
+    let p = compile("%parser lalr; %skip S /\\s+/; %token N /[0-9]+/; s: s \"→\" N @step | N @first;")?
+    let data = pack(p)?
+    let q = unpack(data)?
+    assert pack(q)? == data
+    let input = "1 → 234 → 5"
+    assert tree_json(q.grammar,parse(q,input)?,input)? == tree_json(p.grammar,parse(p,input)?,input)?
+    assert std.json.encode(q.lexer.dfa) == std.json.encode(p.lexer.dfa)
+    assert std.json.encode(q.table.rows) == std.json.encode(p.table.rows)
+}
+
+test "All truncated prefixes and unexpected trailing bytes fail to load" {
+    let data = pack(compile("s: \"x\" | %empty;")?)?
+    for i in 0..data.len() {
+        let rejected = try { let _ = unpack(data[0..i])?; false } catch { _ => true }
+        assert rejected
+    }
+    let trailing = try { let _ = unpack("${data}A")?; false } catch { _ => true }
+    assert trailing
+}
+
+test "A scanner without token declarations can be emitted for a nullable start" {
+    let p = unpack(pack(compile("s: %empty;")?)?)?
+    assert parse(p,"")?.nodes.len() == 1
+}
