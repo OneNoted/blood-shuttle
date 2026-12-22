@@ -1,0 +1,27 @@
+namespace shuttle
+
+test "Expanded syntax is a fixed point with equivalent scanner and parser actions" {
+    let source = "%parser lalr; %skip S /\\s+/; %token Id /[a-z]+/; s: (\"as\" Id (\",\" Id)* \";\")+;"
+    let plain = inspect("expand",source)?
+    assert !plain.contains("\$star") && plain.contains("__star")
+    assert plain == inspect("expand",plain)?
+    let p = compile(source)?
+    let q = compile(plain)?
+    assert std.json.encode(p.table.rows) == std.json.encode(q.table.rows)
+    assert std.json.encode(p.lexer.dfa) == std.json.encode(q.lexer.dfa)
+    assert reductions(p,"as x,y; as word;")? == reductions(q,"as x,y; as word;")?
+}
+
+test "Generated names cannot capture markers or authored symbols" {
+    let source = "%precedence __group1; s: (\"x\") __literal1 %prec __group1; __literal1: \"🍂\";"
+    let plain = inspect("expand",source)?
+    assert plain.contains("__group1_1") && plain.contains("__literal1_1")
+    assert parse(compile(plain)?,"x🍂")?.root > 0
+}
+
+test "Quoted levels and escapes survive structural formatting" {
+    let text = "%left \"+\"; e: e \"+\" e | \"\\n\" | \"\\\"\" | \"\\\\\" | \"\\t\";"
+    let plain = inspect("expand",text)?
+    assert inspect("expand",plain)? == plain
+    assert compile(plain)?.table.resolutions.len() == 1
+}
