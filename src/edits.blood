@@ -1,0 +1,69 @@
+namespace shuttle
+
+@derive(Copy)
+struct Edit {
+    index: u64
+    remove: u64 = 0
+    insert: u64 = 0
+}
+
+pub struct Change {
+    operation: str
+    index: u64
+    start: u64
+    end: u64
+    before: str = ""
+    after: str = ""
+}
+
+@derive(Copy)
+struct Piece {
+    symbol: u64
+    source: u64
+}
+
+struct Revision {
+    changes: Vec<Change> = []
+    pieces: Vec<Piece> = []
+}
+
+fn token_at(tokens: Vec<Token>, index: u64, end: u64) -> Token {
+    if index == tokens.len() { return Token { symbol: 0, start: end, end: end } }
+    tokens[index]
+}
+
+fn change(p: Parser, token: Token, edit: Edit) -> Change fails { Problem } {
+    if edit.remove == edit.insert { fail Problem { at: token.start, why: "empty token edit" } }
+    let item = Change { operation: "insert", index: edit.index, start: token.start, end: token.start }
+    if edit.remove != 0 {
+        if token.symbol != edit.remove { fail Problem { at: token.start, why: "edit does not match the source token" } }
+        item.operation = if edit.insert == 0 { "delete" } else { "replace" }
+        item.before = p.grammar.names[edit.remove]
+        item.end = token.end
+    }
+    if edit.insert != 0 {
+        if edit.insert >= p.grammar.terminals || p.lexer.skipped[edit.insert] {
+            fail Problem { at: token.start, why: "edit must insert a visible token" }
+        }
+        item.after = p.grammar.names[edit.insert]
+    }
+    item
+}
+
+fn replay_edits(p: Parser, tokens: Vec<Token>, end: u64, edits: Vec<Edit>) -> Revision fails { Problem } {
+    let output = Revision {}
+    let cursor: u64 = 0
+    for edit in edits {
+        if edit.index < cursor || edit.index > tokens.len() {
+            fail Problem { at: token_at(tokens,cursor,end).start, why: "overlapping or out-of-range token edit" }
+        }
+        for i in cursor..edit.index { output.pieces.push(Piece { symbol: tokens[i].symbol, source: i }) }
+        let token = token_at(tokens,edit.index,end)
+        output.changes.push(change(p,token,edit)?)
+        if edit.insert != 0 { output.pieces.push(Piece { symbol: edit.insert, source: tokens.len() }) }
+        cursor = edit.index
+        if edit.remove != 0 { cursor += 1 }
+    }
+    for i in cursor..tokens.len() { output.pieces.push(Piece { symbol: tokens[i].symbol, source: i }) }
+    output
+}
