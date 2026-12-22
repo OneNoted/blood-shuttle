@@ -68,6 +68,13 @@ function exercise(name,examples) {
         decisions += result.steps.length
         matches += result.tokens.length
     }
+    const compact = run("web","--compact",source)
+    for (const text of examples) {
+        machine.load(grammar)
+        const original = machine.parse(text)
+        machine.load(compact)
+        assert.deepEqual(machine.parse(text),original)
+    }
     return grammar
 }
 

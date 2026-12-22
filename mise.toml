@@ -93,3 +93,6 @@ run = "XDG_STATE_HOME=$PWD/build/state XDG_CACHE_HOME=$PWD/build/cache nvim --cl
 
 [tasks.format]
 run = "python tools/format.py"
+
+[tasks.minimum]
+run = "python tools/minimum.py"
