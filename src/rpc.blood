@@ -24,6 +24,7 @@ fn response(id: str, payload: str) -> str {
 fn capabilities() -> str {
     let providers = "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true"
     providers.push(",\"renameProvider\":{\"prepareProvider\":true}")
+    providers.push(",\"documentFormattingProvider\":true,\"foldingRangeProvider\":true")
     "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{$providers,\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
 }
 

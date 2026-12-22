@@ -1,0 +1,47 @@
+namespace shuttle
+
+struct FormattingOptions {
+    tabSize: u64
+    insertSpaces: bool
+}
+
+struct FormattingParams {
+    options: FormattingOptions
+}
+
+fn valid_cut(text: str, i: u64) -> bool {
+    boundary(text,i) && !(i > 0 && i < text.len() && text.byte(i-1) == 13 && text.byte(i) == 10)
+}
+
+fn difference(map: Coordinates, formatted: str) -> Vec<TextEdit> fails { Problem } {
+    let source = map.text
+    if source == formatted { return [] }
+    let i: u64 = 0
+    while i < source.len() && i < formatted.len() && source.byte(i) == formatted.byte(i) { i += 1 }
+    while !valid_cut(source,i) || !valid_cut(formatted,i) { i -= 1 }
+    let before = source.len()
+    let after = formatted.len()
+    while before > i && after > i && source.byte(before-1) == formatted.byte(after-1) {
+        before -= 1
+        after -= 1
+    }
+    while !valid_cut(source,before) || !valid_cut(formatted,after) {
+        before += 1
+        after += 1
+    }
+    [TextEdit { range: editor_range(map,i,before)?, newText: formatted[i..after] }]
+}
+
+fn format_document(index: SourceIndex, params: str) -> str fails { Problem } {
+    let input = std.json.decode<FormattingParams>(params) ?? fail Problem { at: 0, why: "expected formatting options" }
+    let options = input.options
+    if options.tabSize == 0 || options.tabSize > 16 { fail Problem { at: 0, why: "tab size outside 1..16" } }
+    let indent = "\t"
+    if options.insertSpaces {
+        indent = ""
+        for i in 0..options.tabSize { indent.push(" ") }
+    }
+    let result = format_grammar(index.map.text,indent)?
+    if result.len() > BUFFER_LIMIT { fail Problem { at: 0, why: "formatted grammar exceeds 64 KiB" } }
+    std.json.encode(difference(index.map,result)?)
+}
