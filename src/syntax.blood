@@ -56,11 +56,23 @@ fn bind_declaration(mut spec: Specification, s: Syntax, id: u64) fails { Problem
     let head = part(s,id,0)?
     let width = s.tree.nodes[id].children.len()
     if role == "unknown" { fail Problem { at: head.start, why: "unknown directive '${head.text}'" } }
-    if role == "lexical" && width == 4 {
+    if role == "lexical" && width >= 4 && width <= 6 {
         let name = part(s,id,1)?
         let pattern = part(s,id,2)?
         if head.text == "%fragment" { register_fragment(mut spec,name,pattern)? }
         else { register_token(mut spec,name,pattern,head.text == "%skip")? }
+        if width > 4 {
+            if head.text == "%fragment" { fail shape_error(s,id) }
+            let action = part(s,id,3)?
+            let i = spec.tokens.len()-1
+            if action.text == "%pop" && width == 5 { spec.tokens[i].action = MODE_POP }
+            else if (action.text == "%push" || action.text == "%switch") && width == 6 {
+                spec.tokens[i].action = if action.text == "%push" { MODE_PUSH } else { MODE_SWITCH }
+                spec.tokens[i].target = .Some(part(s,id,4)?)
+            } else { fail shape_error(s,id) }
+        }
+    } else if role == "mode" && width == 3 {
+        register_mode(mut spec,part(s,id,1)?)?
     } else if role == "start" && width == 3 {
         register_start(mut spec,part(s,id,1)?)?
     } else if role == "parser" && width == 3 {

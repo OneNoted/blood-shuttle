@@ -62,12 +62,20 @@ fn expand(g: Grammar, spec: Specification) -> str fails { Problem } {
         let text = if word.tag == "literal" { print_literal(word.text) } else { "/${word.text}/" }
         out.push("%fragment $name $text;\n")
     }
+    let active: u64 = 0
     for i in 0..spec.tokens.len() {
         let token = spec.tokens[i]
+        if token.mode != active {
+            active = token.mode
+            out.push("%mode ${spec.modes[active]};\n")
+        }
         let tag = if token.skip { "%skip" } else { "%token" }
         let word = token.pattern
         let text = if word.tag == "literal" { print_literal(word.text) } else { "/${word.text}/" }
-        out.push("$tag ${names[i+1]} $text;\n")
+        out.push("$tag ${names[i+1]} $text")
+        if token.action != 0 { out.push(" %${mode_label(ModeAction { kind: token.action })}") }
+        if token.target is .Some(target) { out.push(" ${target.text}") }
+        out.push(";\n")
     }
     for level in spec.levels {
         out.push(rank_tag(level.direction))

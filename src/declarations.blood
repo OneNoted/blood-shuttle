@@ -81,6 +81,11 @@ fn seed_specification(text: str) -> Specification fails { Problem } {
             precedence_decl(mut spec,mut cursor,t.text)?
             continue
         }
+        if t.text == "%mode" {
+            register_mode(mut spec,expect(mut cursor,"name")?)?
+            let _ = expect(mut cursor,";")?
+            continue
+        }
         if t.text == "%parser" {
             register_parser(mut spec,expect(mut cursor,"name")?)?
             let _ = expect(mut cursor,";")?
@@ -97,6 +102,15 @@ fn seed_specification(text: str) -> Specification fails { Problem } {
             if t.text == "%fragment" { register_fragment(mut spec,name,body)? }
             else { register_token(mut spec,name,body,t.text == "%skip")? }
             cursor.pos += 1
+            if t.text != "%fragment" && cursor.items[cursor.pos].tag == "directive" {
+                let action = expect(mut cursor,"directive")?
+                let i = spec.tokens.len()-1
+                if action.text == "%pop" { spec.tokens[i].action = MODE_POP }
+                else if action.text == "%push" || action.text == "%switch" {
+                    spec.tokens[i].action = if action.text == "%push" { MODE_PUSH } else { MODE_SWITCH }
+                    spec.tokens[i].target = .Some(expect(mut cursor,"name")?)
+                } else { fail Problem { at: action.start, why: "expected %push, %pop or %switch" } }
+            }
             let _ = expect(mut cursor,";")?
         } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }
     }

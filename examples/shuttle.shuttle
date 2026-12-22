@@ -8,7 +8,9 @@
 %token Unknown /%{Identifier}/;
 
 document: declaration* @document;
-declaration: ("%token" | "%skip" | "%fragment") Name (Quoted | Regex) ";" @lexical
+declaration: ("%token" | "%skip") Name (Quoted | Regex) ("%pop" | ("%push" | "%switch") Name)? ";" @lexical
+           | "%fragment" Name (Quoted | Regex) ";" @lexical
+           | "%mode" Name ";" @mode
            | "%start" Name ";" @start
            | "%parser" Name ";" @parser
            | ("%left" | "%right" | "%precedence" | "%nonassoc") (Name | Quoted)+ ";" @level

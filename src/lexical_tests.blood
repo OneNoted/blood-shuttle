@@ -1,0 +1,31 @@
+namespace shuttle
+
+test "Quoted template expressions nest in lexical modes and round-trip through BNF" {
+    let source = "%token Raw /[a-z]+/; %token Open \"{\" %push Expr; %mode Expr; %token Name /[a-z]+/; %token Close \"}\" %pop; %token Wrap \"[\" %push INITIAL; %mode INITIAL; %token End \"]\" %pop; page: (Raw | Open expr Close)+; expr: Name | Wrap page End;"
+    let seed = seed_specification(source)?
+    let live = specification(source)?
+    assert pack(compile_spec(seed)?)? == pack(compile_spec(live)?)?
+    let expanded = expand(build_grammar(live)?,live)?
+    let input = "raw{[text{name}]}tail"
+    let parser = compile(source)?
+    let compiled = compile(expanded)?
+    assert compiled.lexer.modes == ["INITIAL","Expr"]
+    assert std.json.encode(parse(parser,input)?) == std.json.encode(parse(compiled,input)?)
+    assert complete(parser,"raw{[text{")?.mode == "Expr"
+}
+
+test "A switch in a skip rule replaces the root frame until switched back" {
+    let source = "%skip Begin \"<\" %switch Tag; %mode Tag; %token Name /[a-z]+/; %skip End \">\" %switch INITIAL; s: Name+;"
+    let p = compile(source)?
+    assert tokenize(p.lexer,"<main><article>",false)?.len() == 2
+    let bad = try { let _ = parse(p,"<main")?; false } catch { Problem { at, why } => at == 0 && why.contains("Tag") }
+    assert bad && !complete(p,"<main")?.may_end
+}
+
+test "Malformed action syntax is rejected by both grammar readers" {
+    for source in ["%token T /x/ %push;", "%mode;", "%fragment F /./ %pop;", "%skip T /x/ %pop N;", "%token T /x/ %oops;"] {
+        let old = try { let _ = seed_specification(source)?; false } catch { _ => true }
+        let current = try { let _ = specification(source)?; false } catch { _ => true }
+        assert old && current
+    }
+}
