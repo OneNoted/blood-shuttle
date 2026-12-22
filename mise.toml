@@ -70,3 +70,11 @@ run = "mkdir -p build && transfusion build loom.verify --target wasm32-unknown-u
 [tasks.interop]
 depends = ["wasm"]
 run = "node tools/wasm.mjs"
+
+[tasks.explorer]
+depends = ["wasm"]
+run = "python tools/explorer.py"
+
+[tasks.browser]
+depends = ["explorer"]
+run = "node tools/browser.mjs"
