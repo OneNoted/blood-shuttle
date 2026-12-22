@@ -106,7 +106,7 @@ mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- va
 mise run generated
 ```
 
-The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
 
 ```blood
 namespace cues
@@ -140,3 +140,25 @@ mise run precedence
 Use precedence declarations from weakest to strongest. Put tokens at the same level on one line, as in `%left Plus Minus;`. A production takes the level of its rightmost terminal, even if unranked. Override it with `%prec Unary` before the optional label. A name declared solely as an override marker creates no token. Quote literals already used by the grammar or declared as tokens.
 
 The higher level wins in a shift/reduce pair. A tie uses `%left` to reduce, `%right` to shift or `%nonassoc` to reject. `%precedence` assigns a level and leaves ties unresolved. Unranked pairs and groups of three or more choices remain conflicts. **states** explains these decisions. In **compare**, `rejected` counts the deliberately disabled subset of `resolved` cells. **automaton** exports a `resolutions` array. Use GNU Bison 3.8 for the optional [operator checks](docs/releases/v0.5.0.md).
+
+## EBNF and lists
+
+```text
+service: "route" Code ("daily" | "weekdays" | "weekends") "{" departure+ "}" @route;
+departure: Time Name ("connect" "[" %list1(Code, ",", trailing) "]")?
+           ("bike" | "cafe" | "ramp")* ";" @stop;
+```
+
+- Parentheses group alternatives. Use `?` for optional, `*` for zero or more, `+` for one or more. A postfix operand must consume input. Groups may have labels on individual alternatives.
+- `%list(item, separator)` accepts zero or more entries. `%list1` requires one or more. A third argument `trailing` allows one final separator after an item. Use symbols or groups for both operands. Neither may be nullable.
+- **expand** prints an equivalent plain grammar, giving private helpers and implicit literals usable names. Precedence follows the last terminal in the expanded production. Use explicit `%prec` when you need the outer rule to inherit a particular level.
+- **flat** splices helpers and anonymous groups out of JSON trees while keeping labels on groups, named productions and punctuation. This is also available as `parser.flatten(p.grammar,tree)` in generated libraries. The expanded file uses explicit productions, so use the original file for automatic flattening.
+- Each helper counts against the 512 nonterminal and 2,048 alternative limits. Groups and list syntax nest up to 32 levels.
+
+```sh
+mise run run -- expand examples/ferry.shuttle
+mise run run -- flat examples/ferry.shuttle examples/strait.ferry
+mise run ebnf
+```
+
+[Shuttle 0.6.0](docs/releases/v0.6.0.md) walks through the schedule example.
