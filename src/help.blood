@@ -46,6 +46,7 @@ fn usage() -> str {
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
     output.push("\n       shuttle cursor GRAMMAR INPUT BYTE")
+    output.push("\n       shuttle rewrite GRAMMAR INPUT EDITS.json")
     output.push("\n       shuttle {chart|forest|ambiguity} GRAMMAR INPUT")
     output.push("\n       shuttle derive GRAMMAR INPUT RANK")
     output.push("\n       shuttle best GRAMMAR INPUT LIMIT [PENALTIES.json]")

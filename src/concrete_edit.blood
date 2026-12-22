@@ -1,0 +1,57 @@
+namespace shuttle
+
+pub struct NodeEdit {
+    node: u64
+    start: u64
+    expected: str
+    replacement: str
+}
+
+pub fn replace_node(doc: Concrete, id: u64, replacement: str) -> NodeEdit fails { Problem } {
+    let old = node_text(doc,id)?
+    NodeEdit { node: id, start: doc.tree.nodes[id].start, expected: old, replacement: replacement.clone() }
+}
+
+pub fn splice_text(source: str, changes: Vec<Patch>) -> str fails { Problem } {
+    if changes.len() > 4096 { fail Problem { at: 0, why: "batch exceeds 4096 replacements" } }
+    let ordered = changes.clone()
+    ordered.sort_by_key(|patch: Patch| -> u64 { patch.start })
+    let result = ""
+    let pos: u64 = 0
+    let previous: u64 = 0
+    for i in 0..ordered.len() {
+        let patch = ordered[i]
+        if patch.start > patch.end || !boundary(source,patch.start) || !boundary(source,patch.end) {
+            fail Problem { at: 0, why: "invalid input byte range" }
+        }
+        if patch.start < pos || (i > 0 && patch.start == previous) {
+            fail Problem { at: patch.start, why: "overlapping or coincident replacements" }
+        }
+        if result.len()+patch.start-pos+patch.text.len() > 4194304 {
+            fail Problem { at: patch.start, why: "rewritten input exceeds 4 MiB" }
+        }
+        result.push(source[pos..patch.start])
+        result.push(patch.text)
+        pos = patch.end
+        previous = patch.start
+    }
+    if result.len()+source.len()-pos > 4194304 { fail Problem { at: pos, why: "rewritten input exceeds 4 MiB" } }
+    result.push(source[pos..source.len()])
+    result
+}
+
+pub fn rewrite(p: Parser, doc: Concrete, changes: Vec<NodeEdit>) -> Concrete fails { Problem } {
+    let patches: Vec<Patch> = []
+    for edit in changes {
+        if edit.node >= doc.tree.nodes.len() { fail Problem { at: 0, why: "missing node ${edit.node}" } }
+        let n = doc.tree.nodes[edit.node]
+        if n.start != edit.start || n.end-n.start != edit.expected.len() || node_text(doc,edit.node)? != edit.expected {
+            fail Problem { at: n.start, why: "stale edit for node ${edit.node}" }
+        }
+        patches.push(Patch { start: n.start, end: n.end, text: edit.replacement.clone() })
+    }
+    let next = splice_text(doc.source,patches)?
+    try { concrete(p,next,true)? } catch {
+        Problem { at, why } => fail Problem { at: 0, why: "invalid rewrite at output byte $at: $why" }
+    }
+}

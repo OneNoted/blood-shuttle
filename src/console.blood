@@ -39,6 +39,19 @@ fn process_cursor(p: Parser, path: str, input: str, raw: str) -> u8 needs { std.
     } }
 }
 
+fn process_rewrite(p: Parser, path: str, input: str, edits: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        if edits.len() > 8388608 { fail Problem { at: 0, why: "edit file exceeds 8 MiB" } }
+        let changes = std.json.decode<Vec<NodeEdit>>(edits) ?? fail Problem { at: 0, why: "expected JSON array of {node, start, expected, replacement}" }
+        let result = rewrite(p,concrete(p,input,true)?,changes)?
+        std.sys.Stdio.print(result.source)
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        2u8
+    } }
+}
+
 struct Command {
     name: str
     description: str
@@ -88,20 +101,21 @@ fn command_help(commands: Vec<Command>) -> str {
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
         let commands = file_commands()
-        let usage = "usage: parser COMMAND INPUT\n       parser cursor INPUT BYTE${command_help(commands)}"
+        let usage = "usage: parser COMMAND INPUT\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json${command_help(commands)}"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let cursor = mode == "cursor" && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
+        let extended = (mode == "cursor" || mode == "rewrite") && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
         let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
-        if (!valid && !cursor) || path == "" {
+        if (!valid && !extended) || path == "" {
             std.sys.Stdio.eprintln(usage)
             return 2u8
         }
         try {
             let p = unpack(data)?
             let input = std.sys.Fs.read_text(path)?
-            if cursor { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
+            if mode == "cursor" { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
+            if mode == "rewrite" { return process_rewrite(p,path,input,std.sys.Fs.read_text(std.sys.Env.arg(2) ?? "")?) }
             process_input(p,mode,path,input)
         } catch {
             Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }
