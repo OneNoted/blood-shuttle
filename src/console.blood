@@ -1,0 +1,43 @@
+namespace shuttle
+
+fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
+    if mode == "lex" || mode == "all" {
+        return describe_tokens(p.lexer,input,tokenize(p.lexer,input,mode == "all")?)?
+    }
+    let tree = parse(p,input)?
+    if mode == "tree" { return tree_text(p.grammar,tree,input)? }
+    if mode == "validate" { return "ok" }
+    tree_json(p.grammar,tree,input)?
+}
+
+fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.println(execute(p,mode,input)?)
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        2u8
+    } }
+}
+
+fn standalone(data: str) -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let usage = "usage: parser lex|all|parse|tree|validate INPUT"
+        let mode = std.sys.Env.arg(0) ?? ""
+        if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
+        let path = std.sys.Env.arg(1) ?? ""
+        let valid = mode == "lex" || mode == "all" || mode == "parse" || mode == "tree" || mode == "validate"
+        if !valid || path == "" || std.sys.Env.arg(2).is_some() {
+            std.sys.Stdio.eprintln(usage)
+            return 2u8
+        }
+        try {
+            let p = unpack(data)?
+            let input = std.sys.Fs.read_text(path)?
+            process_input(p,mode,path,input)
+        } catch {
+            Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
+        }
+    }
+}

@@ -13,6 +13,15 @@ test "Generated loader does not inject token text as source" {
     let p = compile("s: \"\\\"\" \"\$name\" \"} fn spoof() {\";")?
     let source = loader_source(p)?
     assert !source.contains("spoof") && !source.contains("\$name")
-    assert source.contains("pub fn load()") && source.contains("unpack(data)?")
+    assert source.contains("pub fn load()") && source.contains("unpack(parser_data())?")
     assert source == loader_source(p)?
+}
+
+test "Standalone modes distinguish validation, trees and token trivia" {
+    let p = compile("%skip Space /\\s+/; s: \"a\" @letter;")?
+    assert execute(p,"validate"," a")? == "ok"
+    assert execute(p,"tree"," a")?.contains("@letter")
+    assert execute(p,"parse"," a")?.contains("\"root\":1")
+    assert execute(p,"all"," a")?.contains("Space")
+    assert !execute(p,"lex"," a")?.contains("Space")
 }

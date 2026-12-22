@@ -1,17 +1,18 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words|check|sets|states|compare|automaton|emit GRAMMAR\n       shuttle lex|all|parse|tree GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
+    "usage: shuttle words|check|sets|states|compare|automaton|emit|emit-cli GRAMMAR\n       shuttle lex|all|parse|tree|validate GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
     if args.len() == 2 && (mode == "sets" || mode == "check" || mode == "words" || mode == "states" ||
-                           mode == "compare" || mode == "automaton" || mode == "emit") {
+                           mode == "compare" || mode == "automaton" || mode == "emit" || mode == "emit-cli") {
         let text = std.sys.Fs.read_text(args[1])?
         return try {
             if mode == "emit" { std.sys.Stdio.println(emit(compile(text)?)?) }
+            else if mode == "emit-cli" { std.sys.Stdio.println(emit_cli(compile(text)?)?) }
             else { std.sys.Stdio.println(inspect(mode,text)?) }
             0u8
         } catch { Problem { at, why } => {
@@ -19,7 +20,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             2u8
         } }
     }
-    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree") {
+    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree" || mode == "validate") {
         let text = std.sys.Fs.read_text(args[1])?
         let p = try { compile(text)? }
                  catch { Problem { at, why } => {
@@ -28,15 +29,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
                  } }
         let path = if mode == "parse-text" { "<text>" } else { args[2].clone() }
         let input = if mode == "parse-text" { args[2].clone() } else { std.sys.Fs.read_text(path)? }
-        return try {
-            let tree = parse(p,input)?
-            if mode == "tree" { std.sys.Stdio.println(tree_text(p.grammar,tree,input)?) }
-            else { std.sys.Stdio.println(tree_json(p.grammar,tree,input)?) }
-            0u8
-        } catch { Problem { at, why } => {
-            std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
-            2u8
-        } }
+        return process_input(p,mode,path,input)
     }
     if args.len() == 3 && (mode == "scan" || mode == "lex" || mode == "all") {
         let grammar = std.sys.Fs.read_text(args[1])?
