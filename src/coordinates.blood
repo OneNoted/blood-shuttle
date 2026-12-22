@@ -1,0 +1,105 @@
+namespace shuttle
+
+@derive(Copy)
+pub struct Point16 {
+    line: u64
+    character: u64
+}
+
+@derive(Copy)
+pub struct Range16 {
+    start: Point16
+    end: Point16
+}
+
+@derive(Copy)
+struct Mark {
+    byte: u64
+    line: u64
+    units: u64
+}
+
+pub struct Coordinates {
+    text: str
+    marks: Vec<Mark> = []
+}
+
+fn utf16_size(c: u8) -> u64 { if c >= 240 { 2u64 } else { 1u64 } }
+
+pub fn coordinates(text: str) -> Coordinates {
+    let index = Coordinates { text: text.clone() }
+    let m = Mark { byte: 0, line: 0, units: 0 }
+    index.marks.push(m)
+    let last: u64 = 0
+    while m.byte < text.len() {
+        let c = text.byte(m.byte)
+        m.byte += scalar_width(c)
+        if c == 10 || c == 13 {
+            if c == 13 && m.byte < text.len() && text.byte(m.byte) == 10 { m.byte += 1 }
+            m.line += 1
+            m.units = 0
+        } else { m.units += utf16_size(c) }
+        if m.byte-last >= 128 || m.units == 0 {
+            index.marks.push(m)
+            last = m.byte
+        }
+    }
+    index
+}
+
+fn mark_at(index: Coordinates, offset: u64) -> Mark {
+    let low: u64 = 0
+    let high = index.marks.len()
+    while low+1 < high {
+        let mid = low+(high-low)/2
+        if index.marks[mid].byte <= offset { low = mid } else { high = mid }
+    }
+    index.marks[low]
+}
+
+pub fn point_at(index: Coordinates, offset: u64) -> Point16 fails { Problem } {
+    if !boundary(index.text,offset) { fail Problem { at: 0, why: "invalid UTF-8 byte position" } }
+    let m = mark_at(index,offset)
+    while m.byte < offset {
+        let c = index.text.byte(m.byte)
+        if c == 13 || c == 10 { fail Problem { at: m.byte, why: "cannot split a line ending" } }
+        m.units += utf16_size(c)
+        m.byte += scalar_width(c)
+    }
+    Point16 { line: m.line, character: m.units }
+}
+
+pub fn byte_at(index: Coordinates, point: Point16) -> u64 fails { Problem } {
+    let low: u64 = 0
+    let high = index.marks.len()
+    while low+1 < high {
+        let mid = low+(high-low)/2
+        let mark = index.marks[mid]
+        if mark.line < point.line || (mark.line == point.line && mark.units <= point.character) {
+            low = mid
+        } else { high = mid }
+    }
+    let m = index.marks[low]
+    if m.line != point.line { fail Problem { at: index.text.len(), why: "line outside document" } }
+    while m.units < point.character && m.byte < index.text.len() {
+        let c = index.text.byte(m.byte)
+        if c == 10 || c == 13 { break }
+        m.units += utf16_size(c)
+        if m.units > point.character { fail Problem { at: m.byte, why: "cannot split a surrogate pair" } }
+        m.byte += scalar_width(c)
+    }
+    if m.units != point.character { fail Problem { at: m.byte, why: "character outside line" } }
+    m.byte
+}
+
+pub fn editor_range(index: Coordinates, start: u64, end: u64) -> Range16 fails { Problem } {
+    if start > end { fail Problem { at: 0, why: "reversed range" } }
+    Range16 { start: point_at(index,start)?, end: point_at(index,end)? }
+}
+
+pub fn editor_patch(index: Coordinates, range: Range16, text: str) -> Patch fails { Problem } {
+    let start = byte_at(index,range.start)?
+    let end = byte_at(index,range.end)?
+    if start > end { fail Problem { at: start, why: "reversed range" } }
+    Patch { start: start, end: end, text: text.clone() }
+}

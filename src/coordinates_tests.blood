@@ -1,0 +1,41 @@
+namespace shuttle
+
+test "Coordinates count UTF-16 code units and normalize three line ending styles" {
+    let s = "a🍎é\r\nb\rc\n"
+    let map = coordinates(s)
+    let end = point_at(map,s.len())?
+    assert end.line == 3 && end.character == 0
+    let apple = editor_range(map,1,5)?
+    assert apple.start.character == 1 && apple.end.character == 3
+    assert point_at(map,7)?.character == 4 && point_at(map,9)?.line == 1
+    let patch = editor_patch(map,apple,"π")?
+    assert edited_text(s,patch)? == "aπé\r\nb\rc\n"
+    for i in [0u64,1,5,7,9,10,11,12,13] { assert byte_at(map,point_at(map,i)?)? == i }
+}
+
+test "Coordinates reject positions inside UTF-8, surrogate and CRLF boundaries" {
+    let map = coordinates("a🍎é\r\nb")
+    for pos in [2u64,3,4,6,8,11] {
+        let failed = try { let _ = point_at(map,pos)?; false } catch { _ => true }
+        assert failed
+    }
+    for p in [Point16 { line: 0, character: 2 },Point16 { line: 1, character: 2 },Point16 { line: 2, character: 0 }] {
+        let failed = try { let _ = byte_at(map,p)?; false } catch { _ => true }
+        assert failed
+    }
+}
+
+test "Long lines round-trip on both sides of sparse checkpoints" {
+    let text = ""
+    for i in 0..180 {
+        text.push("🐚aλ")
+        if i%75 == 74 { text.push("\n") }
+    }
+    let map = coordinates(text)
+    let pos: u64 = 0
+    while pos < text.len() {
+        assert byte_at(map,point_at(map,pos)?)? == pos
+        pos += scalar_width(text.byte(pos))
+    }
+    assert byte_at(map,point_at(map,text.len())?)? == text.len()
+}
