@@ -1,0 +1,56 @@
+namespace config
+
+struct MergeFrame {
+    path: str
+    existing: Option<u64>
+    update: u64
+    next: u64 = 0
+}
+
+fn merge_leaf(mut batch: Batch, a: File, changes: File, step: MergeFrame) fails { shuttle.Problem } {
+    let path = step.path
+    if path != "" && changes.labels[step.update] == "null" {
+        if step.existing.is_some() { emit_change(mut batch,"remove",path,"")? }
+        return
+    }
+    if step.existing is .Some(i) && equal(a,i,changes,step.update)? { return }
+    emit_change(mut batch,"add",path,shuttle.node_text(changes.doc,step.update)?)?
+}
+
+fn merge_member(a: File, changes: File, step: MergeFrame) -> MergeFrame fails { shuttle.Problem } {
+    let entry = changes.doc.tree.nodes[step.update].children[1+2*step.next]
+    let name = changes.keys.lookup(entry) ?? fail shuttle.Problem { at: 0, why: "missing merge key" }
+    let path = "${step.path}/${escape(name)}"
+    let _ = pointer(path)?
+    let existing: Option<u64> = .None
+    if step.existing is .Some(parent) {
+        if a.fields.lookup("$parent:$name") is .Some(member) {
+            existing = .Some(a.doc.tree.nodes[member].children[2])
+        }
+    }
+    MergeFrame { path: path, existing: existing, update: changes.doc.tree.nodes[entry].children[2] }
+}
+
+pub fn merge(p: shuttle.Parser, a: File, changes: File) -> File fails { shuttle.Problem } {
+    let stack = [MergeFrame { path: "", existing: .Some(a.doc.tree.root), update: changes.doc.tree.root }]
+    let batch = Batch {}
+    loop {
+        let step = stack.pop() ?? break
+        if changes.labels[step.update] != "object" {
+            merge_leaf(mut batch,a,changes,step)?
+            continue
+        }
+        if step.next == 0 {
+            if step.existing is .Some(i) && a.labels[i] != "object" { step.existing = .None }
+            if !step.existing.is_some() { emit_change(mut batch,"add",step.path,"{}")? }
+        }
+        if step.next < count_items(changes,step.update) {
+            let child = merge_member(a,changes,step)?
+            step.next += 1
+            stack.push(step)
+            stack.push(child)
+        }
+    }
+    if batch.count == 0 { return a.clone() }
+    patch(p,a,open_file(p,complete_batch(mut batch))?)?
+}

@@ -11,6 +11,10 @@ struct Planner {
     right: Vec<u64>
     tasks: Vec<Difference> = []
     cells: u64 = 262144
+    batch: Batch = Batch {}
+}
+
+struct Batch {
     count: u64 = 0
     output: str = "["
 }
@@ -19,18 +23,24 @@ fn schedule(mut plan: Planner, task: Difference) fails { shuttle.Problem } {
     if task.left is .Some(i) {
         if task.right is .Some(j) && plan.left[i] == plan.right[j] { return }
     }
-    if plan.tasks.len()+plan.count >= 128 { fail shuttle.Problem { at: 0, why: "diff exceeds 128 operations" } }
+    if plan.tasks.len()+plan.batch.count >= 128 { fail shuttle.Problem { at: 0, why: "diff exceeds 128 operations" } }
     let _ = pointer(task.path)?
     plan.tasks.push(task.clone())
 }
 
-fn emit_change(mut plan: Planner, op: str, path: str, raw: str) fails { shuttle.Problem } {
+fn emit_change(mut plan: Batch, op: str, path: str, raw: str) fails { shuttle.Problem } {
+    if plan.count >= 128 { fail shuttle.Problem { at: 0, why: "batch exceeds 128 operations" } }
     if plan.count != 0 { plan.output.push(",") }
     plan.output.push("\n  {\"op\":\"$op\",\"path\":${std.json.encode(path)}")
     if raw != "" { plan.output.push(",\"value\":$raw") }
     plan.output.push("}")
     plan.count += 1
-    if plan.output.len() > 1048576 { fail shuttle.Problem { at: 0, why: "diff exceeds 1 MiB" } }
+    if plan.output.len() > 1048576 { fail shuttle.Problem { at: 0, why: "batch exceeds 1 MiB" } }
+}
+
+fn complete_batch(mut plan: Batch) -> str {
+    plan.output.push(if plan.count == 0 { "]\n" } else { "\n]\n" })
+    plan.output
 }
 
 fn compare_fields(mut plan: Planner, a: File, i: u64, b: File, j: u64, path: str) fails { shuttle.Problem } {
@@ -86,9 +96,9 @@ fn resolve(mut plan: Planner, a: File, b: File, task: Difference) fails { shuttl
                 compare_fields(mut plan,a,i,b,j,task.path)?
             } else if a.labels[i] == "array" && b.labels[j] == "array" {
                 compare_items(mut plan,a,i,b,j,task.path)?
-            } else { emit_change(mut plan,"replace",task.path,strict(b,j)?)? }
-        } else { emit_change(mut plan,"add",task.path,strict(b,j)?)? }
-    } else { emit_change(mut plan,"remove",task.path,"")? }
+            } else { emit_change(mut plan.batch,"replace",task.path,strict(b,j)?)? }
+        } else { emit_change(mut plan.batch,"add",task.path,strict(b,j)?)? }
+    } else { emit_change(mut plan.batch,"remove",task.path,"")? }
 }
 
 pub fn diff(p: shuttle.Parser, a: File, b: File, guard: bool) -> str fails { shuttle.Problem } {
@@ -96,16 +106,16 @@ pub fn diff(p: shuttle.Parser, a: File, b: File, guard: bool) -> str fails { shu
     let left = identities(a,mut values)?
     let right = identities(b,mut values)?
     let plan = Planner { left: move left, right: move right }
-    if guard { emit_change(mut plan,"test","",strict(a,a.doc.tree.root)?)? }
+    if guard { emit_change(mut plan.batch,"test","",strict(a,a.doc.tree.root)?)? }
     schedule(mut plan,Difference { path: "", left: .Some(a.doc.tree.root), right: .Some(b.doc.tree.root) })?
     loop {
         let task = plan.tasks.pop() ?? break
         resolve(mut plan,a,b,task)?
     }
-    plan.output.push(if plan.count == 0 { "]\n" } else { "\n]\n" })
-    let applied = patch(p,a,open_file(p,plan.output)?)?
+    let text = complete_batch(mut plan.batch)
+    let applied = patch(p,a,open_file(p,text)?)?
     if !equal(applied,applied.doc.tree.root,b,b.doc.tree.root)? {
         fail shuttle.Problem { at: 0, why: "diff failed replay validation" }
     }
-    plan.output
+    text
 }
