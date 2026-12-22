@@ -13,6 +13,18 @@ mise run test
 mise run run -- --help
 ```
 
+## Open the offline explorer
+
+```sh
+mise run explorer
+```
+
+Open **build/shuttle.html** directly in a modern browser. Edit the input, choose an example, click a token or tree node and play the parser trace. Use **States** to inspect LR decisions and **Grammar** to view source and sample coverage. The page runs locally with embedded WebAssembly and seven grammars.
+
+To try a different language, use `mise run run -- explore my.shuttle > my.json` and choose **Open bundle**. The browser edits input text. Recompile grammar source with the CLI after changing it. The [explorer guide](docs/releases/v0.16.0.md) covers suggestions and limits.
+
+The optional `mise run browser` check needs Node 20 or newer and Chromium. Set `CHROMIUM` to an alternate executable path if needed. The test saves desktop and mobile captures under `build/`.
+
 ## First scanner
 
 Shuttle builds deterministic Unicode tokenizers. Try a short rehearsal cue.

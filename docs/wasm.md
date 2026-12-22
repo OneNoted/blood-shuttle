@@ -35,3 +35,12 @@ Read only the committed records. A failed trial can leave temporary words after 
 ## Status values
 
 Zero means success. Codes 1 through 4 indicate invalid header, symbols, scanner or LR rows. Code 5 indicates too much input and 6 insufficient output capacity. Scanner errors use 7 for unmatched input, 8 for malformed UTF-8, 9 for excessive work, 10 for root pop, 11 for mode depth and 12 for unclosed modes. Parser errors use 13 for syntax, 14 for inconsistent transitions or token tapes, and 15 for excessive work. A budget failure can also occur during prediction.
+
+## Forest and layout exports
+
+Version 0.16 adds two optional operations. Both return zero on success. A malformed tree or geometry request uses code 16.
+
+* **forest** takes image, tape, log, a scalar committed step count and a writable node slice. The first two output words hold node and root counts. Each five-word record stores parent, start byte, exclusive end byte, symbol and rule. A parent equal to the node count indicates a root. An accept action creates no additional node.
+* **layout** takes postorder parents, widths, a scalar gap and a writable geometry slice. A width of zero hides a non-root helper and projects its visible children. Widths are at most 512 and gaps at most 128. Use one root, adding a virtual parent to a forest when necessary. Output begins with total width, deepest visible level and visible count. Each six-word record contains projected parent, first child, next sibling, subtree width, left coordinate and level. The node count stands for an absent link.
+
+The adapter exposes `engine.forest(count)` for the latest parsed input and `engine.layout(parents,widths,gap)` for up to 8,192 nodes. The explorer applies a smaller display cap to bound DOM work.
