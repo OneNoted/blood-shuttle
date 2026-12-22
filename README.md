@@ -162,3 +162,24 @@ mise run ebnf
 ```
 
 [Shuttle 0.6.0](docs/releases/v0.6.0.md) walks through the schedule example.
+
+## Build the grammar reader
+
+Shuttle reads its own language using [shuttle.shuttle](examples/shuttle.shuttle). The compiled LALR reader lives in [embedded.blood](src/embedded.blood). Use **syntax** to inspect the flat grammar tree before semantic checks, and **outline** for declaration names, spans and labels on top-level alternatives.
+
+```sh
+mise run run -- syntax examples/pulse.shuttle
+mise run run -- outline examples/ferry.shuttle
+mise run run -- bootstrap-check examples/shuttle.shuttle
+mise run bootstrap
+```
+
+The **bootstrap** command emits the embedded source. The mise task **bootstrap** verifies an isolated rebuild with the checked-in table removed. After changing the language grammar, regenerate to a temporary file before replacing the current reader.
+
+```sh
+mkdir -p build
+mise run run -- bootstrap examples/shuttle.shuttle > build/reader.blood
+diff -u src/embedded.blood build/reader.blood
+```
+
+To add syntax, update the seed reader, the language grammar and the tree bindings together. See [0.7.0](docs/releases/v0.7.0.md) for the bootstrap procedure.
