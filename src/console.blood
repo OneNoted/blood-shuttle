@@ -52,6 +52,20 @@ fn process_rewrite(p: Parser, path: str, input: str, edits: str) -> u8 needs { s
     } }
 }
 
+fn process_select(p: Parser, path: str, input: str, query: str) -> u8 needs { std.sys.Stdio } {
+    let doc = try { concrete(p,input,true)? } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        return 2u8
+    } }
+    try {
+        std.sys.Stdio.println(std.json.encode(select_nodes(p.grammar,doc,query)?))
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln("selector byte $at: $why")
+        2u8
+    } }
+}
+
 struct Command {
     name: str
     description: str
@@ -101,11 +115,11 @@ fn command_help(commands: Vec<Command>) -> str {
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
         let commands = file_commands()
-        let usage = "usage: parser COMMAND INPUT\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json${command_help(commands)}"
+        let usage = "usage: parser COMMAND INPUT\n       parser select INPUT PATH\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json${command_help(commands)}"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let extended = (mode == "cursor" || mode == "rewrite") && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
+        let extended = (mode == "select" || mode == "cursor" || mode == "rewrite") && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
         let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
         if (!valid && !extended) || path == "" {
             std.sys.Stdio.eprintln(usage)
@@ -114,6 +128,7 @@ fn standalone(data: str) -> u8 {
         try {
             let p = unpack(data)?
             let input = std.sys.Fs.read_text(path)?
+            if mode == "select" { return process_select(p,path,input,std.sys.Env.arg(2) ?? "") }
             if mode == "cursor" { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
             if mode == "rewrite" { return process_rewrite(p,path,input,std.sys.Fs.read_text(std.sys.Env.arg(2) ?? "")?) }
             process_input(p,mode,path,input)

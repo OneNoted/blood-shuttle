@@ -5,12 +5,13 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
     if args.len() == 1 && mode == "lsp" { return serve()? }
     if args.len() == 3 && mode == "diff-lexer" { return compare_files(args[1],args[2])? }
-    if args.len() == 4 && (mode == "cursor" || mode == "rewrite") {
+    if args.len() == 4 && (mode == "select" || mode == "cursor" || mode == "rewrite") {
         let source = std.sys.Fs.read_text(args[1])?
         let p = try { compile(source)? } catch { Problem { at, why } => {
             std.sys.Stdio.eprintln(diagnostic(args[1],source,Problem { at: at, why: why }))
             return 2u8
         } }
+        if mode == "select" { return process_select(p,args[2],std.sys.Fs.read_text(args[2])?,args[3]) }
         if mode == "rewrite" { return process_rewrite(p,args[2],std.sys.Fs.read_text(args[2])?,std.sys.Fs.read_text(args[3])?) }
         return process_cursor(p,args[2],std.sys.Fs.read_text(args[2])?,args[3])
     }

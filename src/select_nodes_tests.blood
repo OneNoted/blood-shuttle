@@ -1,0 +1,26 @@
+namespace shuttle
+
+test "Path selectors combine root, direct, descendant and zero-based original child positions" {
+    let p = compile("%token N /\\d+/; list: %list1(pair,\",\") @rows; pair: N \":\" N @pair;")?
+    let doc = concrete(p,"12:3,45:678",true)?
+    let selected = select_nodes(p.grammar,doc,"/list/@pair/N[2]")?
+    assert selected.len() == 2 && selected[0].expected == "3" && selected[1].expected == "678"
+    assert select_nodes(p.grammar,doc,"/pair")?.len() == 0
+    assert select_nodes(p.grammar,doc,"/@rows//:leaf")?.len() == 7
+    assert select_nodes(p.grammar,doc,"//:branch/*[0]")?.len() == 3
+    assert select_nodes(p.grammar,doc,"pair//N")?.len() == 4
+}
+
+test "A nested match appears once even when several ancestors qualify" {
+    let p = compile("s: \"(\" s \")\" @wrap | \"x\" @base;")?
+    let doc = concrete(p,"(((x)))",false)?
+    assert select_nodes(p.grammar,doc,"@wrap//@base")?.len() == 1
+    let matches = select_nodes(p.grammar,doc,"@wrap//@wrap")?
+    assert matches.len() == 2 && matches[0].expected == "((x))" && matches[1].expected == "(x)"
+}
+
+test "Empty steps, unsupported kinds and invalid child indices produce selector diagnostics" {
+    for text in ["","///s","s/","@","s[]","s[-1]",":bad","x[1][2]","/@t/π"] {
+        assert try { let _ = selector(text)?; false } catch { _ => true }
+    }
+}
