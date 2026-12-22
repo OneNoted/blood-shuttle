@@ -1,0 +1,46 @@
+namespace shuttle
+
+@derive(Copy)
+struct Width {
+    low: u64 = 0
+    high: u64 = 0
+    unbounded: bool = false
+}
+
+fn union_width(a: Width, b: Width) -> Width {
+    Width {
+        low: if a.low < b.low { a.low } else { b.low }
+        high: if a.high > b.high { a.high } else { b.high }
+        unbounded: a.unbounded || b.unbounded
+    }
+}
+
+fn sequence_width(g: Grammar, body: Vec<u64>, mut memo: Map<u64,Width>) -> Width {
+    let width = Width {}
+    for symbol in body {
+        let w = projected_width(g,symbol,mut memo)
+        width.low += w.low
+        width.high += w.high
+        if w.unbounded { width.unbounded = true }
+    }
+    width
+}
+
+fn projected_width(g: Grammar, symbol: u64, mut memo: Map<u64,Width>) -> Width {
+    let one = Width { low: 1, high: 1 }
+    if symbol < g.terminals || !g.names[symbol].starts_with("$") { return one }
+    if memo.lookup(symbol) is .Some(width) { return width }
+    let choice = Width { low: 1048576 }
+    for id in g.heads[symbol] {
+        let rule = g.rules[id]
+        if visible_rule(g,id) { choice = union_width(choice,one); continue }
+        if rule.body.len() > 0 && rule.body[0] == symbol {
+            choice.unbounded = true
+            continue
+        }
+        let branch = sequence_width(g,rule.body,mut memo)
+        choice = union_width(choice,branch)
+    }
+    memo.insert(symbol,choice)
+    choice
+}

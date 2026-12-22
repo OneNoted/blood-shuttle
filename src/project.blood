@@ -1,10 +1,10 @@
 namespace shuttle
 
-fn visible_node(g: Grammar, n: Node) -> bool {
-    if n.rule == 0 { return true }
-    let name = g.names[n.symbol]
+fn visible_rule(g: Grammar, id: u64) -> bool {
+    if id == 0 { return true }
+    let name = g.names[g.rules[id].head]
     if !name.starts_with("$") { return true }
-    name.starts_with("\$group") && g.rules[n.rule].label != ""
+    name.starts_with("\$group") && g.rules[id].label != ""
 }
 
 pub fn flatten(g: Grammar, tree: Tree) -> Tree {
@@ -15,7 +15,7 @@ pub fn flatten(g: Grammar, tree: Tree) -> Tree {
     for i in 0..count {
         let n = tree.nodes[i]
         parent.push(count)
-        if i != tree.root && !visible_node(g,n) {
+        if i != tree.root && !visible_rule(g,n.rule) {
             mapped.push(count)
             continue
         }

@@ -63,6 +63,7 @@ fn inspect(mode: str, text: str) -> str fails { Problem } {
     let summary = scanner_summary(machine)
     if mode == "check" && spec.rules.len() == 0 && spec.start == "" && spec.algorithm == "" && spec.levels.len() == 0 { return summary }
     let g = build_grammar(spec)?
+    if mode == "hooks" { return std.json.encode(hooks(g)) }
     if mode == "expand" { return expand(g,spec)? }
     if mode == "compare" { return std.json.encode(compare(g)) }
     let name = algorithm(spec)

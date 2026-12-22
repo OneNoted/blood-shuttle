@@ -13,6 +13,7 @@ fn grammar_commands() -> Vec<Command> {
         command("compare","Compare SLR, LALR and canonical LR(1)"),
         command("examples","Find input prefixes that reach conflicts"),
         command("automaton","Export indexed parser tables as JSON"),
+        command("hooks","Inspect semantic callbacks and child counts"),
         command("emit","Write a standalone Blood library to stdout"),
         command("emit-cli","Include parser.main for file processing"),
         command("bootstrap-check","Verify two grammar reader generations"),
