@@ -33,16 +33,12 @@ fn expect(mut c: Cursor, tag: str) -> Word fails { Problem } {
     item.clone()
 }
 
-fn lexical_decl(mut spec: Specification, mut c: Cursor, skip: bool) fails { Problem } {
-    let name = expect(mut c,"name")?
+fn register_token(mut spec: Specification, name: Word, body: Word, skip: bool) fails { Problem } {
     if spec.ids.lookup(name.text).is_some() { fail Problem { at: name.start, why: "duplicate token '${name.text}'" } }
     if spec.tokens.len() >= 512 { fail Problem { at: name.start, why: "more than 512 token declarations" } }
-    let body = c.items[c.pos]
     if body.tag != "pattern" && body.tag != "literal" {
         fail Problem { at: body.start, why: "expected a /pattern/ or quoted literal" }
     }
-    c.pos += 1
-    let _ = expect(mut c,";")?
     spec.ids.insert(name.text,spec.tokens.len()+1)
     spec.tokens.push(TokenDef { name: name.text.clone(), at: name.start, pattern: body.clone(), skip: skip })
 }
@@ -60,14 +56,29 @@ fn specification(text: str) -> Specification fails { Problem } {
             precedence_decl(mut spec,mut cursor,t.text)?
             continue
         }
-        if t.text == "%parser" { parser_decl(mut spec,mut cursor)?; continue }
-        if t.text == "%start" { start_rule(mut spec,mut cursor)?; continue }
+        if t.text == "%parser" {
+            register_parser(mut spec,expect(mut cursor,"name")?)?
+            let _ = expect(mut cursor,";")?
+            continue
+        }
+        if t.text == "%start" {
+            register_start(mut spec,expect(mut cursor,"name")?)?
+            let _ = expect(mut cursor,";")?
+            continue
+        }
         if t.text == "%skip" || t.text == "%token" {
-            lexical_decl(mut spec,mut cursor,t.text == "%skip")?
+            let name = expect(mut cursor,"name")?
+            register_token(mut spec,name,cursor.items[cursor.pos],t.text == "%skip")?
+            cursor.pos += 1
+            let _ = expect(mut cursor,";")?
         } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }
     }
+    finalize(mut spec)?
+    spec
+}
+
+fn finalize(mut spec: Specification) fails { Problem } {
     for rule in spec.helpers { spec.rules.push(rule.clone()) }
     spec.helpers = []
     install_literals(mut spec)?
-    spec
 }

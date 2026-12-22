@@ -14,6 +14,10 @@ fn quantify(mut spec: Specification, mut c: Cursor, operand: Word) -> Word fails
     if modifier(c.items[c.pos].tag) {
         fail Problem { at: c.items[c.pos].start, why: "multiple postfix operators on one grammar symbol" }
     }
+    lower_repeat(mut spec,operand,op)?
+}
+
+fn lower_repeat(mut spec: Specification, operand: Word, op: Word) -> Word fails { Problem } {
     let kind = if op.tag == "?" { "optional" } else if op.tag == "*" { "star" } else { "plus" }
     let head = helper(mut spec,kind,op)?
     spec.quantifiers.push(Quantifier { operand: operand.clone(), op: op.clone() })

@@ -1,13 +1,11 @@
 namespace shuttle
 
-fn parser_decl(mut spec: Specification, mut c: Cursor) fails { Problem } {
-    let name = expect(mut c,"name")?
+fn register_parser(mut spec: Specification, name: Word) fails { Problem } {
     if spec.algorithm != "" { fail Problem { at: name.start, why: "duplicate %parser directive" } }
     if name.text != "slr" && name.text != "lalr" && name.text != "lr1" {
         fail Problem { at: name.start, why: "expected slr, lalr or lr1" }
     }
     spec.algorithm = name.text.clone()
-    let _ = expect(mut c,";")?
 }
 
 fn algorithm(spec: Specification) -> str {

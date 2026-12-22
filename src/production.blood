@@ -8,12 +8,10 @@ struct Alternative {
     at: u64
 }
 
-fn start_rule(mut spec: Specification, mut c: Cursor) fails { Problem } {
-    let name = expect(mut c,"name")?
+fn register_start(mut spec: Specification, name: Word) fails { Problem } {
     if spec.start != "" { fail Problem { at: name.start, why: "duplicate %start directive" } }
     spec.start = name.text.clone()
     spec.start_at = name.start
-    let _ = expect(mut c,";")?
 }
 
 fn production(mut spec: Specification, mut c: Cursor) fails { Problem } {

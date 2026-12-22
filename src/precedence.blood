@@ -18,10 +18,13 @@ fn precedence_name(mut c: Cursor) -> Word fails { Problem } {
     item.clone()
 }
 
-fn precedence_decl(mut spec: Specification, mut c: Cursor, tag: str) fails { Problem } {
-    let dir = if tag == "%left" { LEFT } else if tag == "%right" { RIGHT }
+fn direction(tag: str) -> u64 {
+    if tag == "%left" { LEFT } else if tag == "%right" { RIGHT }
               else if tag == "%nonassoc" { NONASSOC } else { 0u64 }
-    let level = Level { direction: dir }
+}
+
+fn precedence_decl(mut spec: Specification, mut c: Cursor, tag: str) fails { Problem } {
+    let level = Level { direction: direction(tag) }
     loop {
         level.names.push(precedence_name(mut c)?)
         if c.items[c.pos].tag == ";" { c.pos += 1; break }
