@@ -7,6 +7,7 @@ struct WebGrammar {
     image: Vec<u32>
     symbols: Vec<str>
     rules: Vec<Rule>
+    visible: Vec<bool>
     modes: Vec<str>
     token_offsets: Vec<u64>
     spellings: Vec<str>
@@ -18,11 +19,14 @@ fn web_grammar(source: str) -> WebGrammar fails { Problem } {
     let p = compile_spec(spec)?
     let offsets: Vec<u64> = [0]
     for declaration in spec.tokens { offsets.push(declaration.at) }
+    let visible: Vec<bool> = []
+    for id in 0..p.grammar.rules.len() { visible.push(visible_rule(p.grammar,id)) }
     WebGrammar {
         source: source.clone()
         algorithm: algorithm(spec)
         image: web_image(p)
         symbols: p.grammar.names
+        visible: move visible
         rules: p.grammar.rules
         modes: p.lexer.modes
         token_offsets: move offsets
