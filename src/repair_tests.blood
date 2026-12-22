@@ -5,8 +5,8 @@ test "A verified repair preserves untouched identifiers, comments and UTF-8 endp
     let input = "α = β # note"
     let r = repair(p,input,2)?
     assert !r.valid && r.found && r.verified && r.cost == 1
-    assert r.candidate == "α = β # note\n;"
-    assert r.changes[0].text == "\n;" && r.changes[0].start == input.len()
+    assert r.candidate == "α = β; # note"
+    assert r.changes[0].text == ";" && r.changes[0].start == 7
     let good = repair(p,r.candidate,2)?
     assert good.valid && good.verified && good.cost == 0 && good.candidate == r.candidate
 }
@@ -35,4 +35,18 @@ test "Deletion that would merge surrounding identifiers adds a lexical gap" {
     let p = compile("%skip S / +/; %token Id /[a-z]+/; %token Junk \"!\"; s: Id Id;")?
     let r = repair(p,"left!right",1)?
     assert r.verified && r.candidate == "left right" && r.changes[0].text == " "
+}
+
+test "Multiple punctuation insertions preserve order and trailing comments" {
+    let p = compile("%skip S /\\s+/; %skip C /#[^\\n]*/; s: \"[\" \"(\" \"x\" \")\" \"]\";")?
+    let r = repair(p,"[(x # close\n",2)?
+    assert r.candidate == "[(x)] # close\n"
+    assert r.changes[0].start == 3 && r.changes[1].start == 3
+}
+
+test "A late delimiter never moves before another insertion at the same index" {
+    let p = compile("%skip S / +/; s: \"x\" \"a\" \";\";")?
+    let r = repair(p,"x ",2)?
+    assert r.verified && r.candidate == "x a;"
+    assert r.changes[0].end <= r.changes[1].start
 }

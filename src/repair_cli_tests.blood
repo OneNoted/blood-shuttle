@@ -8,7 +8,8 @@ test "Inline and file repair reports match, including source byte positions" {
         assert report == execute(p,"repair-text",input)?
         assert report.contains("\"verified\":true") && report.contains("\"cost\":1")
         let result = repair(p,input,3)?
-        assert result.at == 10 && result.changes[0].start == 10
+        assert result.at == 10 && result.changes[0].start == 9
+        assert result.candidate == "{\"é\": [1, 2]}"
         assert execute(p,"validate",result.candidate)? == "ok"
     }
 }

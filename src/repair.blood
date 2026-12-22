@@ -53,6 +53,22 @@ fn render_revision(source: str, edits: Vec<Edit>, mut changes: Vec<Change>, samp
     out
 }
 
+fn attach_punctuation(mut changes: Vec<Change>, edits: Vec<Edit>, tokens: Vec<Token>, samples: Vec<str>) -> bool {
+    let moved = false
+    for i in 0..edits.len() {
+        let edit = edits[i]
+        if edit.index == 0 || edit.remove != 0 { continue }
+        let text = samples[edit.insert]
+        if text.len() != 1 || !",;:)]}".contains(text) { continue }
+        let left = tokens[edit.index-1].end
+        if left == changes[i].start || (i > 0 && left < changes[i-1].end) { continue }
+        changes[i].start = left
+        changes[i].end = left
+        moved = true
+    }
+    moved
+}
+
 fn verify_revision(mut result: Repair, p: Parser, input: str, tokens: Vec<Token>, edits: Vec<Edit>) fails { Problem } {
     let revision = replay_edits(p,tokens,input.len(),edits)?
     result.changes = revision.changes.clone()
@@ -60,13 +76,17 @@ fn verify_revision(mut result: Repair, p: Parser, input: str, tokens: Vec<Token>
     for edit in edits {
         if edit.insert != 0 && samples[edit.insert] == "" { return }
     }
-    for gap in [""," ","\n","\t"] {
-        let text = render_revision(input,edits,mut revision.changes,samples,gap)
-        if same_tokens(p,input,tokens,revision.pieces,text,samples) {
-            result.verified = true
-            result.candidate = move text
-            result.changes = move revision.changes
-            return
+    for attach in [true,false] {
+        let changes = revision.changes.clone()
+        if attach && !attach_punctuation(mut changes,edits,tokens,samples) { continue }
+        for gap in [""," ","\n","\t"] {
+            let text = render_revision(input,edits,mut changes,samples,gap)
+            if same_tokens(p,input,tokens,revision.pieces,text,samples) {
+                result.verified = true
+                result.candidate = move text
+                result.changes = move changes
+                return
+            }
         }
     }
 }
