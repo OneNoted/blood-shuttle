@@ -1,0 +1,23 @@
+namespace config
+
+test "Exact decimal comparison covers fractions, signs, scientific notation and very large integers" {
+    assert decimal("1.23400E+3")? == decimal("1234")?
+    assert decimal("-0.0000e-5")? == decimal("0")?
+    assert decimal("-0.0030")? == decimal("-3e-3")?
+    assert decimal("9007199254740993")? != decimal("9007199254740992")?
+    assert decimal("1e50000")? == decimal("100e49998")?
+    assert try { let _ = decimal("1e123456789012345")?; false } catch { _ => true }
+}
+
+test "Object order, comments and string escape choices do not affect semantic tests" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let a = open_file(p,"{\"a\":[1,null,\"\\u0041\"],\"b\":true}")?
+        let b = open_file(p,"{\"b\": true, /* keep */ \"\\u0061\": [10e-1, null, \"A\",],}")?
+        assert equal(a,a.doc.tree.root,b,b.doc.tree.root)?
+        for raw in ["{\"a\":[1,null,\"A\"],\"b\":false}","{\"a\":[null,1,\"A\"],\"b\":true}","{\"a\":[1,null,\"A\"],\"c\":true}"] {
+            let c = open_file(p,raw)?
+            assert !equal(a,a.doc.tree.root,c,c.doc.tree.root)?
+        }
+    }
+}
