@@ -11,3 +11,7 @@
 %token LABEL /"([^"\\\n]|\\.)*"/;
 %token CHANNEL /[A-Za-z_][A-Za-z_0-9]*/;
 %token END ";";
+%start cues;
+cues: cues cue @append | %empty @empty;
+cue: AT TIME FADE CHANNEL TO LEVEL IN DURATION END @fade
+   | AT TIME SAY LABEL END @say;

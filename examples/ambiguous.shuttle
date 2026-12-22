@@ -1,0 +1,1 @@
+expr: expr "+" expr @add | expr "*" expr @mul | "x";

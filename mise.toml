@@ -21,3 +21,5 @@ run = "transfusion run -- lex examples/pulse.shuttle examples/dawn.pulse"
 
 [tasks.oracle]
 run = "python tools/oracle.py"
+[tasks.parse]
+run = "python tools/parse.py"
