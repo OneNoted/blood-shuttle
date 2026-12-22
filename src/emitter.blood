@@ -1,0 +1,37 @@
+namespace shuttle
+
+fn append_runtime(mut result: str, file: str, source: str) fails { Problem } {
+    let prefix = "namespace shuttle\n"
+    if !source.starts_with(prefix) { fail Problem { at: 0, why: "unexpected runtime namespace in $file" } }
+    result.push(source[prefix.len()..source.len()])
+    if !source.ends_with("\n") { result.push("\n") }
+}
+
+fn runtime_source() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let result = "namespace parser\n"
+    for module in ["source","scan_runtime","match","machine","parser","render","unpack","load"] {
+        let path = "src/${module}.blood"
+        append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
+    }
+    result
+}
+
+fn loader_source(p: Parser) -> str fails { Problem } {
+    let data = pack(p)?
+    let result = "\npub fn load() -> Parser fails { Problem } {\n    let data = \"\"\n"
+    let offset: u64 = 0
+    while offset < data.len() {
+        let end = offset+1024
+        if end > data.len() { end = data.len() }
+        result.push("    data.push(\"${data[offset..end]}\")\n")
+        offset = end
+    }
+    result.push("    unpack(data)?\n}")
+    result
+}
+
+pub fn emit(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let result = runtime_source()?
+    result.push(loader_source(p)?)
+    result
+}
