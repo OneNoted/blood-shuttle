@@ -36,3 +36,6 @@ run = "python tools/precedence.py"
 
 [tasks.ebnf]
 run = "python tools/ebnf.py"
+
+[tasks.bootstrap]
+run = "python tools/bootstrap.py"
