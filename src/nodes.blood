@@ -1,0 +1,19 @@
+namespace shuttle
+
+pub struct Node {
+    symbol: u64
+    rule: u64 = 0
+    start: u64
+    end: u64
+    children: Vec<u64> = []
+}
+
+pub struct Tree {
+    nodes: Vec<Node>
+    root: u64
+}
+
+fn symbol_name(g: Grammar, id: u64) -> str {
+    if id == 0 { return "end of input" }
+    g.names[id].clone()
+}

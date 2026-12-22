@@ -1,0 +1,22 @@
+namespace shuttle
+
+test "Standalone forest libraries load their data without compiler or LR execution code" {
+    provide { std.sys.SystemFs } {
+        let p = target_general("s: s s | \"x\";",true)?
+        let source = emit_general(p)?
+        assert source.starts_with("namespace parser\n") && source.contains("pub fn parse_forest(")
+        assert source.contains("pub fn best(") && source.contains("pub fn score_tree(")
+        assert !source.contains("fn specification(") && !source.contains("fn feed(")
+        assert !source.contains("fn load_table(") && !source.contains("std.sys.")
+        assert source == emit_general(p)?
+    }
+}
+
+test "Compact generalized targets keep identical forests and ambiguous spans" {
+    let source = "%token A /abc|dbc/; s: s s | A;"
+    let regular = target_general(source,false)?
+    let small = target_general(source,true)?
+    let input = "abcdbcabc"
+    assert parse_forest(small,input)? == parse_forest(regular,input)?
+    assert pack_general(small)?.len() < pack_general(regular)?.len()
+}

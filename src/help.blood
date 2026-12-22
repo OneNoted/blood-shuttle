@@ -21,6 +21,7 @@ fn grammar_commands() -> Vec<Command> {
         command("web","Export a browser runtime image and source metadata"),
         command("explore","Include LR items, decisions, sets and declaration spans"),
         command("emit","Write a standalone Blood library to stdout"),
+        command("emit-general","Write a standalone Earley and forest library"),
         command("emit-cli","Include parser.main for file processing"),
         command("emit-fold","Write a parser library with typed semantic dispatch"),
         command("emit-hooks","Write editable Blood callback stubs"),
@@ -48,7 +49,7 @@ fn usage() -> str {
     output.push("\n       shuttle diff-lexer GRAMMAR OTHER_GRAMMAR")
     output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n       shuttle lookup GRAMMAR BYTE")
-    output.push("\n       shuttle {emit|emit-cli|emit-fold|web|explore} --compact GRAMMAR")
+    output.push("\n       shuttle {emit|emit-general|emit-cli|emit-fold|web|explore} --compact GRAMMAR")
     output.push("\n       shuttle lsp")
     output.push("\n\nGrammar commands")
     output.push(command_help(grammar_commands()))

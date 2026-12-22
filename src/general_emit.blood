@@ -1,0 +1,26 @@
+namespace shuttle
+
+fn general_runtime() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = "namespace parser\n"
+    for module in ["source","modes","scan_runtime","scan_trace","match","machine","nodes","project","render","unpack",
+                   "image_modes","scanner_image","general_image","terminals","chart","chart_report","forest",
+                   "forest_count","ambiguity","unrank","penalties","choice_heap","ranking","scoring","best"] {
+        let path = "src/${module}.blood"
+        append_runtime(mut source,path,std.sys.Fs.read_text(path)?)?
+    }
+    source
+}
+
+pub fn emit_general(parser: ContextFree) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = general_runtime()?
+    source.push("\npub fn load() -> ContextFree fails { Problem } {\n")
+    source.push(embedded_data(pack_general(parser)?))
+    source.push("    unpack_general(data)?\n}")
+    source
+}
+
+fn target_general(source: str, compact: bool) -> ContextFree fails { Problem } {
+    let p = context_free(source)?
+    if compact { p.lexer.dfa = verified_quotient(p.lexer)?.dfa }
+    p
+}

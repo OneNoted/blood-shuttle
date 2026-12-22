@@ -6,19 +6,6 @@ pub struct Parser {
     table: Table
 }
 
-pub struct Node {
-    symbol: u64
-    rule: u64 = 0
-    start: u64
-    end: u64
-    children: Vec<u64> = []
-}
-
-pub struct Tree {
-    nodes: Vec<Node>
-    root: u64
-}
-
 struct Stack {
     states: Vec<u64> = [0u64]
     values: Vec<u64> = []
@@ -53,11 +40,6 @@ fn reduce(mut stack: Stack, p: Parser, id: u64, at: u64) fails { Problem } {
     stack.states.push(dest.target)
     stack.values.push(stack.nodes.len())
     stack.nodes.push(move node)
-}
-
-fn symbol_name(g: Grammar, id: u64) -> str {
-    if id == 0 { return "end of input" }
-    g.names[id].clone()
 }
 
 fn syntax_problem(p: Parser, states: Vec<u64>, token: Token, input: str) -> Problem {
