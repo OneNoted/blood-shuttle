@@ -2,6 +2,14 @@
 
 Generate standalone Blood parsers from a grammar. Build deterministic scanners, inspect LR conflicts and recover exact source spans from a parse tree.
 
+| Goal | Start here |
+| --- | --- |
+| Try a language | [Offline explorer](#open-the-offline-explorer) · [Dimensional worksheet](#calculate-with-dimensions) · [JSONC migrations](#edit-commented-json) |
+| Write a grammar | [Scanner](#first-scanner) · [Productions](#parse-a-file) · [EBNF](#ebnf-and-lists) · [Lexer modes](#nested-lexical-modes) |
+| Debug it | [Conflicts](#resolve-conflicts) · [Ambiguity](#explore-ambiguity-before-resolving-conflicts) · [Coverage](#measure-and-extend-a-corpus) |
+| Ship a parser | [Blood](#generate-a-blood-parser) · [Typed callbacks](#build-a-typed-consumer) · [WebAssembly](#parse-in-webassembly) · [Generalized parsing](#ship-a-standalone-generalized-parser) |
+| Build editor tools | [Grammar server](#use-shuttle-in-an-editor) · [Input server](docs/servers.md) · [Source edits](#select-and-rewrite-syntax) · [Formatting](#format-inputs-with-the-grammar) |
+
 ## Build
 
 Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
@@ -520,3 +528,13 @@ mise run layout
 ```
 
 [Formatting policies](docs/releases/v0.28.0.md) choose which labeled groups can wrap and which skipped tokens end lines. Generated parser CLIs have the same commands with the grammar argument omitted. Use `layout-check` in CI for a nonzero exit on unformatted files.
+
+## Generate an editor service
+
+```sh
+mise run station
+mise run target
+mise run station-editor
+```
+
+The [editor guide](docs/servers.md) walks through a standalone JSONC language server and building another for the worksheet grammar. Use `serve GRAMMAR [STYLE.json]` with the CLI during development, then `emit-server` to embed the grammar. The generated service supports diagnostics, completion, hover, selection expansion, folding, policy-driven formatting and verified quick fixes. The final example requires Neovim 0.11 or later.
