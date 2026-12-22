@@ -6,6 +6,7 @@ import tempfile
 from generated import package,run
 from lsp import Client,message,point,span
 from oracle import shuttle
+from worksheet import build as build_worksheet
 
 
 def offset(text,position):
@@ -110,6 +111,50 @@ def session(command,cwd=None):
         client.close()
 
 
+def format_document(service,source):
+    client = Client(["transfusion","run","--","style.json"],service)
+    try:
+        client.ask("initialize",{})
+        uri = "file:ferry"
+        client.send(message("textDocument/didOpen",dict(textDocument=dict(uri=uri,version=1,text=source))))
+        assert not client.diagnostics(uri,1)
+        edits = client.ask("textDocument/formatting",dict(textDocument=dict(uri=uri),options=dict(tabSize=4,insertSpaces=True)))
+        client.ask("shutdown")
+        client.send(message("exit"))
+        assert not client.process.wait(4)
+        return apply(source,edits)
+    finally:
+        client.close()
+
+
+def evaluate(engine,source):
+    (engine/"input.sheet").write_text(source)
+    rows = json.loads(run(engine,"--json","input.sheet"))
+    for row in rows:
+        fragment = source.encode()[row["start"]:row["end"]].decode()
+        assert fragment.startswith("show "+row["name"]) and fragment.endswith(";")
+    return [(row["name"],row["value"],row["unit"]) for row in rows]
+
+
+def verify_worksheet(root):
+    engine = root/"worksheet"
+    service = root/"service"
+    engine.mkdir()
+    service.mkdir()
+    build_worksheet(engine)
+    package(service,"sheet")
+    (service/"src/server.blood").write_text(shuttle("emit-server","--namespace","sheet","--compact","examples/worksheet.shuttle"))
+    style = json.loads(Path("examples/worksheet.layout.json").read_text())
+    source = Path("examples/crossing.sheet").read_text()
+    expected = evaluate(engine,source)
+    assert len(expected)==7
+    for width in [8,12,16,24,32,48,64,80]:
+        style["width"] = width
+        (service/"style.json").write_text(json.dumps(style))
+        assert evaluate(engine,format_document(service,source))==expected
+    print("A separate worksheet evaluator confirmed seven results and their updated source spans at eight layout widths")
+
+
 if __name__=="__main__":
     grammar = "examples/jsonc.shuttle"
     style = Path("examples/jsonc.layout.json").resolve()
@@ -122,5 +167,6 @@ if __name__=="__main__":
         assert "Language Server" in run(root,"--help")
         assert "unknown group" in run(root,Path("examples/worksheet.layout.json").resolve(),expected=2)
         assert session(["transfusion","run","--",style],root)==reference
+        verify_worksheet(root)
     print(f"Source and isolated generated servers agree through version {reference[-1]}")
     print("Verified UTF-16 formatting, hover, folds, selections, live diagnostics, literal completion and versioned repair")
