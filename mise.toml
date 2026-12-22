@@ -45,3 +45,6 @@ run = "python tools/prefix.py"
 
 [tasks.repairs]
 run = "python tools/repairs.py"
+
+[tasks.scanner]
+run = "python tools/scanner.py"

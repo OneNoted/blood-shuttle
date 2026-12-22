@@ -1,0 +1,16 @@
+%fragment Pair /[0-9]{2}/;
+%fragment Hour /[01][0-9]|2[0-3]/;
+%fragment Temp /[+-]?[0-9]{1,2}(\.[0-9])?/;
+%fragment Date /{Pair}{2}-{Pair}-{Pair}/;
+
+%skip Space /[ \t\r\n]+/;
+%token Stamp /{Date}T{Hour}:[0-5][0-9]Z/;
+%token Site /[A-Z]{2}{Pair}/;
+%token Reading /{Temp}°C/;
+%token Rain "RAIN";
+%token Snow "SNOW";
+%token Code /[A-Z]{2,6}/;
+%token End ";";
+
+log: observation+ @log;
+observation: Stamp Site Reading (Rain | Snow | Code)? End @observation;
