@@ -6,6 +6,9 @@ struct Cursor {
 }
 
 struct TokenDef {
+    mode: u64 = 0
+    action: u64 = 0
+    target: Option<Word> = .None
     name: str
     at: u64
     pattern: Word
@@ -13,6 +16,9 @@ struct TokenDef {
 }
 
 struct Specification {
+    modes: Vec<str> = ["INITIAL"]
+    mode_at: Vec<u64> = [0u64]
+    active: u64 = 0
     fragments: Map<str,Word> = Map.new<str,Word>()
     fragment_names: Vec<str> = []
     generated: u64 = 0
@@ -42,7 +48,7 @@ fn register_token(mut spec: Specification, name: Word, body: Word, skip: bool) f
         fail Problem { at: body.start, why: "expected a /pattern/ or quoted literal" }
     }
     spec.ids.insert(name.text,spec.tokens.len()+1)
-    spec.tokens.push(TokenDef { name: name.text.clone(), at: name.start, pattern: body.clone(), skip: skip })
+    spec.tokens.push(TokenDef { mode: spec.active, name: name.text.clone(), at: name.start, pattern: body.clone(), skip: skip })
 }
 
 fn specification(text: str) -> Specification fails { Problem } {

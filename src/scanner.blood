@@ -17,6 +17,9 @@ fn claimants(nfa: Nfa, ids: Vec<u64>) -> Vec<u64> {
 }
 
 struct TokenInfo {
+    mode: u64
+    action: str
+    target: u64
     id: u64
     name: str
     at: u64
@@ -26,6 +29,7 @@ struct TokenInfo {
 }
 
 struct ScannerRow {
+    mode: u64
     accept: u64
     contenders: Vec<u64>
     sample: str
@@ -33,6 +37,7 @@ struct ScannerRow {
 }
 
 struct ScannerReport {
+    modes: Vec<str>
     nfa_states: u64
     transitions: u64
     ties: u64 = 0
@@ -45,7 +50,9 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
     let claims = Claims { enabled: true }
     let machine = compile_lexer(spec,mut claims)?
     let samples = scanner_samples(machine)
+    let owners = mode_owners(machine)
     let report = ScannerReport {
+        modes: machine.modes.clone()
         nfa_states: claims.nfa_states
         transitions: machine.dfa.edges
         unused_fragments: machine.unused.clone()
@@ -57,6 +64,7 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
         if all.len() > 1 { report.ties += 1 }
         reachable.insert(state.accept,true)
         report.states.push(ScannerRow {
+            mode: owners[i]
             accept: state.accept
             contenders: all.clone()
             sample: samples.paths[i]
@@ -64,7 +72,11 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
         })
     }
     for i in 1..machine.names.len() {
+        let effect = mode_action(machine,i)
         report.tokens.push(TokenInfo {
+            mode: effect.source
+            action: mode_label(effect)
+            target: effect.target
             id: i
             name: machine.names[i]
             at: spec.tokens[i-1].at

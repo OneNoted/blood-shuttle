@@ -1,0 +1,62 @@
+namespace shuttle
+
+fn find_mode(spec: Specification, name: str) -> Option<u64> {
+    for i in 0..spec.modes.len() {
+        if spec.modes[i] == name { return .Some(i) }
+    }
+    .None
+}
+
+fn register_mode(mut spec: Specification, name: Word) fails { Problem } {
+    if find_mode(spec,name.text) is .Some(id) { spec.active = id; return }
+    if spec.modes.len() >= 32 { fail Problem { at: name.start, why: "more than 32 lexer modes" } }
+    spec.active = spec.modes.len()
+    spec.modes.push(name.text.clone())
+    spec.mode_at.push(name.start)
+}
+
+fn mode_actions(spec: Specification) -> Vec<ModeAction> fails { Problem } {
+    let active = spec.modes.len() > 1
+    let actions = [ModeAction {}]
+    let used = Map.new<u64,bool>()
+    for token in spec.tokens {
+        let target: u64 = 0
+        if token.target is .Some(word) {
+            target = find_mode(spec,word.text) ?? fail Problem { at: word.start, why: "undefined lexer mode '${word.text}'" }
+        }
+        if token.action != 0 { active = true }
+        actions.push(ModeAction { source: token.mode, kind: token.action, target: target })
+        used.insert(token.mode,true)
+    }
+    if !active { return [] }
+    for i in 0..spec.modes.len() {
+        if !used.lookup(i).is_some() { fail Problem { at: spec.mode_at[i], why: "lexer mode '${spec.modes[i]}' has no rules" } }
+    }
+    actions
+}
+
+fn mode_owners(machine: Lexer) -> Vec<u64> {
+    let owners: Vec<u64> = []
+    let queue: Vec<u64> = []
+    let n = machine.modes.len()
+    for _ in machine.dfa.states { owners.push(n) }
+    for i in 0..n { owners[i] = i; queue.push(i) }
+    let i: u64 = 0
+    while i < queue.len() {
+        let from = queue[i]
+        i += 1
+        for e in machine.dfa.states[from].edges {
+            if owners[e.target] != n { continue }
+            owners[e.target] = owners[from]
+            queue.push(e.target)
+        }
+    }
+    owners
+}
+
+fn mode_label(action: ModeAction) -> str {
+    if action.kind == MODE_PUSH { return "push" }
+    if action.kind == MODE_POP { return "pop" }
+    if action.kind == MODE_SWITCH { return "switch" }
+    "stay"
+}

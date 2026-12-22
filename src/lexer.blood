@@ -7,15 +7,17 @@ fn build_lexer(spec: Specification) -> Lexer fails { Problem } {
 
 fn compile_lexer(spec: Specification, mut claims: Claims) -> Lexer fails { Problem } {
     let nfa = Nfa { fragments: spec.fragments.clone() }
-    if spec.rules.len() > 0 && spec.tokens.len() == 0 { let _ = new_state(mut nfa,0)? }
+    let effects = mode_actions(spec)?
+    if spec.rules.len() == 0 && spec.tokens.len() == 0 { fail Problem { at: 0, why: "expected a token declaration" } }
+    for at in spec.mode_at { let _ = new_state(mut nfa,at)? }
     let names = ["$"]
     let ignored = [false]
     for token in spec.tokens {
-        add_pattern(mut nfa,token.pattern,names.len())?
+        add_mode_pattern(mut nfa,token.pattern,names.len(),token.mode)?
         names.push(token.name.clone())
         ignored.push(token.skip)
     }
-    let dfa = build_dfa(nfa,mut claims)?
+    let dfa = build_dfa(nfa,spec.modes.len(),mut claims)?
     let unused = check_fragments(mut nfa,spec)?
     let seen = Map.new<u64,bool>()
     for state in dfa.states { seen.insert(state.accept,true) }
@@ -23,7 +25,7 @@ fn compile_lexer(spec: Specification, mut claims: Claims) -> Lexer fails { Probl
     for i in 1..names.len() {
         if !seen.lookup(i).is_some() { hidden.push(names[i].clone()) }
     }
-    Lexer { unused: move unused, dfa: move dfa, names: move names, skipped: move ignored, shadowed: move hidden }
+    Lexer { modes: spec.modes.clone(), effects: move effects, unused: move unused, dfa: move dfa, names: move names, skipped: move ignored, shadowed: move hidden }
 }
 
 pub fn lexer(source: str) -> Lexer fails { Problem } {

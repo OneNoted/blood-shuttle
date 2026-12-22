@@ -80,10 +80,14 @@ fn literal_path(mut nfa: Nfa, text: str, at: u64) -> Fragment fails { Problem } 
 
 fn add_pattern(mut nfa: Nfa, word: Word, token: u64) fails { Problem } {
     if nfa.states.len() == 0 { let _ = new_state(mut nfa,word.start)? }
+    add_mode_pattern(mut nfa,word,token,0)?
+}
+
+fn add_mode_pattern(mut nfa: Nfa, word: Word, token: u64, root: u64) fails { Problem } {
     let f = pattern_body(mut nfa,word,0)?
     for i in closure(nfa,[f.first]) {
         if i == f.last { fail Problem { at: word.start, why: "token can match empty input" } }
     }
-    nfa.states[0].epsilon.push(f.first)
+    nfa.states[root].epsilon.push(f.first)
     nfa.states[f.last].accept = token
 }

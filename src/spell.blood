@@ -39,7 +39,8 @@ fn scanner_samples(machine: Lexer) -> Samples {
     let dfa = machine.dfa
     let best: Vec<str> = []
     for _ in machine.names { best.push("") }
-    let queue: Vec<u64> = [0]
+    let queue: Vec<u64> = []
+    for id in 0..machine.modes.len() { queue.push(id) }
     let paths: Vec<str> = []
     for _ in dfa.states { paths.push("") }
     let i: u64 = 0

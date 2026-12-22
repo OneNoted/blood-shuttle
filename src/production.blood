@@ -46,7 +46,7 @@ fn grammar_alternatives(mut spec: Specification, mut c: Cursor, head: Word, dept
 fn install_literals(mut spec: Specification) fails { Problem } {
     let extra: Vec<TokenDef> = []
     for token in spec.tokens {
-        if token.pattern.tag != "literal" || spec.literals.lookup(token.pattern.text).is_some() { continue }
+        if token.mode != 0 || token.pattern.tag != "literal" || spec.literals.lookup(token.pattern.text).is_some() { continue }
         spec.literals.insert(token.pattern.text,token.name.clone())
     }
     let literals: Vec<Word> = []
