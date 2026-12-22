@@ -1,0 +1,35 @@
+namespace shuttle
+
+test "Optional and repeat helpers identify empty and present cases" {
+    let p = compile("s: \"x\"? \"y\"* \"z\"+ @s;")?
+    assert reductions(p,"z")? == ["none","empty","first","s"]
+    assert reductions(p,"xyyzz")? == ["some","empty","append","append","first","append","s"]
+    let missing = try { let _ = parse(p,"xyy")?; false } catch { _ => true }
+    assert missing
+}
+
+test "Grouped repetition handles separators and nested optionals" {
+    let p = compile("%parser lalr; s: \"[\" (item (\",\" item)*)? \"]\"; item: \"a\" | \"b\";")?
+    for input in ["[]","[a]","[a,b,b]"] { assert parse(p,input)?.root > 0 }
+    for input in ["[a,]","[,a]","[ab]"] {
+        let rejected = try { let _ = parse(p,input)?; false } catch { _ => true }
+        assert rejected
+    }
+}
+
+test "Nullable operands and repeated postfixes point at the offending modifier" {
+    for input in ["s: a*; a: b; b: %empty;", "s: a+; a: \"x\"?;", "s: a?; a: %empty;"] {
+        let rejected = try { let _ = grammar(input)?; false }
+                       catch { Problem { at, why } => at == 4 && why.contains("empty") }
+        assert rejected
+    }
+    let doubled = try { let _ = grammar("s: \"x\"*?;")?; false }
+                  catch { Problem { at, why } => at == 7 && why.contains("multiple") }
+    assert doubled
+}
+
+test "Repetition over Unicode literals survives table packing" {
+    let p = unpack(pack(compile("s: (\"α\" | \"🐚\")+;")?)?)?
+    let tree = parse(p,"α🐚α")?
+    assert tree.nodes[tree.root].end == 8
+}

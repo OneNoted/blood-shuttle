@@ -15,6 +15,7 @@ struct TokenDef {
 struct Specification {
     generated: u64 = 0
     helpers: Vec<Alternative> = []
+    quantifiers: Vec<Quantifier> = []
     levels: Vec<Level> = []
     algorithm: str = ""
     tokens: Vec<TokenDef> = []

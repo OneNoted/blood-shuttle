@@ -57,6 +57,7 @@ fn build_grammar(spec: Specification) -> Grammar fails { Problem } {
     }
     bind_levels(mut g,spec,ids)?
     check_symbols(mut g,spec)?
+    check_operands(g,spec,ids)?
     g
 }
 

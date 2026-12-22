@@ -37,7 +37,8 @@ fn production_body(mut spec: Specification, mut c: Cursor, depth: u64) -> Vec<Wo
         let item = c.items[c.pos]
         if item.tag != "name" && item.tag != "literal" && item.tag != "(" { break }
         if body.len() == 256 { fail Problem { at: item.start, why: "alternative exceeds 256 symbols" } }
-        body.push(grammar_atom(mut spec,mut c,depth)?)
+        let value = grammar_atom(mut spec,mut c,depth)?
+        body.push(quantify(mut spec,mut c,value)?)
     }
     if body.len() == 0 { fail Problem { at: c.items[c.pos].start, why: "expected a grammar symbol or %empty" } }
     body

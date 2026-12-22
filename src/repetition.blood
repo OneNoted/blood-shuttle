@@ -1,0 +1,48 @@
+namespace shuttle
+
+struct Quantifier {
+    operand: Word
+    op: Word
+}
+
+fn modifier(tag: str) -> bool { tag == "?" || tag == "+" || tag == "*" }
+
+fn quantify(mut spec: Specification, mut c: Cursor, operand: Word) -> Word fails { Problem } {
+    let op = c.items[c.pos]
+    if !modifier(op.tag) { return operand.clone() }
+    c.pos += 1
+    if modifier(c.items[c.pos].tag) {
+        fail Problem { at: c.items[c.pos].start, why: "multiple postfix operators on one grammar symbol" }
+    }
+    let kind = if op.tag == "?" { "optional" } else if op.tag == "*" { "star" } else { "plus" }
+    let head = helper(mut spec,kind,op)?
+    spec.quantifiers.push(Quantifier { operand: operand.clone(), op: op.clone() })
+    let first = Alternative { head: head.clone(), at: op.start }
+    let next = Alternative { head: head.clone(), at: op.start }
+    if op.tag == "?" {
+        first.label = "none"
+        next.label = "some"
+    } else {
+        if op.tag == "+" {
+            first.label = "first"
+            first.body.push(operand.clone())
+        } else { first.label = "empty" }
+        next.body.push(head.clone())
+        next.label = "append"
+    }
+    next.body.push(operand.clone())
+    add_alternative(mut spec,first,true)?
+    add_alternative(mut spec,next,true)?
+    head
+}
+
+fn check_operands(g: Grammar, spec: Specification, ids: Map<str,u64>) fails { Problem } {
+    if spec.quantifiers.len() == 0 { return }
+    let nullable = derives(g,false)
+    for entry in spec.quantifiers {
+        let id = resolve(spec,ids,entry.operand)?
+        if nullable[id] {
+            fail Problem { at: entry.op.start, why: "operand of ${entry.op.text} can match empty input" }
+        }
+    }
+}
