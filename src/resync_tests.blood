@@ -1,0 +1,20 @@
+namespace shuttle
+
+test "Undecodable newer change payloads suspend both servers only for the affected document" {
+    let bad = "{\"textDocument\":{\"uri\":\"file:a\",\"version\":2},\"contentChanges\":[{\"text\":17}]}"
+    let query = "{\"textDocument\":{\"uri\":\"file:a\"}}"
+    let ws = Workspace {}
+    let _ = open_buffer(mut ws,"file:a",1,"a: \"a\";")?
+    let _ = open_buffer(mut ws,"file:b",1,"b: \"b\";")?
+    assert try { let _ = sync_event(mut ws,"textDocument/didChange",bad)?; false } catch { _ => true }
+    assert !ws.buffers[0].synchronized && ws.buffers[1].synchronized && ws.buffers[0].version == 2
+    assert try { let _ = text_query(ws,"textDocument/documentSymbol",query)?; false } catch { _ => true }
+    let server = TargetServer { parser: compile("a: \"a\";")? }
+    let _ = target_open(mut server,FullText { uri: "file:a", version: 1, text: "a" })?
+    assert try { let _ = target_event(mut server,"textDocument/didChange",bad)?; false } catch { _ => true }
+    assert try { let _ = target_query(server,"textDocument/foldingRange",query)?; false } catch { _ => true }
+    let full = "{\"textDocument\":{\"uri\":\"file:a\",\"version\":3},\"contentChanges\":[{\"text\":\"a\"}]}"
+    let _ = target_event(mut server,"textDocument/didChange",full)?
+    assert target_event(mut server,"textDocument/didChange",bad)? == ""
+    assert server.buffers[0].version == 3 && server.buffers[0].ready
+}

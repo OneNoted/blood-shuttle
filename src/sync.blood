@@ -8,7 +8,7 @@ fn sync_event(mut ws: Workspace, method: str, params: str) -> str fails { Proble
         return diagnose_buffer(ws.buffers[i])?
     }
     if method == "textDocument/didChange" {
-        let packet = std.json.decode<ChangeParams>(params) ?? fail Problem { at: 0, why: "invalid didChange parameters" }
+        let packet = change_packet(params)?
         let doc = packet.textDocument
         let i = update_buffer(mut ws,doc.uri,doc.version,packet.contentChanges)? ?? return ""
         return diagnose_buffer(ws.buffers[i])?

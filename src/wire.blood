@@ -43,6 +43,17 @@ struct ChangeParams {
     contentChanges: Vec<ContentChange>
 }
 
+struct ChangeHeader {
+    textDocument: VersionedText
+}
+
+fn change_packet(params: str) -> ChangeParams fails { Problem } {
+    std.json.decode<ChangeParams>(params) ?? {
+        let header = std.json.decode<ChangeHeader>(params) ?? fail Problem { at: 0, why: "invalid didChange parameters" }
+        ChangeParams { textDocument: header.textDocument, contentChanges: [] }
+    }
+}
+
 struct TextParams {
     textDocument: TextIdentifier
 }

@@ -86,7 +86,7 @@ fn target_event(mut server: TargetServer, method: str, params: str) -> str fails
         return target_open(mut server,body.textDocument)?
     }
     if method == "textDocument/didChange" {
-        let body = std.json.decode<ChangeParams>(params) ?? fail Problem { at: 0, why: "invalid change" }
+        let body = change_packet(params)?
         return target_change(mut server,body)?
     }
     if method == "textDocument/didClose" {
