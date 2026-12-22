@@ -5,6 +5,14 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
     if args.len() == 1 && mode == "lsp" { return serve()? }
     if args.len() == 3 && mode == "diff-lexer" { return compare_files(args[1],args[2])? }
+    if args.len() == 4 && mode == "cursor" {
+        let source = std.sys.Fs.read_text(args[1])?
+        let p = try { compile(source)? } catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(args[1],source,Problem { at: at, why: why }))
+            return 2u8
+        } }
+        return process_cursor(p,args[2],std.sys.Fs.read_text(args[2])?,args[3])
+    }
     if args.len() == 3 && (mode == "chart" || mode == "forest" || mode == "ambiguity") { return general_command(mode,args[1],args[2],0,"")? }
     if (args.len() == 4 || args.len() == 5) && mode == "best" {
         let count = std.text.parse_u64(args[3]) ?? 0

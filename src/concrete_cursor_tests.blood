@@ -1,0 +1,25 @@
+namespace shuttle
+
+test "A cursor in skipped text finds its nearest enclosing branch and adjacent tokens" {
+    let p = compile("%skip S / +/; s: pair pair; pair: \"x\" \"🍋\";")?
+    let doc = concrete(p,"  x 🍋 x 🍋 ",true)?
+    let gap = syntax_cursor(doc,3)?
+    assert !gap.leaf.is_some() && gap.path == [2u64,6u64]
+    assert (gap.before ?? 9) == 0 && (gap.after ?? 9) == 1
+    assert syntax_cursor(doc,8)?.path == [6u64]
+    assert syntax_cursor(doc,4)?.path == [1u64,2u64,6u64]
+    assert (sibling(doc,2,true) ?? 9) == 5 && (sibling(doc,1,false) ?? 9) == 0
+    assert !sibling(doc,6,true).is_some()
+    assert try { let _ = syntax_cursor(doc,5)?; false } catch { _ => true }
+}
+
+test "Outer trivia and EOF belong to the concrete root even for empty reductions" {
+    let p = compile("%skip S / +/; s: %empty | \"x\";")?
+    for input in ["","  "," x "] {
+        let doc = concrete(p,input,true)?
+        let initial = syntax_cursor(doc,0)?
+        let last = syntax_cursor(doc,input.len())?
+        assert initial.path == [doc.tree.root] && last.path == [doc.tree.root]
+        assert !last.piece.is_some() && !last.after.is_some()
+    }
+}

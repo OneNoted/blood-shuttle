@@ -10,6 +10,7 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
     if mode == "coverage" { return std.json.encode(coverage(p,input)?) }
     if mode == "replay" || mode == "replay-trees" { return replay_transcript(p,input,mode == "replay-trees")? }
     if mode == "events" { return event_json(p,input)? }
+    if mode == "concrete" { return std.json.encode(concrete_view(p,input)?) }
     if mode == "validate" { validate(p,input)?; return "ok" }
     let tree = parse(p,input)?
     if mode == "flat" { return tree_json(p.grammar,flatten(p.grammar,tree),input)? }
@@ -20,6 +21,17 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
 fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.sys.Stdio } {
     try {
         std.sys.Stdio.println(execute(p,mode,input)?)
+        0u8
+    } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        2u8
+    } }
+}
+
+fn process_cursor(p: Parser, path: str, input: str, raw: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        let at = std.text.parse_u64(raw) ?? fail Problem { at: 0, why: "expected cursor byte offset" }
+        std.sys.Stdio.println(std.json.encode(syntax_cursor(concrete(p,input,true)?,at)?))
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
@@ -40,6 +52,7 @@ fn file_commands() -> Vec<Command> {
     [
         command("lex","Scan visible tokens into JSON"),
         command("all","Include skipped tokens"),
+        command("concrete","Index projected nodes and skipped token spans"),
         command("scan-trace","Trace scanner visits and longest-match rewinds"),
         command("parse","Return the postorder tree as JSON"),
         command("tree","Print an indented tree with source spans"),
@@ -75,18 +88,20 @@ fn command_help(commands: Vec<Command>) -> str {
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
         let commands = file_commands()
-        let usage = "usage: parser COMMAND INPUT${command_help(commands)}"
+        let usage = "usage: parser COMMAND INPUT\n       parser cursor INPUT BYTE${command_help(commands)}"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let valid = accepts_command(commands,mode)
-        if !valid || path == "" || std.sys.Env.arg(2).is_some() {
+        let cursor = mode == "cursor" && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
+        let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
+        if (!valid && !cursor) || path == "" {
             std.sys.Stdio.eprintln(usage)
             return 2u8
         }
         try {
             let p = unpack(data)?
             let input = std.sys.Fs.read_text(path)?
+            if cursor { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
             process_input(p,mode,path,input)
         } catch {
             Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }

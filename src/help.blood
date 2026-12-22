@@ -45,6 +45,7 @@ fn usage() -> str {
     let output = "usage: shuttle COMMAND GRAMMAR [INPUT|TEXT]"
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
+    output.push("\n       shuttle cursor GRAMMAR INPUT BYTE")
     output.push("\n       shuttle {chart|forest|ambiguity} GRAMMAR INPUT")
     output.push("\n       shuttle derive GRAMMAR INPUT RANK")
     output.push("\n       shuttle best GRAMMAR INPUT LIMIT [PENALTIES.json]")

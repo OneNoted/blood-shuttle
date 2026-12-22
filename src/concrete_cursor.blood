@@ -1,0 +1,93 @@
+namespace shuttle
+
+pub struct SyntaxCursor {
+    offset: u64
+    piece: Option<u64> = .None
+    leaf: Option<u64> = .None
+    before: Option<u64> = .None
+    after: Option<u64> = .None
+    path: Vec<u64> = []
+}
+
+pub struct ConcreteView {
+    symbols: Vec<str>
+    labels: Vec<str> = []
+    document: Concrete
+}
+
+fn next_piece(doc: Concrete, at: u64) -> u64 {
+    let low: u64 = 0
+    let high = doc.pieces.len()
+    while low < high {
+        let mid = low+(high-low)/2
+        if doc.pieces[mid].token.end <= at { low = mid+1 }
+        else { high = mid }
+    }
+    low
+}
+
+fn leaf_before(doc: Concrete, piece: u64) -> Option<u64> {
+    let i = piece
+    while i > 0 {
+        i -= 1
+        if doc.pieces[i].node is .Some(id) { return .Some(id) }
+    }
+    .None
+}
+
+fn leaf_after(doc: Concrete, piece: u64) -> Option<u64> {
+    for i in piece..doc.pieces.len() {
+        if doc.pieces[i].node is .Some(id) { return .Some(id) }
+    }
+    .None
+}
+
+fn common_parent(doc: Concrete, left: u64, right: u64) -> u64 {
+    let a = left
+    let b = right
+    while a != b {
+        if doc.links[a].depth >= doc.links[b].depth { a = doc.links[a].parent ?? return doc.tree.root }
+        else { b = doc.links[b].parent ?? return doc.tree.root }
+    }
+    a
+}
+
+pub fn syntax_cursor(doc: Concrete, at: u64) -> SyntaxCursor fails { Problem } {
+    if !boundary(doc.source,at) { fail Problem { at: 0, why: "expected a UTF-8 byte boundary inside input" } }
+    let piece = next_piece(doc,at)
+    let result = SyntaxCursor { offset: at, before: leaf_before(doc,piece) }
+    let current = doc.tree.root
+    if piece < doc.pieces.len() {
+        result.piece = .Some(piece)
+        result.leaf = doc.pieces[piece].node
+        result.after = leaf_after(doc,piece+1)
+        if result.leaf is .Some(leaf) { current = leaf }
+        else if result.before is .Some(a) {
+            if result.after is .Some(b) { current = common_parent(doc,a,b) }
+        }
+    }
+    loop {
+        result.path.push(current)
+        current = doc.links[current].parent ?? break
+    }
+    result
+}
+
+pub fn sibling(doc: Concrete, node: u64, next: bool) -> Option<u64> {
+    if node >= doc.links.len() { return .None }
+    let parent = doc.links[node].parent ?? return .None
+    let i = doc.links[node].ordinal
+    let children = doc.tree.nodes[parent].children
+    if next && i+1 < children.len() { return .Some(children[i+1]) }
+    if !next && i > 0 { return .Some(children[i-1]) }
+    .None
+}
+
+fn concrete_view(p: Parser, input: str) -> ConcreteView fails { Problem } {
+    let result = ConcreteView { document: concrete(p,input,true)?, symbols: p.grammar.names.clone() }
+    if result.document.pieces.len()+result.document.links.len() > 131072 {
+        fail Problem { at: 0, why: "concrete JSON exceeds 131072 pieces and nodes" }
+    }
+    for rule in p.grammar.rules { result.labels.push(rule.label.clone()) }
+    result
+}
