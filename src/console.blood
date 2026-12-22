@@ -5,6 +5,7 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
         return describe_tokens(p.lexer,input,tokenize(p.lexer,input,mode == "all")?)?
     }
     if mode == "complete" || mode == "suggest" { return std.json.encode(complete(p,input)?) }
+    if mode == "repair" || mode == "repair-text" { return std.json.encode(repair(p,input,3)?) }
     if mode == "trace" { return std.json.encode(trace(p,input)?) }
     if mode == "validate" { validate(p,input)?; return "ok" }
     let tree = parse(p,input)?
@@ -40,6 +41,7 @@ fn file_commands() -> Vec<Command> {
         command("tree","Print an indented tree with source spans"),
         command("flat","Splice EBNF helpers out of the JSON tree"),
         command("trace","Record committed actions and accept or error"),
+        command("repair","Suggest up to three token edits as JSON"),
         command("validate","Check input without allocating tree nodes"),
         command("complete","Suggest next tokens at the file end")
     ]

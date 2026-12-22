@@ -23,6 +23,7 @@ fn inline_commands() -> Vec<Command> {
     [
         command("scan","Tokenize a string"),
         command("parse-text","Parse a string into a JSON tree"),
+        command("repair-text","Find syntax repairs for a string"),
         command("suggest","Suggest next tokens for a string prefix")
     ]
 }

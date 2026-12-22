@@ -1,0 +1,30 @@
+namespace shuttle
+
+test "Inline and file repair reports match, including source byte positions" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/json.shuttle")?)?
+        let input = "{\"é\": [1 2]}"
+        let report = execute(p,"repair",input)?
+        assert report == execute(p,"repair-text",input)?
+        assert report.contains("\"verified\":true") && report.contains("\"cost\":1")
+        let result = repair(p,input,3)?
+        assert result.at == 10 && result.changes[0].start == 10
+        assert execute(p,"validate",result.candidate)? == "ok"
+    }
+}
+
+test "Missing terminators and trailing operators have verified suggestions" {
+    provide { std.sys.SystemFs } {
+        let schedule = compile(std.sys.Fs.read_text("examples/pulse.shuttle")?)?
+        let text = "at 00:01 say \"Stand by\""
+        let result = repair(schedule,text,3)?
+        assert result.candidate == "$text;" && result.cost == 1
+        let p = compile(std.sys.Fs.read_text("examples/operators.shuttle")?)?
+        let invalid = "2**"
+        let fixed = repair(p,invalid,3)?
+        assert fixed.verified && fixed.cost == 1
+        let lexical = try { let _ = execute(p,"repair","2?")?; false }
+                      catch { Problem { at, why } => at == 1 && why.contains("no token") }
+        assert lexical
+    }
+}
