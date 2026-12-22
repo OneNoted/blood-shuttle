@@ -106,7 +106,7 @@ mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- va
 mise run generated
 ```
 
-The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat`, `trace`, `complete` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat`, `trace`, `complete`, `repair` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
 
 ```blood
 namespace cues
@@ -199,3 +199,26 @@ mise run prefix
 In generated libraries, call `parser.begin(p)`, then `parser.feed(mut session,input,token)?` for each visible token from `parser.tokenize(p.lexer,input,false)?` or your own tokenizer. Use the same input or an append-only extension, visible terminal IDs, and monotone nonempty half-open UTF-8 byte ranges. Custom tokens are trusted for their kind. `parser.expected(session)?` returns the allowed terminal IDs including zero for EOF. Call `parser.finish(mut session,input)?` for the tree. A failed push or premature EOF leaves the session available for retry. A successful finish closes it.
 
 [0.8.0](docs/releases/v0.8.0.md) covers lookahead correction and independent trace checks.
+
+## Repair syntax
+
+```sh
+mise run run -- repair-text examples/json.shuttle '{"é": [1 2]}'
+mise run run -- repair-text examples/pulse.shuttle 'at 12:00 say "Go"'
+mise run repairs
+```
+
+**repair** reads a file. **repair-text** takes inline input. Both report JSON and leave the input untouched. The search looks for an accepted visible-token sequence within three insertions, replacements or deletions. The generated library’s `parser.repair(p,input,radius)?` accepts radii from zero to four.
+
+| Field | Meaning |
+| --- | --- |
+| valid | The original input parsed successfully |
+| at, why | Original syntax diagnostic or EOF and an empty message |
+| anchor | Number of initial visible tokens fixed in place |
+| limited | A search resource limit prevented completion |
+| found, cost | Whether a solution exists and, if found, its token edit distance |
+| verified | The candidate reproduced the target tokens and passed strict validation |
+| candidate | Corrected text, meaningful only if verified |
+| changes | Edits in original token and UTF-8 byte coordinates, applied in order |
+
+Each change lists its operation, original token index, half-open byte range and token names before and after the edit. Use the replacement `text` only for verified proposals. Equal byte positions preserve array order. A candidate is a syntactic suggestion. Check its meaning before using it. See [0.9.0](docs/releases/v0.9.0.md) for the search bounds and verification rules.
