@@ -66,13 +66,16 @@ fn read_table(mut r: Reader, symbols: Symbols) -> Table fails { Problem } {
 pub fn unpack(data: str) -> Parser fails { Problem } {
     let r = Reader { data: data }
     if data.len() > 16777216 { fail malformed(r,"exceeds 16 MiB") }
-    if !data.starts_with("SH1") { fail malformed(r,"missing SH1 header") }
+    let modes = data.starts_with("SH2")
+    if !modes && !data.starts_with("SH1") { fail malformed(r,"missing SH1 or SH2 header") }
     r.i = 3
     let symbols = read_symbols(mut r)?
     let dfa = read_scanner(mut r,symbols.grammar.terminals)?
+    let names = symbols.grammar.names.slice(0,symbols.grammar.terminals)
+    let lexer = Lexer { dfa: move dfa, names: move names, skipped: [], shadowed: [] }
+    if modes { read_modes(mut r,mut lexer)? }
     let table = read_table(mut r,symbols)?
     if r.i != data.len() { fail malformed(r,"trailing data") }
-    let names = symbols.grammar.names.slice(0,symbols.grammar.terminals)
-    let lexer = Lexer { dfa: move dfa, names: move names, skipped: move symbols.skipped, shadowed: [] }
+    lexer.skipped = move symbols.skipped
     Parser { grammar: move symbols.grammar, lexer: move lexer, table: move table }
 }

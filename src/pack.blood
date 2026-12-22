@@ -65,8 +65,19 @@ fn pack_table(mut out: str, table: Table) {
 fn pack(p: Parser) -> str fails { Problem } {
     if p.table.conflicts.len() > 0 { fail Problem { at: 0, why: "cannot pack conflicting parser" } }
     let out = "SH1"
+    if p.lexer.effects.len() > 0 { out = "SH2" }
     pack_symbols(mut out,p)
     pack_scanner(mut out,p.lexer.dfa)
+    if p.lexer.effects.len() > 0 {
+        pack_uint(mut out,p.lexer.modes.len())
+        for i in 1..p.lexer.modes.len() { pack_string(mut out,p.lexer.modes[i]) }
+        for i in 1..p.lexer.effects.len() {
+            let action = p.lexer.effects[i]
+            pack_uint(mut out,action.source)
+            pack_uint(mut out,action.kind)
+            if action.kind == MODE_PUSH || action.kind == MODE_SWITCH { pack_uint(mut out,action.target) }
+        }
+    }
     pack_table(mut out,p.table)
     if out.len() > 16777216 { fail Problem { at: 0, why: "parser data exceeds 16 MiB" } }
     out

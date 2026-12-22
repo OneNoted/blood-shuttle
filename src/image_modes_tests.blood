@@ -1,0 +1,36 @@
+namespace shuttle
+
+fn quote_parser() -> Parser fails { Problem } {
+    let spec = specification("%token Open \"x\"; %token Close \"y\"; %token Text \"z\"; s: Open Text Close;")?
+    let modes = quote_spec()?
+    spec.tokens = modes.tokens
+    spec.modes = modes.modes
+    spec.mode_at = modes.mode_at
+    compile_spec(spec)?
+}
+
+test "Mode images restore token effects, partial completions, and strict parsing" {
+    let data = pack(quote_parser()?)?
+    assert data.starts_with("SH2") && pack(compile("s: \"x\";")?)?.starts_with("SH1")
+    let p = unpack(data)?
+    assert pack(p)? == data && parse(p,"~word~")?.nodes.len() == 4
+    let preview = complete(p,"~")?
+    assert preview.mode == "Quoted" && !preview.may_end && preview.candidates[0].verified
+    for i in 0..data.len() {
+        let bad = try { let _ = unpack(data[0..i])?; false } catch { _ => true }
+        assert bad
+    }
+}
+
+test "Table loading checks mode targets, DFA ownership and illegal mode changes" {
+    for case in 0..4 {
+        let p = quote_parser()?
+        if case == 0 { p.lexer.effects[1].target = 2 }
+        if case == 1 { p.lexer.effects[2].source = 0 }
+        if case == 2 { p.lexer.dfa.states[0].edges[0].target = 1 }
+        if case == 3 { p.lexer.modes[1] = "INITIAL" }
+        let data = pack(p)?
+        let bad = try { let _ = unpack(data)?; false } catch { _ => true }
+        assert bad
+    }
+}

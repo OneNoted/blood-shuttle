@@ -35,25 +35,6 @@ fn mode_actions(spec: Specification) -> Vec<ModeAction> fails { Problem } {
     actions
 }
 
-fn mode_owners(machine: Lexer) -> Vec<u64> {
-    let owners: Vec<u64> = []
-    let queue: Vec<u64> = []
-    let n = machine.modes.len()
-    for _ in machine.dfa.states { owners.push(n) }
-    for i in 0..n { owners[i] = i; queue.push(i) }
-    let i: u64 = 0
-    while i < queue.len() {
-        let from = queue[i]
-        i += 1
-        for e in machine.dfa.states[from].edges {
-            if owners[e.target] != n { continue }
-            owners[e.target] = owners[from]
-            queue.push(e.target)
-        }
-    }
-    owners
-}
-
 fn mode_label(action: ModeAction) -> str {
     if action.kind == MODE_PUSH { return "push" }
     if action.kind == MODE_POP { return "pop" }

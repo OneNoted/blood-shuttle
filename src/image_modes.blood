@@ -1,0 +1,38 @@
+namespace shuttle
+
+fn read_modes(mut r: Reader, mut lexer: Lexer) fails { Problem } {
+    let count = read_uint(mut r,32)?
+    if count == 0 || count > lexer.dfa.states.len() { fail malformed(r,"invalid mode count") }
+    let names = Map.new<str,bool>()
+    names.insert("INITIAL",true)
+    for i in 0..count {
+        if i > 0 {
+            let name = read_string(mut r)?
+            if name == "" || names.lookup(name).is_some() { fail malformed(r,"invalid mode name") }
+            names.insert(name,true)
+            lexer.modes.push(move name)
+        }
+        if lexer.dfa.states[i].accept != 0 { fail malformed(r,"accepting mode root") }
+    }
+    lexer.effects.push(ModeAction {})
+    for id in 1..lexer.names.len() {
+        let source = read_uint(mut r,count-1)?
+        let kind = read_uint(mut r,MODE_SWITCH)?
+        let target: u64 = 0
+        if kind == MODE_PUSH || kind == MODE_SWITCH { target = read_uint(mut r,count-1)? }
+        lexer.effects.push(ModeAction { source: source, kind: kind, target: target })
+    }
+    let owners = mode_owners(lexer)
+    for i in 0..lexer.dfa.states.len() {
+        let state = lexer.dfa.states[i]
+        if owners[i] == count { fail malformed(r,"unreachable mode state") }
+        if state.accept != 0 && owners[i] != lexer.effects[state.accept].source {
+            fail malformed(r,"winner outside declared mode")
+        }
+        for edge in state.edges {
+            if edge.target < count || owners[edge.target] != owners[i] {
+                fail malformed(r,"invalid transition between modes")
+            }
+        }
+    }
+}
