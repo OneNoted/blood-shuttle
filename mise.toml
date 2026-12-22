@@ -126,3 +126,6 @@ run = "python tools/configuration.py"
 
 [tasks.differences]
 run = "python tools/differences.py"
+
+[tasks.layout]
+run = "python tools/layout.py"
