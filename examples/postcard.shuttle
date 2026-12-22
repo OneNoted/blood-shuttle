@@ -1,0 +1,28 @@
+%parser lalr;
+%token Open "{{" %push Code;
+%token Text /[^{]+|\{/;
+%skip BeginNote "{#" %push Note;
+
+%mode Note;
+%skip Nest "{#" %push Note;
+%skip EndNote "#}" %pop;
+%skip Remark /[^#{]+|[#\{]/;
+
+%mode Code;
+%skip Space /\s+/;
+%token Close "}}" %pop;
+%token Field /[A-Za-z_]\w*(\.[A-Za-z_]\w*)*/;
+%token Fallback "??";
+%token Pipe "|";
+%token Quote "\"" %push String;
+
+%mode String;
+%token Unquote "\"" %pop;
+%token Embed "{{" %push Code;
+%token Escape /\\["\\{]/;
+%token Literal /[^"\\{]+|\{/;
+
+document: (Text | Open expression Close)* @document;
+expression: value (Pipe Field)* @filter;
+value: Field @field | Field Fallback string @default | string @constant;
+string: Quote (Literal | Escape | Embed expression Close)* Unquote @string;

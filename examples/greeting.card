@@ -1,0 +1,3 @@
+{# Passenger copy {# Use local times #} #}{{salutation ?? "Welcome, {{traveler.name ?? "guest"}}"}}!
+Your ferry leaves {{port | upper}} at {{departure}}.
+Cabin {{cabin ?? "see desk {{desk}}"}} • {{route}}

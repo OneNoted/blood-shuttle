@@ -48,3 +48,6 @@ run = "python tools/repairs.py"
 
 [tasks.scanner]
 run = "python tools/scanner.py"
+
+[tasks.modes]
+run = "python tools/modes.py"
