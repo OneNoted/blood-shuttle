@@ -1,0 +1,111 @@
+namespace shuttle
+
+pub struct Parser {
+    grammar: Grammar
+    lexer: Lexer
+    table: Table
+}
+
+pub struct Node {
+    symbol: u64
+    rule: u64 = 0
+    start: u64
+    end: u64
+    children: Vec<u64> = []
+}
+
+pub struct Tree {
+    nodes: Vec<Node>
+    root: u64
+}
+
+pub fn compile(text: str) -> Parser fails { Problem } {
+    let spec = specification(text)?
+    let grammar = build_grammar(spec)?
+    let scanner = build_lexer(spec)?
+    let pool = lr0(grammar)?
+    let table = slr(grammar,pool)?
+    if table.conflicts.len() != 0 { fail conflict_problem(grammar,pool,table) }
+    Parser { grammar: move grammar, lexer: move scanner, table: move table }
+}
+
+struct Stack {
+    states: Vec<u64> = [0u64]
+    values: Vec<u64> = []
+    nodes: Vec<Node> = []
+}
+
+fn shift(mut stack: Stack, token: Token, dest: u64) {
+    stack.values.push(stack.nodes.len())
+    stack.nodes.push(Node { symbol: token.symbol, start: token.start, end: token.end })
+    stack.states.push(dest)
+}
+
+fn reduce(mut stack: Stack, p: Parser, id: u64, at: u64) fails { Problem } {
+    let rule = p.grammar.rules[id]
+    let width = rule.body.len()
+    if width > stack.values.len() { fail Problem { at: at, why: "invalid parser reduction" } }
+    let base = stack.values.len()-width
+    let dest = lookup(p.table.rows[stack.states[base]],rule.head)
+    if dest.kind != GOTO { fail Problem { at: at, why: "missing parser goto" } }
+    let node = Node { symbol: rule.head, rule: id, start: at, end: at }
+    for i in base..stack.values.len() {
+        let child = stack.values[i]
+        node.children.push(child)
+        if stack.nodes[child].start == stack.nodes[child].end { continue }
+        if node.start == node.end { node.start = stack.nodes[child].start }
+        node.end = stack.nodes[child].end
+    }
+    for _ in 0..width {
+        let _ = stack.states.pop()
+        let _ = stack.values.pop()
+    }
+    stack.states.push(dest.target)
+    stack.values.push(stack.nodes.len())
+    stack.nodes.push(move node)
+}
+
+fn symbol_name(g: Grammar, id: u64) -> str {
+    if id == 0 { return "end of input" }
+    g.names[id].clone()
+}
+
+fn syntax_problem(p: Parser, state: u64, token: Token, input: str) -> Problem {
+    let found = symbol_name(p.grammar,token.symbol)
+    if token.symbol > 0 && !found.starts_with("\"") && token.end-token.start <= 64 {
+        found.push(" ${std.json.encode(input[token.start..token.end])}")
+    }
+    let expected = ""
+    let count: u64 = 0
+    for action in p.table.rows[state] {
+        if action.kind == GOTO { continue }
+        if count == 16 { expected.push(", …"); break }
+        if count > 0 { expected.push(", ") }
+        expected.push(symbol_name(p.grammar,action.symbol))
+        count += 1
+    }
+    Problem { at: token.start, why: "unexpected $found in state $state, expected $expected" }
+}
+
+pub fn parse(p: Parser, input: str) -> Tree fails { Problem } {
+    let tokens = tokenize(p.lexer,input,false)?
+    tokens.push(Token { symbol: 0, start: input.len(), end: input.len() })
+    let stack = Stack {}
+    let cursor: u64 = 0
+    loop {
+        let token = tokens[cursor]
+        let state = stack.states[stack.states.len()-1]
+        let a = lookup(p.table.rows[state],token.symbol)
+        if a.kind == ACCEPT {
+            if stack.values.len() != 1 || token.symbol != 0 { fail Problem { at: token.start, why: "invalid accept state" } }
+            return Tree { nodes: move stack.nodes, root: stack.values[0] }
+        }
+        if stack.nodes.len() >= 524288 { fail Problem { at: token.start, why: "parse tree exceeds 524288 nodes" } }
+        if a.kind == SHIFT {
+            shift(mut stack,token,a.target)
+            cursor += 1
+        } else if a.kind == REDUCE {
+            reduce(mut stack,p,a.target,token.start)?
+        } else { fail syntax_problem(p,state,token,input) }
+    }
+}
