@@ -1,0 +1,21 @@
+namespace shuttle
+
+const HALTED: u64 = 5
+
+fn advance(g: Grammar, table: Table, mut states: Vec<u64>, token: u64, mut budget: u64) -> Action {
+    loop {
+        if budget == 0 { return Action { symbol: token, kind: HALTED } }
+        budget -= 1
+        let state = states[states.len()-1]
+        let a = lookup(table.rows[state],token)
+        if a.kind == SHIFT { states.push(a.target); return a }
+        if a.kind != REDUCE { return a }
+        let rule = g.rules[a.target]
+        if rule.body.len() >= states.len() { return Action { symbol: token } }
+        let prior = states[states.len()-rule.body.len()-1]
+        let dest = lookup(table.rows[prior],rule.head)
+        if dest.kind != GOTO { return Action { symbol: token } }
+        for _ in rule.body { let _ = states.pop() }
+        states.push(dest.target)
+    }
+}

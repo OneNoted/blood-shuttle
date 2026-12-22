@@ -1,0 +1,31 @@
+namespace shuttle
+
+test "Witness prefixes are minimal and stop before the disputed lookahead" {
+    let g = grammar("e: e \"+\" e | \"x\";")?
+    let t = slr(g,lr0(g)?)?
+    let result = witnesses(g,t,4096)
+    assert !result.limited && result.found == [true]
+    assert result.prefixes[0] == [2u64,1u64,2u64]
+    assert witnesses(g,t,2).limited
+}
+
+test "An empty prefix and EOF can reach a conflict without shifting" {
+    let g = grammar("s: a | b; a: %empty; b: %empty;")?
+    let t = slr(g,lr0(g)?)?
+    let result = witnesses(g,t,4096)
+    assert result.found == [true] && result.prefixes[0].len() == 0 && t.conflicts[0].symbol == 0
+}
+
+test "Search never crosses another conflict to reach a later choice" {
+    let g = grammar("s: x y; x: a | b; y: c | d; a: \"p\"; b: \"p\"; c: \"q\"; d: \"q\";")?
+    let t = slr(g,lr0(g)?)?
+    let result = witnesses(g,t,4096)
+    assert !result.limited && result.found == [true,false]
+}
+
+test "Witness simulation observes pending empty reductions" {
+    let g = grammar("s: opt e; opt: %empty; e: e e | \"n\";")?
+    let t = slr(g,lr0(g)?)?
+    let result = witnesses(g,t,4096)
+    assert result.prefixes[0] == [1u64,1u64]
+}

@@ -1,0 +1,65 @@
+namespace shuttle
+
+struct Configuration {
+    states: Vec<u64> = [0u64]
+    tokens: Vec<u64> = []
+}
+
+struct Witnesses {
+    found: Vec<bool> = []
+    prefixes: Vec<Vec<u64>> = []
+    explored: u64 = 0
+    limited: bool = false
+}
+
+fn configuration_key(states: Vec<u64>) -> str {
+    let key = ""
+    for state in states { key.push("$state,") }
+    key
+}
+
+fn witnesses(g: Grammar, t: Table, limit: u64) -> Witnesses {
+    let result = Witnesses {}
+    let indices = Map.new<u64,u64>()
+    for i in 0..t.conflicts.len() {
+        let c = t.conflicts[i]
+        indices.insert(c.state*g.terminals+c.symbol,i)
+        result.found.push(false)
+        result.prefixes.push([])
+    }
+    let missing = t.conflicts.len()
+    let queue = [Configuration {}]
+    let visited = Map.new<str,bool>()
+    visited.insert(configuration_key(queue[0].states),true)
+    let budget = limit
+    while result.explored < queue.len() && missing > 0 {
+        let path = queue[result.explored]
+        result.explored += 1
+        for token in 0..g.terminals {
+            let states = path.states.clone()
+            let action = advance(g,t,mut states,token,mut budget)
+            if action.kind == HALTED { result.limited = true; return result }
+            if action.kind == 0 {
+                let key = states[states.len()-1]*g.terminals+token
+                let index = indices.lookup(key) ?? continue
+                if result.found[index] { continue }
+                result.prefixes[index] = path.tokens.clone()
+                result.found[index] = true
+                missing -= 1
+                if missing == 0 { return result }
+            } else if action.kind == SHIFT {
+                let key = configuration_key(states)
+                if visited.lookup(key).is_some() { continue }
+                if queue.len() == 4096 || states.len() > 128 || path.tokens.len() >= 128 {
+                    result.limited = true
+                    return result
+                }
+                visited.insert(key,true)
+                let tokens = path.tokens.clone()
+                tokens.push(token)
+                queue.push(Configuration { states: move states, tokens: move tokens })
+            }
+        }
+    }
+    result
+}
