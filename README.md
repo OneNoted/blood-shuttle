@@ -497,3 +497,16 @@ mise run configuration
 ```
 
 This [standalone consumer](examples/config.blood.in) uses the [JSONC grammar](examples/jsonc.shuttle) with concrete syntax and checked patches. Read the [migration example](docs/releases/v0.26.0.md) for pointer addressing, editing commands and transaction limits. Files stay untouched. Successful commands write to stdout.
+
+## Compare and merge JSONC configurations
+
+```sh
+mise run config -- merge examples/board.jsonc examples/night.jsonc > night.jsonc
+mise run config -- guard examples/board.jsonc night.jsonc > plan.json
+mise run config -- patch examples/board.jsonc plan.json
+mise run config -- strict night.jsonc ''
+mise run config -- find night.jsonc 225e-3
+mise run differences
+```
+
+See the [overlay guide](docs/releases/v0.27.0.md) for merge semantics and change planning. Choose `diff` to omit the initial test on the source. Array alignment keeps common values and leaves their comments intact.
