@@ -1,0 +1,10 @@
+{
+  "display": {
+    "brightness": 0.225,
+    "lines": ["M1", "M3",],
+  },
+  "schedule": {
+    "weekday": {"refresh": 120},
+  },
+  "defaults/v1": null,
+}

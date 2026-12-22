@@ -1,0 +1,19 @@
+namespace config
+
+test "A night overlay preserves local language and the guarded plan enforces its base" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let base = open_file(p,std.sys.Fs.read_text("examples/board.jsonc")?)?
+        let updated = edit(p,base,"replace","/display/language","\"en\"")?
+        let overlay = open_file(p,std.sys.Fs.read_text("examples/night.jsonc")?)?
+        let result = open_file(p,combine(p,"merge",updated,overlay)?)?
+        assert get(result,"/display/language")? == "\"en\""
+        assert get(result,"/display/lines/1")? == "\"M3\""
+        assert get(result,"/schedule/weekday/refresh")? == "120"
+        let program = open_file(p,combine(p,"diff",updated,result)?)?
+        assert count_items(program,program.doc.tree.root) == 4
+        let guarded = open_file(p,combine(p,"guard",updated,result)?)?
+        assert try { let _ = combine(p,"patch",base,guarded)?; false } catch { _ => true }
+        assert combine(p,"diff",result,open_file(p,combine(p,"patch",updated,guarded)?)?)? == "[]\n"
+    }
+}
