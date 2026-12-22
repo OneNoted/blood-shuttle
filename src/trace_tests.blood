@@ -1,0 +1,32 @@
+namespace shuttle
+
+test "Traces replay nullable reductions, shifts, gotos and EOF" {
+    let p = compile("s: a \"x\"; a: %empty;")?
+    let log = trace(p,"x")?
+    assert log.accepted && log.steps.len() == 4 && log.at == 1
+    assert log.steps[0].operation == "reduce" && log.steps[0].rule == 2 && log.steps[0].depth == 1
+    assert log.steps[1].operation == "shift" && log.steps[1].depth == 2
+    assert log.steps[2].operation == "reduce" && log.steps[2].depth == 1
+    assert log.steps[3].operation == "accept" && log.steps[3].lookahead == 0
+    for i in 1..log.steps.len() { assert log.steps[i].state == log.steps[i-1].target }
+    validate(p,"x")?
+}
+
+test "A rejected lookahead logs no speculative reductions" {
+    let p = compile("s: \"a\" word \"c\" | \"b\" word \"d\"; word: \"x\";")?
+    let log = trace(p,"axd")?
+    assert !log.accepted && log.at == 2 && log.why.contains("expected \"c\"")
+    assert log.steps.len() == 3 && log.steps[2].operation == "error"
+    let rejected = try { validate(p,"axd")?; false }
+                   catch { Problem { at, why } => at == log.at && why == log.why }
+    assert rejected
+}
+
+test "Recognizer and trace agree with tree construction on precedence decisions" {
+    let p = operators()?
+    for input in ["x<x*x","x<x<x","-x^x","x^","x+x+x","x*-x","<<",""] {
+        let parsed = try { let _ = parse(p,input)?; true } catch { _ => false }
+        let valid = try { validate(p,input)?; true } catch { _ => false }
+        assert trace(p,input)?.accepted == parsed && valid == parsed
+    }
+}

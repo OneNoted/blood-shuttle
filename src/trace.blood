@@ -1,0 +1,89 @@
+namespace shuttle
+
+pub struct Step {
+    operation: str
+    state: u64
+    lookahead: u64
+    start: u64
+    end: u64
+    rule: u64 = 0
+    target: u64
+    depth: u64
+}
+
+pub struct Trace {
+    accepted: bool = false
+    at: u64 = 0
+    why: str = ""
+    symbols: Vec<str> = []
+    steps: Vec<Step> = []
+}
+
+fn record_step(mut log: Trace, token: Token, op: str, state: u64, states: Vec<u64>, rule: u64) {
+    log.steps.push(Step {
+        operation: op
+        state: state
+        lookahead: token.symbol
+        start: token.start
+        end: token.end
+        rule: rule
+        target: states[states.len()-1]
+        depth: states.len()-1
+    })
+}
+
+fn trace_trial(p: Parser, mut log: Trace, token: Token, trial: Trial, mut states: Vec<u64>) fails { Problem } {
+    if log.steps.len()+trial.reductions.len()+1 > 65536 { fail Problem { at: token.start, why: "trace exceeds 65536 steps" } }
+    for id in trial.reductions {
+        let state = states[states.len()-1]
+        let rule = p.grammar.rules[id]
+        for _ in rule.body { let _ = states.pop() }
+        let dest = lookup(p.table.rows[states[states.len()-1]],rule.head)
+        states.push(dest.target)
+        record_step(mut log,token,"reduce",state,states,id)
+    }
+    let before = states[states.len()-1]
+    if trial.action.kind == SHIFT {
+        states.push(trial.action.target)
+        record_step(mut log,token,"shift",before,states,0)
+    } else { record_step(mut log,token,"accept",before,states,0) }
+}
+
+fn recognize(p: Parser, input: str, logging: bool) -> Trace fails { Problem } {
+    let tokens = tokenize(p.lexer,input,false)?
+    tokens.push(Token { symbol: 0, start: input.len(), end: input.len() })
+    let states: Vec<u64> = [0]
+    let log = Trace {}
+    if logging { log.symbols = p.grammar.names.clone() }
+    let budget: u64 = 524289
+    for token in tokens {
+        let trial = probe(p.grammar,p.table,states,token.symbol,mut budget,logging)
+        if trial.action.kind == HALTED { fail Problem { at: token.start, why: "recognition exceeds 524288 actions" } }
+        if trial.action.kind == 0 {
+            let problem = syntax_problem(p,states,token,input)
+            if !logging { fail problem }
+            if log.steps.len() >= 65536 { fail Problem { at: token.start, why: "trace exceeds 65536 steps" } }
+            record_step(mut log,token,"error",states[states.len()-1],states,0)
+            log.why = problem.why
+            log.at = token.start
+            return log
+        }
+        if logging { trace_trial(p,mut log,token,trial,mut states)? }
+        else { apply_trial(mut states,trial) }
+        if trial.action.kind == ACCEPT {
+            if states.len() != 2 || token.symbol != 0 { fail Problem { at: token.start, why: "invalid parser accept" } }
+            log.accepted = true
+            log.at = token.start
+            return log
+        }
+    }
+    fail Problem { at: input.len(), why: "missing accept at EOF" }
+}
+
+pub fn validate(p: Parser, input: str) fails { Problem } {
+    let _ = recognize(p,input,false)?
+}
+
+pub fn trace(p: Parser, input: str) -> Trace fails { Problem } {
+    recognize(p,input,true)?
+}
