@@ -74,6 +74,10 @@ fn inspect(mode: str, text: str) -> str fails { Problem } {
     if mode == "automaton" { return automaton_json(g,name,pool,table)? }
     if mode == "examples" { return conflict_examples(g,machine,table)? }
     if table.conflicts.len() > 0 { fail conflict_problem(g,pool,table) }
+    if mode == "samples" {
+        let parser = Parser { grammar: move g, table: move table, lexer: move machine }
+        return std.json.encode(suggestions(parser,[]))
+    }
     summary.push("\n${algorithm_name(name)} start ${g.names[g.start]}, ${g.rules.len()-1} rules, ${pool.states.len()} states, ${table.entries} entries")
     summary.push(resolution_counts(table))
     for warning in g.warnings { summary.push("\nwarning: $warning") }

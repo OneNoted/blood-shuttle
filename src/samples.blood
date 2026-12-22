@@ -1,0 +1,68 @@
+namespace shuttle
+
+struct Sample {
+    id: u64
+    status: str
+    tokens: Vec<u64> = []
+    first: u64 = 0
+    end: u64 = 0
+    steps: u64 = 0
+    text: Option<str> = .None
+    covers: Vec<u64> = []
+}
+
+struct Suggestions {
+    symbols: Vec<str>
+    verified: u64 = 0
+    samples: Vec<Sample> = []
+}
+
+fn verify_sentence(p: Parser, text: str, mut sample: Sample) {
+    let log = try { trace(p,text)? } catch { _ => { sample.status = "limited"; return } }
+    if !log.accepted { sample.status = "rejected"; return }
+    sample.status = "diverted"
+    let seen = Map.new<u64,bool>()
+    for step in log.steps {
+        if step.rule == 0 || seen.lookup(step.rule).is_some() { continue }
+        if step.rule == sample.id { sample.status = "verified" }
+        seen.insert(step.rule,true)
+        sample.covers.push(step.rule)
+    }
+    sample.covers.sort_by_key(|x: u64| -> u64 { x })
+}
+
+fn rule_sample(p: Parser, costs: Costs, words: Vec<str>, id: u64, mut budget: u64) -> Sample {
+    let g = p.grammar
+    if !costs.used[g.rules[id].head] { return Sample { id: id, status: "unreachable" } }
+    let estimate = target_cost(g,costs,id)
+    if estimate.steps+estimate.tokens > budget { return Sample { id: id, status: "limited" } }
+    let path = derive_through(g,costs,id) ?? return Sample { id: id, status: "limited" }
+    budget -= path.steps+path.tokens.len()
+    let sample = Sample {
+        id: id
+        tokens: path.tokens
+        first: path.first
+        end: path.end
+        steps: path.steps
+        status: "unspelled"
+    }
+    if spell_input(p.lexer,words,sample.tokens) is .Some(text) {
+        verify_sentence(p,text,mut sample)
+        sample.text = .Some(move text)
+    }
+    sample
+}
+
+fn suggestions(p: Parser, covered: Vec<u64>) -> Suggestions {
+    let costs = yields(p.grammar)
+    let words = spellings(p.lexer)
+    let report = Suggestions { symbols: p.grammar.names.clone() }
+    let budget: u64 = 262144
+    for id in 1..p.grammar.rules.len() {
+        if covered.len() > 0 && covered[id] > 0 { continue }
+        let sample = rule_sample(p,costs,words,id,mut budget)
+        if sample.status == "verified" { report.verified += 1 }
+        report.samples.push(move sample)
+    }
+    report
+}

@@ -1,0 +1,36 @@
+namespace shuttle
+
+test "Targeted samples distinguish epsilon from a failed lexical realization" {
+    let source = "%token Word /[a-z]+/; s: Word Word | %empty; unused: Word;"
+    let report = suggestions(compile(source)?,[])
+    assert report.verified == 1
+    assert report.samples[0].status == "unspelled" && report.samples[0].tokens == [1u64,1]
+    assert !report.samples[0].text.is_some()
+    assert report.samples[1].status == "verified" && (report.samples[1].text ?? "x") == ""
+    assert report.samples[2].status == "unreachable"
+}
+
+test "Missing rules can be verified using scanner gaps and exact parser hits" {
+    let p = compile("%skip Space / +/; %token Word /[a-z]+/; s: Word Word | Word;")?
+    let c = coverage(p,"one")?
+    let report = suggestions(p,c.rules)
+    assert report.verified == 1 && report.samples.len() == 1
+    let sample = report.samples[0]
+    assert sample.id == 1 && sample.covers == [1u64]
+    let text = sample.text ?? ""
+    assert text.contains(" ") && coverage(p,text)?.rules[1] == 1
+}
+
+test "A precedence decision can make a symbolic target unreachable in the chosen parser" {
+    let p = compile("%left \"x\"; s: a \"x\" | \"x\"; a: %empty %prec \"x\";")?
+    let report = suggestions(p,[])
+    assert report.samples[1].status == "diverted"
+    assert report.samples[1].covers == [1u64,3]
+    assert report.verified == 2
+}
+
+test "A shadowed token has no successful scanner spelling" {
+    let p = compile("%token A /x/; %token B /x/; s: A | B;")?
+    let report = suggestions(p,[])
+    assert report.verified == 1 && report.samples[1].status == "unspelled"
+}

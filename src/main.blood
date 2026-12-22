@@ -22,7 +22,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
     }
     let scanner = mode == "scan" || mode == "scan-trace" || mode == "lex" || mode == "all"
     let inline = accepts_command(inline_commands(),mode)
-    let multi = mode == "corpus" && args.len() >= 3
+    let multi = (mode == "corpus" || mode == "misses") && args.len() >= 3
     if multi || (args.len() == 3 && !scanner && (inline || accepts_command(file_commands(),mode))) {
         let text = std.sys.Fs.read_text(args[1])?
         let p = try { compile(text)? }
@@ -30,7 +30,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
                      std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
                      return 2u8
                  } }
-        if multi { return corpus_command(p,args.slice(2,args.len()))? }
+        if multi { return corpus_command(p,args.slice(2,args.len()),mode == "misses")? }
         let path = if inline { "<text>" } else { args[2].clone() }
         let input = if inline { args[2].clone() } else { std.sys.Fs.read_text(path)? }
         return process_input(p,mode,path,input)

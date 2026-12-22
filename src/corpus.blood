@@ -91,7 +91,7 @@ fn summarize_corpus(mut report: Corpus, p: Parser) {
     }
 }
 
-fn corpus_command(p: Parser, paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn corpus_command(p: Parser, paths: Vec<str>, missing: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let report = Corpus { counts: blank_coverage(p) }
     for path in paths {
         let input = std.sys.Fs.read_text(path)?
@@ -100,6 +100,10 @@ fn corpus_command(p: Parser, paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.
             std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
             return 2u8
         } }
+    }
+    if missing {
+        std.sys.Stdio.println(std.json.encode(suggestions(p,report.counts.rules)))
+        return 0u8
     }
     summarize_corpus(mut report,p)
     std.sys.Stdio.println(std.json.encode(report))
