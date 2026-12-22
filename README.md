@@ -464,3 +464,14 @@ mise run general
 ```
 
 The [worked consumer](examples/readings.blood.in) loads two generated libraries together. A typed callback for each attachment records whether it modifies a noun or a verb. A separate generated JSON parser checks the returned document. [0.23.0](docs/releases/v0.23.0.md) covers module naming, shared callback stubs, CLI options and verification.
+
+## Calculate with dimensions
+
+```sh
+mise run worksheet
+mise run worksheet -- --expr "24 [V] * 7 [Ah] as [Wh]"
+mise run worksheet -- --json examples/crossing.sheet
+mise run quantities
+```
+
+The [worksheet](examples/worksheet.shuttle) is a complete language built with a generated compact LALR parser. [Typed callbacks](examples/worksheet.blood.in) evaluate formulas and check units. The sample [ferry crossing](examples/crossing.sheet) combines distances, speed and electrical energy. The one-line expression above returns 168 Wh. See the [worksheet guide](docs/worksheet.md) for units, functions and a standalone build.
