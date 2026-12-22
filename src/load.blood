@@ -48,7 +48,7 @@ fn read_table(mut r: Reader, symbols: Symbols) -> Table fails { Problem } {
     for _ in 0..count {
         let width = read_uint(mut r,symbols.grammar.names.len())?
         table.entries += width
-        if table.entries > 262144 { fail malformed(r,"too many actions") }
+        if table.entries > ENTRY_LIMIT { fail malformed(r,"too many actions") }
         let row: Vec<Action> = []
         let base: u64 = 0
         for _ in 0..width {

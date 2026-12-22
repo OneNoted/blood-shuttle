@@ -16,6 +16,7 @@ pub struct Grammar {
     warnings: Vec<str> = []
 }
 
+const ENTRY_LIMIT: u64 = 262144
 const SHIFT: u64 = 1
 const REDUCE: u64 = 2
 const ACCEPT: u64 = 3

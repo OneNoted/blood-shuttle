@@ -35,6 +35,12 @@ fn slr(g: Grammar, collection: Collection) -> Table fails { Problem } {
     lr_table(g,collection,first_follow(g))?
 }
 
+fn offer(mut row: Vec<Action>, mut total: u64, action: Action, at: u64) fails { Problem } {
+    if total >= ENTRY_LIMIT { fail Problem { at: at, why: "action table limit exceeded" } }
+    row.push(action)
+    total += 1
+}
+
 fn lr_table(g: Grammar, collection: Collection, analysis: Analysis) -> Table fails { Problem } {
     let table = Table {}
     let total: u64 = 0
@@ -42,20 +48,17 @@ fn lr_table(g: Grammar, collection: Collection, analysis: Analysis) -> Table fai
         let items: Vec<Action> = []
         for jump in state.moves {
             let kind = if jump.symbol < g.terminals { SHIFT } else { GOTO }
-            items.push(Action { symbol: jump.symbol, kind: kind, target: jump.state })
+            offer(mut items,mut total,Action { symbol: jump.symbol, kind: kind, target: jump.state },0)?
         }
-        total += items.len()
         for i in 0..state.items.len() {
             let item = state.items[i]
             let rule = g.rules[item.rule]
             if item.dot != rule.body.len() { continue }
-            if item.rule == 0 { items.push(Action { symbol: 0, kind: ACCEPT }); continue }
+            if item.rule == 0 { offer(mut items,mut total,Action { symbol: 0, kind: ACCEPT },rule.at)?; continue }
             let tokens = if state.lookahead.len() == 0 { analysis.follow[rule.head] } else { state.lookahead[i] }
             for token in 0..g.terminals {
                 if !member(tokens,token) { continue }
-                total += 1
-                if total > 262144 { fail Problem { at: rule.at, why: "action table limit exceeded" } }
-                items.push(Action { symbol: token, kind: REDUCE, target: item.rule })
+                offer(mut items,mut total,Action { symbol: token, kind: REDUCE, target: item.rule },rule.at)?
             }
         }
         table_row(mut table,mut items)?
