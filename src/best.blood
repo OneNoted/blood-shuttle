@@ -2,6 +2,7 @@ namespace shuttle
 
 pub struct Reading {
     weight: Weight
+    charges: Vec<Charge>
     tree: Tree
 }
 
@@ -21,8 +22,9 @@ pub fn best(forest: Forest, weights: Vec<Penalty>, limit: u64) -> Readings fails
         total += weight.size
         if weight.size > 131072 || total > 262144 { fail Problem { at: 0, why: "weighted result exceeds tree size limits" } }
         let tree = expand_tree(forest,i,[],ranking.selected)?
-        if tree.nodes.len() != weight.size { fail Problem { at: 0, why: "inconsistent derivation weight" } }
-        result.answers.push(Reading { tree: move tree, weight: weight })
+        let score = explain_score(tree,forest.rules,ranking.costs)?
+        if score.weight != weight { fail Problem { at: 0, why: "inconsistent derivation weight" } }
+        result.answers.push(Reading { charges: move score.charges, tree: move tree, weight: weight })
     }
     result
 }
@@ -32,7 +34,7 @@ fn readings_json(grammar: Grammar, input: str, result: Readings) -> str fails { 
     for i in 0..result.answers.len() {
         if i > 0 { out.push(",") }
         let answer = result.answers[i]
-        out.push("{\"cost\":${answer.weight.cost},\"size\":${answer.weight.size},\"tree\":")
+        out.push("{\"cost\":${answer.weight.cost},\"size\":${answer.weight.size},\"charges\":${std.json.encode(answer.charges)},\"tree\":")
         out.push(tree_json(grammar,answer.tree,input)?)
         out.push("}")
         if out.len() > 33554432 { fail Problem { at: 0, why: "weighted tree output exceeds 32 MiB" } }
