@@ -29,21 +29,12 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             2u8
         } }
     }
-    let exporting = mode == "emit-general-cli" || mode == "emit-general" || mode == "emit" || mode == "emit-cli" || mode == "emit-fold" || mode == "explore" || mode == "web"
-    let compact = exporting && args.len() == 3 && args[1] == "--compact"
-    if compact || (args.len() == 2 && accepts_command(grammar_commands(),mode)) {
+    if blood_target(mode) || mode == "web" || mode == "explore" { return export_command(args)? }
+    if args.len() == 2 && accepts_command(grammar_commands(),mode) {
         let path = args[args.len()-1]
         let text = std.sys.Fs.read_text(path)?
         return try {
-            if mode == "emit" { std.sys.Stdio.println(emit(target_parser(text,compact)?)?) }
-            else if mode == "emit-general" { std.sys.Stdio.println(emit_general(target_general(text,compact)?)?) }
-            else if mode == "emit-general-cli" { std.sys.Stdio.println(emit_general_cli(target_general(text,compact)?)?) }
-            else if mode == "format" { std.sys.Stdio.print(format_grammar(text,"    ")?) }
-            else if mode == "web" { std.sys.Stdio.println(std.json.encode(web_target(text,compact)?)) }
-            else if mode == "explore" { std.sys.Stdio.println(std.json.encode(explorer_target(text,compact)?)) }
-            else if mode == "emit-cli" { std.sys.Stdio.println(emit_cli(target_parser(text,compact)?)?) }
-            else if mode == "emit-fold" { std.sys.Stdio.println(emit_fold(target_parser(text,compact)?)?) }
-            else if mode == "emit-hooks" { std.sys.Stdio.println(emit_hooks(compile(text)?.grammar)?) }
+            if mode == "format" { std.sys.Stdio.print(format_grammar(text,"    ")?) }
             else if mode == "bootstrap" || mode == "bootstrap-check" {
                 std.sys.Stdio.println(bootstrap(text,mode == "bootstrap")?)
             }

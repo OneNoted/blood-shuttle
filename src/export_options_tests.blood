@@ -1,0 +1,31 @@
+namespace shuttle
+
+test "A named export changes only the namespace declaration" {
+    let original = "namespace parser\npub fn name() -> str { \"namespace parser\" }"
+    let result = named_export(original,"docs.json_reader")?
+    assert result == "namespace docs.json_reader\npub fn name() -> str { \"namespace parser\" }"
+    assert named_export(original,"parser")? == original
+    for name in ["","fn","std","a..b","a.","2bad","match","bad name","p\npub fn z() {}"] {
+        assert try { validate_namespace(name)?; false } catch { _ => true }
+    }
+}
+
+test "Export options accept either order once and apply only to compatible targets" {
+    let a = export_options(["emit","--namespace","book","--compact","g"])?
+    let b = export_options(["emit","--compact","--namespace","book","g"])?
+    assert a == b && a.compact && a.module == "book"
+    for args in [["web","--namespace","book","g"],["emit-hooks","--compact","g"],["emit","--compact","--compact","g"],
+                 ["emit","--namespace","g"],["emit","--namespace","first","--namespace","second","g"]] {
+        assert try { let _ = export_options(args)?; false } catch { _ => true }
+    }
+}
+
+test "Named semantic stubs and fold code agree on the module" {
+    provide { std.sys.SystemFs } {
+        let spec = "entry: \"x\" @capture;"
+        for target in ["emit-fold","emit-hooks"] {
+            let options = export_options([target,"--namespace","cards","spec"])?
+            assert export_target(options,spec)?.starts_with("namespace cards\n")
+        }
+    }
+}
