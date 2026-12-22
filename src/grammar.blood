@@ -1,21 +1,5 @@
 namespace shuttle
 
-pub struct Rule {
-    head: u64
-    body: Vec<u64>
-    label: str = ""
-    at: u64
-}
-
-pub struct Grammar {
-    names: Vec<str> = []
-    terminals: u64
-    start: u64
-    rules: Vec<Rule> = []
-    heads: Vec<Vec<u64>> = []
-    warnings: Vec<str> = []
-}
-
 fn add_symbol(mut g: Grammar, name: str) {
     g.names.push(name.clone())
     g.heads.push([])

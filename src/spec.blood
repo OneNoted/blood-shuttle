@@ -1,12 +1,5 @@
 namespace shuttle
 
-pub struct Word {
-    tag: str
-    text: str
-    start: u64
-    end: u64
-}
-
 fn delimited_end(source: str, start: u64) -> u64 fails { Problem } {
     let delimiter = source.byte(start)
     let i = start+1

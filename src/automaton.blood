@@ -1,12 +1,5 @@
 namespace shuttle
 
-@derive(Copy)
-struct Edge {
-    low: u64
-    high: u64
-    target: u64
-}
-
 struct State {
     epsilon: Vec<u64> = []
     edges: Vec<Edge> = []

@@ -19,15 +19,6 @@ pub struct Tree {
     root: u64
 }
 
-pub fn compile(text: str) -> Parser fails { Problem } {
-    let spec = specification(text)?
-    let grammar = build_grammar(spec)?
-    let scanner = build_lexer(spec)?
-    let build = construct(grammar,first_follow(grammar),algorithm(spec))?
-    if build.table.conflicts.len() != 0 { fail conflict_problem(grammar,build.pool,build.table) }
-    Parser { grammar: move grammar, lexer: move scanner, table: move build.table }
-}
-
 struct Stack {
     states: Vec<u64> = [0u64]
     values: Vec<u64> = []
