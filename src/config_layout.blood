@@ -1,0 +1,79 @@
+namespace config
+
+fn whitespace(c: u8) -> bool { c == 9 || c == 10 || c == 13 || c == 32 }
+
+fn indent_at(text: str, offset: u64) -> str {
+    let line = offset
+    while line > 0 && text.byte(line-1) != 10 && text.byte(line-1) != 13 { line -= 1 }
+    let end = line
+    while end < offset && (text.byte(end) == 9 || text.byte(end) == 32) { end += 1 }
+    text[line..end]
+}
+
+fn item_gap(file: File, id: u64) -> str {
+    let doc = file.doc
+    let node = doc.tree.nodes[id]
+    let text = doc.source
+    let raw = text[node.start..node.end]
+    let count = count_items(file,id)
+    if raw.contains("\n") || raw.contains("\r") {
+        let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" }
+        let base = indent_at(text,node.start)
+        let indent = base.clone()
+        if count > 0 { indent = indent_at(text,doc.tree.nodes[node.children[1]].start) }
+        if indent.len() <= base.len() { indent = if base.contains("\t") { "$base\t" } else { "$base  " } }
+        return "$newline$indent"
+    }
+    if count > 1 {
+        let start = doc.tree.nodes[node.children[2]].end
+        let end = doc.tree.nodes[node.children[3]].start
+        if start == end { return "" }
+    }
+    if doc.tree.nodes[node.children[0]].end == doc.tree.nodes[node.children[1]].start && count < 2 { return "" }
+    " "
+}
+
+fn separator(file: File, id: u64) -> str {
+    let node = file.doc.tree.nodes[id]
+    if count_items(file,id) == 0 { return ": " }
+    let first = file.doc.tree.nodes[node.children[1]]
+    let colon = file.doc.tree.nodes[first.children[1]]
+    if file.doc.tree.nodes[first.children[2]].start == colon.end { return ":" }
+    ": "
+}
+
+fn insertion(at: u64, text: str) -> shuttle.Patch {
+    shuttle.Patch { start: at, end: at, text: text.clone() }
+}
+
+fn append_item(file: File, id: u64, raw: str) -> Vec<shuttle.Patch> {
+    let doc = file.doc
+    let node = doc.tree.nodes[id]
+    let width = node.children.len()
+    let close = doc.tree.nodes[node.children[width-1]]
+    let prior = doc.tree.nodes[node.children[width-2]]
+    let empty = width == 2
+    let trailing = !empty && width%2 == 0
+    let comma = if empty || trailing { "" } else { "," }
+    let suffix = if trailing { "," } else { "" }
+    let gap = item_gap(file,id)
+    let pos = close.start
+    while pos > prior.end && whitespace(doc.source.byte(pos-1)) { pos -= 1 }
+    if pos == prior.end {
+        return [insertion(pos,"$comma$gap$raw$suffix")]
+    }
+    let patches: Vec<shuttle.Patch> = []
+    if comma != "" { patches.push(insertion(prior.end,comma)) }
+    patches.push(insertion(pos,"$gap$raw$suffix"))
+    patches
+}
+
+fn insert_item(file: File, id: u64, slot: u64, raw: str) -> Vec<shuttle.Patch> {
+    if slot == count_items(file,id) { return append_item(file,id,raw) }
+    let parent = file.doc.tree.nodes[id]
+    let left = file.doc.tree.nodes[parent.children[2*slot]].end
+    let right = file.doc.tree.nodes[parent.children[2*slot+1]].start
+    let gap = item_gap(file,id)
+    if left == right { return [insertion(left,"$raw,$gap")] }
+    [insertion(left,"$gap$raw,")]
+}
