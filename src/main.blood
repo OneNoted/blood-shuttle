@@ -1,14 +1,14 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words|check|sets|states|compare|automaton|emit|emit-cli GRAMMAR\n       shuttle lex|all|parse|tree|validate GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
+    "usage: shuttle words|check|sets|states|compare|examples|automaton|emit|emit-cli GRAMMAR\n       shuttle lex|all|parse|tree|validate GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
     if args.len() == 2 && (mode == "sets" || mode == "check" || mode == "words" || mode == "states" ||
-                           mode == "compare" || mode == "automaton" || mode == "emit" || mode == "emit-cli") {
+                           mode == "compare" || mode == "examples" || mode == "automaton" || mode == "emit" || mode == "emit-cli") {
         let text = std.sys.Fs.read_text(args[1])?
         return try {
             if mode == "emit" { std.sys.Stdio.println(emit(compile(text)?)?) }

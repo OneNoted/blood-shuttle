@@ -1,0 +1,19 @@
+namespace shuttle
+
+test "Representative spellings preserve scalar boundaries and scanner priority" {
+    let lexer = lexer("%token A \"a\"; %token B /[a-z]/; %token C \"a\"; %token D \"é\"; %token E \"漢\"; %token F \"🍂\";")?
+    assert spellings(lexer) == ["","a","b","","é","漢","🍂"]
+}
+
+test "Whole-prefix verification inserts skipped gaps to defeat maximal munch" {
+    let source = "%skip WS / +/; %token Name /[a-z]+/; s: s s | Name;"
+    let report = inspect("examples",source)?
+    assert report.contains("\"input\":\"a a a\"") && report.contains("\"verified\":true")
+    let blocked = inspect("examples","%token Name /[a-z]+/; s: s s | Name;")?
+    assert blocked.contains("\"reached\":true") && blocked.contains("\"verified\":false")
+}
+
+test "Nullable conflicts can have a verified empty spelling" {
+    let report = inspect("examples","s: a | b; a: %empty; b: %empty;")?
+    assert report.contains("\"input\":\"\"") && report.contains("\"verified\":true")
+}
