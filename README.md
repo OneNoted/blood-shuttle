@@ -475,3 +475,14 @@ mise run quantities
 ```
 
 The [worksheet](examples/worksheet.shuttle) is a complete language built with a generated compact LALR parser. [Typed callbacks](examples/worksheet.blood.in) evaluate formulas and check units. The sample [ferry crossing](examples/crossing.sheet) combines distances, speed and electrical energy. The one-line expression above returns 168 Wh. See the [worksheet guide](docs/worksheet.md) for units, functions and a standalone build.
+
+## Select and rewrite syntax
+
+```sh
+mise run run -- concrete examples/json.shuttle examples/manifest.json
+mise run run -- cursor examples/json.shuttle examples/manifest.json 8
+mise run run -- select examples/json.shuttle examples/manifest.json '@entry/@number/Number'
+mise run concrete
+```
+
+Every deterministic library provides `concrete`, `syntax_cursor`, `select_nodes` and `rewrite`. Use a slash for a direct child and two for a descendant. A single leading slash anchors the root. Match names, `@labels`, `*`, `:leaf` or `:branch`. Append a zero-based child ordinal like `*[2]` to filter by position. Add a `replacement` string to each desired result and send the JSON array to `rewrite GRAMMAR INPUT EDITS.json` for validated output. See the [walkthrough](docs/releases/v0.25.0.md).
