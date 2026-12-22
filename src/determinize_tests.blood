@@ -1,0 +1,37 @@
+namespace shuttle
+
+test "Longest token wins and earlier declarations settle equal lengths" {
+    let dfa = determinize(trial_machine("\"if\" /[a-z]+/ /[a-zA-Z]+/ /[=]+/")?)?
+    let budget: u64 = 100
+    assert longest(dfa,"if",0,mut budget)?.token == 1
+    assert longest(dfa,"iff",0,mut budget)?.token == 2
+    assert longest(dfa,"ifX",0,mut budget)?.token == 3
+    assert longest(dfa,"!====",1,mut budget)?.end == 5
+    assert longest(dfa,"_",0,mut budget)?.token == 0
+}
+
+test "DFA agrees with NFA simulation on mixed scalar paths" {
+    let nfa = trial_machine("/(xy|x)+z?/ /a*(x|α)+/ /[^a-z]β/ /..q/")?
+    let dfa = determinize(nfa)?
+    let chars = ["a","x","y","z","q","α","β","🍂"]
+    let budget: u64 = 3000
+    for a in chars {
+        for b in chars {
+            for c in chars {
+                let input = "$a$b$c"
+                assert longest(dfa,input,0,mut budget)?.end == prefix_length(nfa,input)
+            }
+        }
+    }
+    for state in dfa.states {
+        for i in 1..state.edges.len() { assert state.edges[i-1].high < state.edges[i].low }
+    }
+}
+
+test "Bound pathological lookahead even when a short fallback can accept" {
+    let dfa = determinize(trial_machine("/a+b/ \"a\"")?)?
+    let budget: u64 = 3
+    let bad = try { let _ = longest(dfa,"aaaa",0,mut budget)?; false }
+              catch { Problem { at, why } => at == 0 && why.contains("budget") }
+    assert bad && budget == 0
+}
