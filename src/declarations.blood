@@ -13,6 +13,8 @@ struct TokenDef {
 }
 
 struct Specification {
+    fragments: Map<str,Word> = Map.new<str,Word>()
+    fragment_names: Vec<str> = []
     generated: u64 = 0
     helpers: Vec<Alternative> = []
     quantifiers: Vec<Quantifier> = []

@@ -7,6 +7,9 @@ struct State {
 }
 
 struct Nfa {
+    fragments: Map<str,Word> = Map.new<str,Word>()
+    active: Vec<str> = []
+    used: Map<str,bool> = Map.new<str,bool>()
     states: Vec<State> = []
     edge_count: u64 = 0
 }

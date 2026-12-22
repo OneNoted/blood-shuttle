@@ -2,6 +2,7 @@ namespace shuttle
 
 fn atom(mut p: Pattern, mut nfa: Nfa, depth: u64) -> Fragment fails { Problem } {
     let start = p.pos+p.base
+    if has(p,123) { return reference(mut p,mut nfa,depth)? }
     if take(mut p,'(') {
         if depth >= 64 { fail Problem { at: start, why: "pattern nesting exceeds 64" } }
         let f = alternatives(mut p,mut nfa,depth+1)?
@@ -79,10 +80,7 @@ fn literal_path(mut nfa: Nfa, text: str, at: u64) -> Fragment fails { Problem } 
 
 fn add_pattern(mut nfa: Nfa, word: Word, token: u64) fails { Problem } {
     if nfa.states.len() == 0 { let _ = new_state(mut nfa,word.start)? }
-    let p = Pattern { body: word.text.clone(), base: word.start+1 }
-    let f = if word.tag == "literal" { literal_path(mut nfa,word.text,word.start)? }
-            else { alternatives(mut p,mut nfa,0)? }
-    if word.tag != "literal" && p.pos != p.body.len() { fail bad_pattern(p,"unexpected )") }
+    let f = pattern_body(mut nfa,word,0)?
     for i in closure(nfa,[f.first]) {
         if i == f.last { fail Problem { at: word.start, why: "token can match empty input" } }
     }

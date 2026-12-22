@@ -1,0 +1,57 @@
+namespace shuttle
+
+fn register_fragment(mut spec: Specification, name: Word, body: Word) fails { Problem } {
+    if spec.fragments.lookup(name.text).is_some() {
+        fail Problem { at: name.start, why: "duplicate fragment '${name.text}'" }
+    }
+    if spec.fragment_names.len() >= 256 { fail Problem { at: name.start, why: "more than 256 regex fragments" } }
+    if body.tag != "pattern" && body.tag != "literal" {
+        fail Problem { at: body.start, why: "expected a /pattern/ or quoted literal" }
+    }
+    spec.fragments.insert(name.text,body.clone())
+    spec.fragment_names.push(name.text.clone())
+}
+
+fn pattern_body(mut nfa: Nfa, word: Word, depth: u64) -> Fragment fails { Problem } {
+    if word.tag == "literal" { return literal_path(mut nfa,word.text,word.start)? }
+    let p = Pattern { body: word.text.clone(), base: word.start+1 }
+    let f = alternatives(mut p,mut nfa,depth)?
+    if p.pos != p.body.len() { fail bad_pattern(p,"unexpected )") }
+    f
+}
+
+fn instantiate(mut nfa: Nfa, name: str, depth: u64, at: u64) -> Fragment fails { Problem } {
+    let body = nfa.fragments.lookup(name) ?? fail Problem { at: at, why: "undefined regex fragment '$name'" }
+    for active in nfa.active {
+        if active == name { fail Problem { at: at, why: "recursive regex fragment '$name'" } }
+    }
+    if depth >= 64 { fail Problem { at: at, why: "fragment and pattern nesting exceeds 64" } }
+    nfa.active.push(name.clone())
+    nfa.used.insert(name,true)
+    let f = pattern_body(mut nfa,body,depth+1)?
+    let _ = nfa.active.pop()
+    f
+}
+
+fn reference(mut p: Pattern, mut nfa: Nfa, depth: u64) -> Fragment fails { Problem } {
+    let at = p.base+p.pos
+    p.pos += 1
+    let start = p.pos
+    if start >= p.body.len() || !letter(p.body.byte(start)) { fail bad_pattern(p,"expected a fragment name") }
+    while p.pos < p.body.len() && (letter(p.body.byte(p.pos)) || digit(p.body.byte(p.pos))) { p.pos += 1 }
+    let name = p.body[start..p.pos]
+    if !take(mut p,'}') { fail bad_pattern(p,"expected } after fragment name") }
+    instantiate(mut nfa,name,depth,at)?
+}
+
+fn check_fragments(mut nfa: Nfa, spec: Specification) -> Vec<str> fails { Problem } {
+    let unused: Vec<str> = []
+    for name in spec.fragment_names {
+        if !nfa.used.lookup(name).is_some() { unused.push(name.clone()) }
+    }
+    for name in unused {
+        if nfa.used.lookup(name).is_some() { continue }
+        let _ = instantiate(mut nfa,name,0,0)?
+    }
+    unused
+}

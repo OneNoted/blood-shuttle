@@ -25,6 +25,7 @@ pub struct Word {
 }
 
 pub struct Lexer {
+    unused: Vec<str> = []
     dfa: Dfa
     names: Vec<str>
     skipped: Vec<bool>

@@ -1,0 +1,38 @@
+namespace shuttle
+
+fn fragment_fixture(decls: str) -> Specification fails { Problem } {
+    let items = words(decls)?
+    let spec = Specification {}
+    let i: u64 = 0
+    while i+1 < items.len() {
+        register_fragment(mut spec,items[i],items[i+1])?
+        i += 2
+    }
+    spec
+}
+
+test "Fragment references preserve grouping and support forward references and counts" {
+    let spec = fragment_fixture("Pair /{D}{2}/ D /[0-9]/ Suffix /ab|c/ Separator \".\"")?
+    register_token(mut spec,words("Item")?[0],words("/{Pair}{Separator}{Suffix}{1,2}/")?[0],false)?
+    let lexer = build_lexer(spec)?
+    assert lexer.unused.len() == 0
+    assert tokenize(lexer,"12.ab34.cab",false)?.len() == 2
+}
+
+test "Referenced nullable fragments remain subject to the complete declaration check" {
+    let spec = fragment_fixture("Maybe /x?/ Unused /z/")?
+    register_token(mut spec,words("T")?[0],words("/{Maybe}a/")?[0],false)?
+    assert build_lexer(spec)?.unused == ["Unused"]
+    register_token(mut spec,words("Empty")?[0],words("/{Maybe}/")?[0],false)?
+    let bad = try { let _ = build_lexer(spec)?; false } catch { Problem { at, why } => why.contains("empty") }
+    assert bad
+}
+
+test "Unused cycles, malformed references and unknown names are diagnosed" {
+    for source in ["A /{B}/ B /{A}/", "A /{bad/", "A /{Missing}/", "A /[9-0]/"] {
+        let spec = fragment_fixture(source)?
+        register_token(mut spec,words("T")?[0],words("/x/")?[0],false)?
+        let bad = try { let _ = build_lexer(spec)?; false } catch { Problem { at, why } => at > 0 }
+        assert bad
+    }
+}
