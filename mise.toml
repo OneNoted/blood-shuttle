@@ -102,3 +102,9 @@ run = "python tools/forests.py"
 
 [tasks.weighted]
 run = "python tools/weighted.py"
+
+[tasks.readings]
+run = "python tools/readings.py"
+
+[tasks.general]
+run = "python tools/general.py"
