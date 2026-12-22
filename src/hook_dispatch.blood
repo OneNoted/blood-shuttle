@@ -1,0 +1,48 @@
+namespace shuttle
+
+struct Callback {
+    label: str
+    callback: str
+    reduction: Reduction
+}
+
+fn valid_width(r: Reduction) -> str {
+    if r.maximum is .Some(limit) {
+        if limit == r.minimum { return "event.width == $limit" }
+        if r.minimum == 0 { return "event.width <= $limit" }
+        return "event.width >= ${r.minimum} && event.width <= $limit"
+    }
+    if r.minimum == 0 { return "" }
+    "event.width >= ${r.minimum}"
+}
+
+fn dispatch_branch(mut out: str, cases: Vec<Callback>, first: u64, end: u64, pad: str) {
+    if end == first { return }
+    if end-first == 1 {
+        let c = cases[first]
+        let width = valid_width(c.reduction)
+        out.push("${pad}if event.rule == ${c.reduction.rule} && event.label == \"${c.label}\"")
+        if width != "" { out.push(" && $width") }
+        out.push(" {\n$pad    return ${c.callback}(mut context,event,children)?\n$pad}\n")
+        return
+    }
+    let mid = first+(end-first)/2
+    out.push("${pad}if event.rule < ${cases[mid].reduction.rule} {\n")
+    dispatch_branch(mut out,cases,first,mid,"$pad    ")
+    out.push("$pad} else {\n")
+    dispatch_branch(mut out,cases,mid,end,"$pad    ")
+    out.push("$pad}\n")
+}
+
+fn callback_dispatch(g: Grammar) -> str fails { Problem } {
+    let branches: Vec<Callback> = []
+    for hook in callback_bindings(g)? {
+        for reduction in hook.reductions {
+            branches.push(Callback { label: hook.label, callback: hook.callback, reduction: reduction })
+        }
+    }
+    branches.sort_by_key(|c: Callback| -> u64 { c.reduction.rule })
+    let source = ""
+    dispatch_branch(mut source,branches,0,branches.len(),"    ")
+    source
+}

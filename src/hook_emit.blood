@@ -18,10 +18,8 @@ fn callback_bindings(g: Grammar) -> Vec<Hook> fails { Problem } {
 
 fn reducer_source(g: Grammar) -> str fails { Problem } {
     let out = "\n\nfn apply_rule(mut context: Context, event: Event, children: Vec<Value>) -> Value fails { Problem } {\n"
-    for hook in callback_bindings(g)? {
-        out.push("    if event.label == \"${hook.label}\" { return ${hook.callback}(mut context,event,children)? }\n")
-    }
-    out.push("    fail Problem { at: event.start, why: \"unknown reduction callback\" }\n}\n")
+    out.push(callback_dispatch(g)?)
+    out.push("    fail Problem { at: event.start, why: \"incompatible reduction for semantic callbacks\" }\n}\n")
     for line in [
         "",
         "fn arguments(mut values: Vec<Value>, event: Event) -> Vec<Value> fails { Problem } {",
