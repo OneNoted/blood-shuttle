@@ -16,9 +16,8 @@ fn runtime_source() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError
     result
 }
 
-fn loader_source(p: Parser) -> str fails { Problem } {
-    let data = pack(p)?
-    let result = "\nfn parser_data() -> str {\n    let data = \"\"\n"
+fn embedded_data(data: str) -> str {
+    let result = "    let data = \"\"\n"
     let offset: u64 = 0
     while offset < data.len() {
         let end = offset+1024
@@ -26,6 +25,12 @@ fn loader_source(p: Parser) -> str fails { Problem } {
         result.push("    data.push(\"${data[offset..end]}\")\n")
         offset = end
     }
+    result
+}
+
+fn loader_source(p: Parser) -> str fails { Problem } {
+    let result = "\nfn parser_data() -> str {\n"
+    result.push(embedded_data(pack(p)?))
     result.push("    data\n}\n\npub fn load() -> Parser fails { Problem } {\n    unpack(parser_data())?\n}")
     result
 }

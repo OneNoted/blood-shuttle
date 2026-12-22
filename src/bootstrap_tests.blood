@@ -1,0 +1,20 @@
+namespace shuttle
+
+test "Two bootstrapped generations preserve exact data and deterministic source" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("examples/shuttle.shuttle")?
+        let source = bootstrap(text,true)?
+        assert source.starts_with("namespace shuttle\n\nfn embedded_reader()")
+        assert source.contains("SH1") && !source.contains("fn main")
+        let p = compile(text)?
+        assert source.contains(embedded_data(pack(p)?))
+        assert bootstrap(text,false)?.contains("\"generations\":2")
+    }
+}
+
+test "Bootstrap refuses a parser whose accepted input lacks grammar bindings" {
+    let text = "%token Any /.+/; s: Any;"
+    let bad = try { let _ = bootstrap(text,true)?; false }
+              catch { Problem { at, why } => at == 0 && why.contains("@document") }
+    assert bad
+}
