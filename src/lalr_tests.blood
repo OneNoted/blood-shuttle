@@ -1,0 +1,53 @@
+namespace shuttle
+
+fn assignments() -> Grammar fails { Problem } {
+    grammar("s: left \"=\" right | right; left: \"*\" right | \"x\"; right: left;")?
+}
+
+fn merged_equivalent(g: Grammar) -> bool fails { Problem } {
+    let a = first_follow(g)
+    let canonical = lr1(g,a)?
+    let merged = lalr(g,a)?
+    let count: u64 = 0
+    for target in merged.states {
+        let key = kernel_key(target.items)
+        let expected: Vec<TermSet> = []
+        for _ in target.items { expected.push(TermSet {}) }
+        let matches: u64 = 0
+        for state in canonical.states {
+            if kernel_key(state.items) != key { continue }
+            matches += 1
+            count += 1
+            for i in 0..expected.len() { let _ = include(mut expected[i],state.lookahead[i]) }
+        }
+        if matches == 0 { return false }
+        if context_key(target.items,expected) != context_key(target.items,target.lookahead) { return false }
+    }
+    count == canonical.states.len()
+}
+
+test "Direct propagation matches canonical lookahead unions on all items" {
+    assert merged_equivalent(assignments()?)?
+    assert merged_equivalent(arithmetic()?)?
+    assert merged_equivalent(split_core()?)?
+    assert merged_equivalent(grammar("s: a s b | %empty; a: \"x\" | \"y\"; b: \"z\" | %empty;")?)?
+    assert merged_equivalent(grammar("s: s s | \"x\" | %empty;")?)?
+}
+
+test "LALR avoids the spurious FOLLOW conflict in assignment" {
+    let g = assignments()?
+    let a = first_follow(g)
+    let pool = lalr(g,a)?
+    assert pool.states.len() == 10
+    assert slr(g,lr0(g)?)?.conflicts.len() == 1
+    assert lr_table(g,pool,a)?.conflicts.len() == 0
+}
+
+test "LALR exposes both reduce/reduce conflicts caused by a merged core" {
+    let g = split_core()?
+    let a = first_follow(g)
+    let t = lr_table(g,lalr(g,a)?,a)?
+    assert t.conflicts.len() == 2
+    assert t.conflicts[0].kind == "reduce/reduce" && t.conflicts[1].kind == "reduce/reduce"
+    assert t.conflicts[0].state == t.conflicts[1].state
+}

@@ -1,0 +1,34 @@
+namespace shuttle
+
+fn connect_moves(mut net: Network, g: Grammar, pool: Collection, base: Vec<u64>) fails { Problem } {
+    for s in 0..pool.states.len() {
+        let state = pool.states[s]
+        let moves = Map.new<u64,u64>()
+        for jump in state.moves { moves.insert(jump.symbol,jump.state) }
+        for i in 0..state.items.len() {
+            let item = state.items[i]
+            let rule = g.rules[item.rule]
+            if item.dot == rule.body.len() { continue }
+            let dest = moves.lookup(rule.body[item.dot]) ?? fail Problem { at: rule.at, why: "incomplete LR transition graph" }
+            let advanced = Item { rule: item.rule, dot: item.dot+1 }
+            let index = item_index(pool.states[dest].items,advanced)?
+            net.edges[base[s]+i].push(base[dest]+index)
+        }
+    }
+}
+
+fn lalr(g: Grammar, a: Analysis) -> Collection fails { Problem } {
+    let pool = lr0(g)?
+    let net = Network {}
+    let base: Vec<u64> = []
+    for state in pool.states { base.push(predictions(mut net,g,a,state.items)?) }
+    let initial = item_index(pool.states[0].items,Item { rule: 0 })?
+    net.sets[initial] = singleton(0)
+    connect_moves(mut net,g,pool,base)?
+    spread(mut net)?
+    for i in 0..pool.states.len() {
+        let end = base[i]+pool.states[i].items.len()
+        pool.states[i].lookahead = net.sets.slice(base[i],end)
+    }
+    pool
+}
