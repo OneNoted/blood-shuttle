@@ -42,3 +42,6 @@ run = "python tools/bootstrap.py"
 
 [tasks.prefix]
 run = "python tools/prefix.py"
+
+[tasks.repairs]
+run = "python tools/repairs.py"
