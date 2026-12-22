@@ -51,3 +51,9 @@ run = "python tools/scanner.py"
 
 [tasks.modes]
 run = "python tools/modes.py"
+
+[tasks.postcard]
+run = "python tools/postcard.py"
+
+[tasks.semantics]
+run = "python tools/semantics.py"
