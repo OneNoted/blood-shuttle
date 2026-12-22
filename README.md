@@ -428,3 +428,16 @@ mise run minimum
 **diff-lexer** compares token names, skip flags and mode actions at every possible match length, from every named mode. If the mode sets agree but an output differs, the JSON result includes a shortest distinguishing string. A missing match on the full witness is null. A successful comparison exits zero even when the scanners differ. Check the `equivalent` field.
 
 **compact** exports the verified state mapping. Add `--compact` before the grammar path in `emit`, `emit-cli`, `emit-fold`, `web` or `explore` to apply the optimization. [0.20.0](docs/releases/v0.20.0.md) describes the checks and cost limits.
+
+## Explore ambiguity before resolving conflicts
+
+```sh
+mise run run -- chart examples/attachment.shuttle examples/platform.txt
+mise run run -- ambiguity examples/attachment.shuttle examples/platform.txt
+mise run run -- derive examples/attachment.shuttle examples/platform.txt 0
+mise run run -- derive examples/attachment.shuttle examples/platform.txt 4
+mise run run -- forest examples/attachment.shuttle examples/platform.txt
+mise run forests
+```
+
+The example sentence has five syntactic readings. These commands use the same scanner and grammar with an independent Earley chart parser. They accept conflicting productions and ignore LR precedence choices. A **forest** is a graph, potentially cyclic, with shared symbol and dotted-prefix nodes. **derive** extracts ordinary parse trees directly by zero-based rank from finite forests. [0.21.0](docs/releases/v0.21.0.md) explains the graph, counts and limits.
