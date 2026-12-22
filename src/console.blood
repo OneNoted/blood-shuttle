@@ -39,6 +39,29 @@ fn process_cursor(p: Parser, path: str, input: str, raw: str) -> u8 needs { std.
     } }
 }
 
+fn layout_command(mode: str) -> bool {
+    mode == "layout" || mode == "layout-edits" || mode == "layout-check"
+}
+
+fn process_layout(p: Parser, mode: str, path: str, input: str, style: str, raw: str) -> u8 needs { std.sys.Stdio } {
+    let policy = try { read_layout(p,raw)? } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln("$style: $why")
+        return 2u8
+    } }
+    let formatted = try { format_input(p,input,policy)? } catch { Problem { at, why } => {
+        std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+        return 2u8
+    } }
+    if mode == "layout-edits" { std.sys.Stdio.println(std.json.encode(formatted.edits)) }
+    else if mode == "layout-check" {
+        if formatted.edits.len() != 0 {
+            std.sys.Stdio.eprintln("$path needs formatting (${formatted.edits.len()} whitespace edits)")
+            return 1u8
+        }
+    } else { std.sys.Stdio.print(formatted.source) }
+    0u8
+}
+
 fn process_rewrite(p: Parser, path: str, input: str, edits: str) -> u8 needs { std.sys.Stdio } {
     try {
         if edits.len() > 8388608 { fail Problem { at: 0, why: "edit file exceeds 8 MiB" } }
@@ -115,11 +138,11 @@ fn command_help(commands: Vec<Command>) -> str {
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
         let commands = file_commands()
-        let usage = "usage: parser COMMAND INPUT\n       parser select INPUT PATH\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json${command_help(commands)}"
+        let usage = "usage: parser COMMAND INPUT\n       parser select INPUT PATH\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json\n       parser {layout|layout-edits|layout-check} INPUT STYLE.json${command_help(commands)}"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let extended = (mode == "select" || mode == "cursor" || mode == "rewrite") && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
+        let extended = (mode == "select" || mode == "cursor" || mode == "rewrite" || layout_command(mode)) && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
         let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
         if (!valid && !extended) || path == "" {
             std.sys.Stdio.eprintln(usage)
@@ -131,6 +154,10 @@ fn standalone(data: str) -> u8 {
             if mode == "select" { return process_select(p,path,input,std.sys.Env.arg(2) ?? "") }
             if mode == "cursor" { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
             if mode == "rewrite" { return process_rewrite(p,path,input,std.sys.Fs.read_text(std.sys.Env.arg(2) ?? "")?) }
+            if layout_command(mode) {
+                let style = std.sys.Env.arg(2) ?? ""
+                return process_layout(p,mode,path,input,style,std.sys.Fs.read_text(style)?)
+            }
             process_input(p,mode,path,input)
         } catch {
             Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }

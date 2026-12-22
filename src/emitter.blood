@@ -11,6 +11,7 @@ fn runtime_source() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError
     let result = "namespace parser\n"
     for module in ["source","modes","scan_runtime","scan_trace","match","machine","simulate","session","trace","coverage","spell","complete",
                    "tape","rescan","checkpoint","document","concrete","concrete_cursor","concrete_edit","select_nodes","transcript",
+                   "layout_policy","layout_marks","layout_size","layout_render","layout_edits",
                    "edits","search","repair","nodes","parser","project","reduction_event","events","render","unpack","image_modes","scanner_image","load"] {
         let path = "src/${module}.blood"
         append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
