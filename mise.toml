@@ -60,3 +60,6 @@ run = "python tools/semantics.py"
 
 [tasks.coverage]
 run = "python tools/coverage.py"
+
+[tasks.editor]
+run = "python tools/editor.py"
