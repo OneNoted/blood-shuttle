@@ -1,0 +1,34 @@
+namespace shuttle
+
+test "Equivalent suffixes merge after repeated refinement and coalesce projected intervals" {
+    let l = lexer("%token K /abc|dbc|axc|dxc|exx/;")?
+    let q = minimize(l.dfa,1)?
+    assert q.dfa.states.len() < l.dfa.states.len()
+    assert q.rounds >= 2 && q.partition.classes[0] == 0
+    let first = q.dfa.states[0].edges
+    assert first[0].target == first[1].target && first[2].target != first[1].target
+    let again = minimize(q.dfa,1)?
+    assert std.json.encode(again.dfa) == std.json.encode(q.dfa)
+    for i in 0..again.partition.classes.len() { assert again.partition.classes[i] == i }
+}
+
+test "Adjacent output intervals coalesce only if all input scalars are represented" {
+    let l = lexer("%token K /a|b|c|z/;")?
+    let q = minimize(l.dfa,1)?
+    let row = q.dfa.states[0]
+    assert row.edges.len() == 2 && row.edges[0].low == 97 && row.edges[0].high == 99
+    assert transition(row.edges,100) == 0 && transition(row.edges,122) == 1
+}
+
+test "Distinct accepting outputs and mode start states stay distinguishable" {
+    let dfa = Dfa { states: [DfaState {},DfaState {},DfaState {},DfaState { accept: 1 },DfaState { accept: 2 }] }
+    let q = minimize(dfa,2)?
+    assert q.partition.classes == [0u64,1u64,2u64,3u64,4u64]
+}
+
+test "Lost transitions remain observable even if they reach non-accepting states" {
+    let edge = Edge { low: 0, high: 65535, target: 2 }
+    let dfa = Dfa { states: [DfaState {},DfaState { edges: [edge] },DfaState {}], edges: 1 }
+    let q = minimize(dfa,1)?
+    assert q.dfa.states.len() == 3 && q.dfa.states[1].edges == [edge]
+}

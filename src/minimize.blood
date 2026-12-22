@@ -1,0 +1,81 @@
+namespace shuttle
+
+struct Partition {
+    classes: Vec<u64> = []
+    representatives: Vec<u64> = []
+}
+
+struct Quotient {
+    dfa: Dfa = Dfa {}
+    partition: Partition
+    rounds: u64
+    work: u64
+}
+
+fn block(mut p: Partition, mut ids: Map<str,u64>, key: str, state: u64) {
+    if ids.lookup(key) is .Some(id) { p.classes.push(id); return }
+    let id = p.representatives.len()
+    ids.insert(key,id)
+    p.classes.push(id)
+    p.representatives.push(state)
+}
+
+fn initial_partition(dfa: Dfa, roots: u64) -> Partition {
+    let ids = Map.new<str,u64>()
+    let p = Partition {}
+    for i in 0..dfa.states.len() {
+        let key = if i < roots { "start:$i" } else { "winner:${dfa.states[i].accept}" }
+        block(mut p,mut ids,key,i)
+    }
+    p
+}
+
+fn projected_edges(edges: Vec<Edge>, classes: Vec<u64>) -> Vec<Edge> {
+    let result: Vec<Edge> = []
+    for edge in edges {
+        let target = classes[edge.target]
+        let n = result.len()
+        if n > 0 && result[n-1].high+1 == edge.low && result[n-1].target == target {
+            result[n-1].high = edge.high
+        } else {
+            result.push(Edge { low: edge.low, high: edge.high, target: target })
+        }
+    }
+    result
+}
+
+fn refine(dfa: Dfa, p: Partition) -> Partition {
+    let out = Partition {}
+    let ids = Map.new<str,u64>()
+    for i in 0..dfa.states.len() {
+        let key = "${p.classes[i]}"
+        for edge in projected_edges(dfa.states[i].edges,p.classes) {
+            key.push("/${edge.low}:${edge.high}:${edge.target}")
+        }
+        block(mut out,mut ids,key,i)
+    }
+    out
+}
+
+fn minimize(dfa: Dfa, roots: u64) -> Quotient fails { Problem } {
+    if roots == 0 || roots > dfa.states.len() { fail Problem { at: 0, why: "invalid scanner root count" } }
+    let groups = initial_partition(dfa,roots)
+    let rounds: u64 = 0
+    let work: u64 = 0
+    while groups.representatives.len() < dfa.states.len() {
+        work += dfa.states.len()+dfa.edges
+        if work > 4194304 { fail Problem { at: 0, why: "scanner minimization budget exceeded" } }
+        let next = refine(dfa,groups)
+        rounds += 1
+        if next.representatives.len() == groups.representatives.len() { break }
+        groups = move next
+    }
+    let out = Dfa {}
+    for i in groups.representatives {
+        let state = dfa.states[i]
+        let edges = projected_edges(state.edges,groups.classes)
+        out.edges += edges.len()
+        out.states.push(DfaState { accept: state.accept, edges: move edges })
+    }
+    Quotient { dfa: move out, partition: move groups, rounds: rounds, work: work }
+}
