@@ -14,18 +14,22 @@ struct Entry {
     depth: u64
 }
 
-pub fn catalog(file: File) -> Vec<Address> fails { shuttle.Problem } {
+fn matching_addresses(file: File, ids: Vec<u64>, target: u64) -> Vec<Address> fails { shuttle.Problem } {
     let todo = [Entry { id: file.doc.tree.root, path: "", depth: 0 }]
     let output: Vec<Address> = []
     let size: u64 = 0
+    let seen: u64 = 0
     loop {
         let item = todo.pop() ?? break
         let node = file.doc.tree.nodes[item.id]
         let label = file.labels[item.id]
         let count: u64 = 0
         if label == "object" || label == "array" { count = count_items(file,item.id) }
-        output.push(Address { path: item.path.clone(), kind: label.clone(), start: node.start, end: node.end, children: count })
-        if output.len()+todo.len()+count > 65536 { fail shuttle.Problem { at: node.start, why: "catalog exceeds 65536 addresses" } }
+        if target == 0 || ids[item.id] == target {
+            output.push(Address { path: item.path.clone(), kind: label.clone(), start: node.start, end: node.end, children: count })
+        }
+        seen += 1
+        if seen+todo.len()+count > 65536 { fail shuttle.Problem { at: node.start, why: "catalog exceeds 65536 addresses" } }
         if item.depth >= 256 && count > 0 { fail shuttle.Problem { at: node.start, why: "pointer exceeds 256 segments" } }
         let i = count
         while i > 0 {
@@ -44,4 +48,8 @@ pub fn catalog(file: File) -> Vec<Address> fails { shuttle.Problem } {
         }
     }
     output
+}
+
+pub fn catalog(file: File) -> Vec<Address> fails { shuttle.Problem } {
+    matching_addresses(file,[],0)?
 }
