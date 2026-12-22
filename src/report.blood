@@ -54,6 +54,8 @@ fn state_report(g: Grammar, pool: Collection, table: Table) -> str fails { Probl
 
 fn inspect(mode: str, text: str) -> str fails { Problem } {
     if mode == "words" { return std.json.encode(words(text)?) }
+    if mode == "syntax" { return grammar_tree(text)? }
+    if mode == "outline" { return std.json.encode(outline(text)?) }
     if mode == "sets" { return std.json.encode(sets(grammar(text)?)) }
     let spec = specification(text)?
     let machine = build_lexer(spec)?
