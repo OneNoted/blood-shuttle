@@ -1,0 +1,96 @@
+namespace loom
+
+fn valid_header(a: [u32]) -> bool {
+    if a.len() < 12 || a.len() > 1048576 || a[0] != 1397249329u32 { return false }
+    let names = a[1].to_u64()
+    let tokens = a[2].to_u64()
+    let modes = a[3].to_u64()
+    let rules = a[4].to_u64()
+    let dfa = a[5].to_u64()
+    let rows = a[6].to_u64()
+    let start = a[7].to_u64()
+    if names > 1026 || tokens < 1 || tokens > 513 || modes < 1 || modes > 32 { return false }
+    if rules < 2 || rules > 2049 || dfa < modes || dfa > 4096 || rows < 1 || rows > 4096 { return false }
+    if start <= tokens || start >= names || a[8] != 12u32 { return false }
+    let rule_start = 12+4*tokens
+    let scanner = rule_start+2*rules
+    if a[9].to_u64() != rule_start || a[10].to_u64() != scanner { return false }
+    if a[11].to_u64() < scanner+3*dfa || a[11].to_u64()+2*rows > a.len() { return false }
+    true
+}
+
+fn valid_symbols(a: [u32]) -> bool {
+    for id in 0..a[2].to_u64() {
+        let i = 12+id*4
+        if a[i] >= a[3] || a[i+1] > 1u32 || a[i+2] > 3u32 || a[i+3] >= a[3] { return false }
+        if id == 0 && (a[i] | a[i+1] | a[i+2] | a[i+3]) != 0u32 { return false }
+    }
+    for id in 0..a[4].to_u64() {
+        let i = a[9].to_u64()+2*id
+        if id == 0 {
+            if a[i] != a[2] || a[i+1] != 1u32 { return false }
+        } else if a[i] <= a[2] || a[i] >= a[1] || a[i+1] > 256u32 { return false }
+    }
+    true
+}
+
+fn valid_scanner(a: [u32]) -> bool {
+    let count = a[5].to_u64()
+    let first = a[10].to_u64()
+    let cursor = first+3*count
+    for id in 0..count {
+        let i = first+id*3
+        if a[i] >= a[2] || (id < a[3].to_u64() && a[i] != 0u32) { return false }
+        let edges = a[i+2].to_u64()
+        if a[i+1].to_u64() != cursor || cursor+edges*3 > a[11].to_u64() { return false }
+        let next: u32 = 0
+        for _ in 0..edges {
+            if a[cursor] < next || a[cursor] > a[cursor+1] || a[cursor+1] > 1114111u32 { return false }
+            if a[cursor+2] < a[3] || a[cursor+2] >= a[5] { return false }
+            next = a[cursor+1]+1u32
+            cursor += 3
+        }
+    }
+    cursor == a[11].to_u64()
+}
+
+fn valid_action(a: [u32], i: u64) -> bool {
+    let id = a[i]
+    let kind = a[i+1]
+    let target = a[i+2]
+    if id >= a[1] || id == a[2] { return false }
+    if id > a[2] { return kind == 4u32 && target > 0u32 && target < a[6] }
+    if a[13+4*id.to_u64()] == 1u32 { return false }
+    if kind == 1u32 { return id > 0u32 && target > 0u32 && target < a[6] }
+    if kind == 2u32 { return target > 0u32 && target < a[4] }
+    kind == 3u32 && id == 0u32 && target == 0u32
+}
+
+fn valid_rows(a: [u32]) -> bool {
+    let first = a[11].to_u64()
+    let rows = a[6].to_u64()
+    let cursor = first+rows*2
+    let accepts: u64 = 0
+    for id in 0..rows {
+        let i = first+2*id
+        let width = a[i+1].to_u64()
+        if a[i].to_u64() != cursor || cursor+3*width > a.len() { return false }
+        let next: u32 = 0
+        for _ in 0..width {
+            if a[cursor] < next || !valid_action(a,cursor) { return false }
+            if a[cursor+1] == 3u32 { accepts += 1 }
+            next = a[cursor]+1u32
+            cursor += 3
+        }
+    }
+    cursor == a.len() && accepts == 1
+}
+
+@export("verify")
+pub fn verify(a: [u32]) -> u32 {
+    if !valid_header(a) { return 1u32 }
+    if !valid_symbols(a) { return 2u32 }
+    if !valid_scanner(a) { return 3u32 }
+    if !valid_rows(a) { return 4u32 }
+    0u32
+}
