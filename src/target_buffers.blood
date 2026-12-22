@@ -1,0 +1,100 @@
+namespace shuttle
+
+struct TargetBuffer {
+    uri: str
+    version: i64
+    doc: Document
+    ready: bool = true
+}
+
+struct TargetServer {
+    parser: Parser
+    style: Option<LayoutPolicy> = .None
+    buffers: Vec<TargetBuffer> = []
+    initialized: bool = false
+    shutdown: bool = false
+    exited: bool = false
+}
+
+fn target_id(server: TargetServer, uri: str) -> Option<u64> {
+    for i in 0..server.buffers.len() {
+        if server.buffers[i].uri == uri { return .Some(i) }
+    }
+    .None
+}
+
+fn target_diagnostics(doc: TargetBuffer) -> str fails { Problem } {
+    let issues: Vec<Issue> = []
+    if doc.doc.error is .Some(problem) {
+        let span = problem_range(coordinates(doc.doc.tape.input),problem.at)?
+        issues.push(Issue { range: span, message: problem.why, code: "syntax" })
+    }
+    publish_diagnostics(doc.uri,doc.version.to_string(),issues)
+}
+
+fn target_open(mut server: TargetServer, full: FullText) -> str fails { Problem } {
+    if full.uri == "" || full.uri.len() > 4096 { fail Problem { at: 0, why: "invalid document URI" } }
+    if server.buffers.len() >= 8 { fail Problem { at: 0, why: "eight open documents allowed" } }
+    if full.text.len() > 65536 { fail Problem { at: 0, why: "editor input exceeds 64 KiB" } }
+    if target_id(server,full.uri).is_some() { fail Problem { at: 0, why: "document already open" } }
+    let item = TargetBuffer { uri: full.uri.clone(), version: full.version, doc: document(server.parser,full.text)? }
+    let result = target_diagnostics(item)?
+    server.buffers.push(move item)
+    result
+}
+
+fn target_batch(buffer: TargetBuffer, changes: Vec<ContentChange>) -> Document fails { Problem } {
+    if changes.len() == 0 || changes.len() > 128 { fail Problem { at: 0, why: "expected 1 to 128 edits" } }
+    let next = buffer.doc.clone()
+    let bytes: u64 = 0
+    for i in 0..changes.len() {
+        let change = changes[i]
+        let size = next.tape.input.len()
+        bytes += size+change.text.len()
+        if bytes > 1048576 { fail Problem { at: 0, why: "editor batch exceeds 1 MiB" } }
+        let edit = Patch { start: 0, end: size, text: change.text.clone() }
+        if change.range is .Some(span) {
+            if i == 0 && !buffer.ready { fail Problem { at: 0, why: "resend the whole document" } }
+            edit = editor_patch(coordinates(next.tape.input),span,change.text)?
+        }
+        if size-(edit.end-edit.start)+edit.text.len() > 65536 { fail Problem { at: 0, why: "editor input exceeds 64 KiB" } }
+        let _ = revise(mut next,edit)?
+    }
+    next
+}
+
+fn target_change(mut server: TargetServer, update: ChangeParams) -> str fails { Problem } {
+    let ref = update.textDocument
+    let i = target_id(server,ref.uri) ?? fail Problem { at: 0, why: "document not open" }
+    if ref.version <= server.buffers[i].version { return "" }
+    server.buffers[i].version = ref.version
+    let next = try { target_batch(server.buffers[i],update.contentChanges)? } catch {
+        Problem { at, why } => {
+            server.buffers[i].ready = false
+            fail Problem { at: at, why: why }
+        }
+    }
+    server.buffers[i].doc = move next
+    server.buffers[i].ready = true
+    target_diagnostics(server.buffers[i])?
+}
+
+fn target_event(mut server: TargetServer, method: str, params: str) -> str fails { Problem } {
+    if method == "textDocument/didOpen" {
+        let body = std.json.decode<OpenParams>(params) ?? fail Problem { at: 0, why: "invalid open" }
+        return target_open(mut server,body.textDocument)?
+    }
+    if method == "textDocument/didChange" {
+        let body = std.json.decode<ChangeParams>(params) ?? fail Problem { at: 0, why: "invalid change" }
+        return target_change(mut server,body)?
+    }
+    if method == "textDocument/didClose" {
+        let body = std.json.decode<TextParams>(params) ?? fail Problem { at: 0, why: "invalid close" }
+        let uri = body.textDocument.uri
+        let i = target_id(server,uri) ?? return ""
+        let item = server.buffers.pop() ?? return ""
+        if i < server.buffers.len() { server.buffers[i] = move item }
+        return publish_diagnostics(uri,"",[])
+    }
+    ""
+}
