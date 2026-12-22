@@ -1,0 +1,81 @@
+namespace loom
+
+fn transition_to(a: [u32], state: u64, code: u32) -> u64 {
+    let base = a[10].to_u64()+3*state
+    let start = a[base+1].to_u64()
+    let lo: u64 = 0
+    let hi = a[base+2].to_u64()
+    while lo < hi {
+        let mid = lo+(hi-lo)/2
+        let i = start+3*mid
+        if code < a[i] { hi = mid }
+        else if code > a[i+1] { lo = mid+1 }
+        else { return a[i+2].to_u64() }
+    }
+    0
+}
+
+@export("scan")
+pub fn scan(a: [u32], input: [u8], mut tape: [u32]) -> u32 {
+    let check = verify(a)
+    if check != 0u32 { return check }
+    if input.len() > 262144 { return 5u32 }
+    if tape.len() < 4 { return 6u32 }
+    for i in 0..4 { tape[i] = 0u32 }
+    let modes: [u32;64] = [0;64]
+    let origins: [u32;64] = [0;64]
+    let depth: u64 = 0
+    let limit = 8192+32*input.len()
+    let offset: u64 = 0
+    while offset < input.len() {
+        let mode = modes[depth]
+        tape[2] = mode
+        let state = mode.to_u64()
+        let symbol: u32 = 0
+        let end = offset
+        let i = offset
+        while i < input.len() {
+            if tape[3].to_u64() >= limit { return 9u32 }
+            tape[3] += 1u32
+            let point = read_point(input,i)
+            if point.size == 0 { tape[1] = i.to_u32(); return 8u32 }
+            state = transition_to(a,state,point.value)
+            if state == 0 { break }
+            i += point.size
+            let accept = a[a[10].to_u64()+state*3]
+            if accept != 0u32 { end = i; symbol = accept }
+        }
+        if symbol == 0u32 { return 7u32 }
+        let base = 12+4*symbol.to_u64()
+        if a[base] != mode { return 3u32 }
+        let kind = a[base+2]
+        if kind == 2u32 {
+            if depth == 0 { return 10u32 }
+            depth -= 1
+        } else if kind == 1u32 || kind == 3u32 {
+            if kind == 1u32 {
+                if depth == 63 { return 11u32 }
+                depth += 1
+            }
+            modes[depth] = a[base+3]
+            origins[depth] = offset.to_u32()
+        }
+        let n = tape[0].to_u64()
+        let dest = 4+5*n
+        if n >= 65536 || dest+5 > tape.len() { return 6u32 }
+        tape[dest] = symbol
+        tape[dest+1] = offset.to_u32()
+        tape[dest+2] = end.to_u32()
+        tape[dest+3] = mode
+        tape[dest+4] = a[base+1]
+        tape[0] += 1u32
+        offset = end
+        tape[1] = end.to_u32()
+    }
+    tape[2] = modes[depth]
+    if depth != 0 || modes[depth] != 0u32 {
+        tape[1] = origins[depth]
+        return 12u32
+    }
+    0u32
+}
