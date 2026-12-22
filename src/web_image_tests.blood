@@ -1,0 +1,41 @@
+namespace shuttle
+
+test "Browser images retain all DFA intervals and sparse LR cells in sorted order" {
+    provide { std.sys.SystemFs } {
+        for path in ["postcard","operators","shuttle"] {
+            let text = std.sys.Fs.read_text("examples/$path.shuttle")?
+            let p = compile(text)?
+            let web = web_grammar(text)?
+            let image = web.image
+            assert web.token_offsets.len() == p.grammar.terminals && web.modes == p.lexer.modes
+            assert image[0] == 1397249329u32 && image[1].to_u64() == p.grammar.names.len()
+            for id in 0..p.lexer.names.len() {
+                let base = image[8].to_u64()+id*4
+                let effect = mode_action(p.lexer,id)
+                assert image[base].to_u64() == effect.source && (image[base+1] == 1u32) == p.lexer.skipped[id]
+                assert image[base+2].to_u64() == effect.kind && image[base+3].to_u64() == effect.target
+            }
+            for i in 0..p.lexer.dfa.states.len() {
+                let row = p.lexer.dfa.states[i]
+                let at = image[10].to_u64()+i*3
+                assert image[at].to_u64() == row.accept && image[at+2].to_u64() == row.edges.len()
+                for j in 0..row.edges.len() {
+                    let k = image[at+1].to_u64()+j*3
+                    let edge = row.edges[j]
+                    assert image[k].to_u64() == edge.low && image[k+1].to_u64() == edge.high
+                    assert image[k+2].to_u64() == edge.target
+                }
+            }
+            for i in 0..p.table.rows.len() {
+                let row = p.table.rows[i]
+                let at = image[11].to_u64()+i*2
+                assert image[at+1].to_u64() == row.len()
+                for j in 0..row.len() {
+                    let k = image[at].to_u64()+j*3
+                    let entry = lookup(row,image[k].to_u64())
+                    assert entry.kind == image[k+1].to_u64() && entry.target == image[k+2].to_u64()
+                }
+            }
+        }
+    }
+}

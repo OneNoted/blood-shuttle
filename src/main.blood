@@ -7,6 +7,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
         let text = std.sys.Fs.read_text(args[1])?
         return try {
             if mode == "emit" { std.sys.Stdio.println(emit(compile(text)?)?) }
+            else if mode == "web" { std.sys.Stdio.println(std.json.encode(web_grammar(text)?)) }
             else if mode == "emit-cli" { std.sys.Stdio.println(emit_cli(compile(text)?)?) }
             else if mode == "emit-fold" { std.sys.Stdio.println(emit_fold(compile(text)?)?) }
             else if mode == "emit-hooks" { std.sys.Stdio.println(emit_hooks(compile(text)?.grammar)?) }

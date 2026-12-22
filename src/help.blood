@@ -15,6 +15,7 @@ fn grammar_commands() -> Vec<Command> {
         command("automaton","Export indexed parser tables as JSON"),
         command("samples","Target each production with a shortest sentence"),
         command("hooks","Inspect semantic callbacks and child counts"),
+        command("web","Export a browser runtime image and source metadata"),
         command("emit","Write a standalone Blood library to stdout"),
         command("emit-cli","Include parser.main for file processing"),
         command("emit-fold","Write a parser library with typed semantic dispatch"),

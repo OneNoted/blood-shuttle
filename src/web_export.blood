@@ -1,0 +1,32 @@
+namespace shuttle
+
+struct WebGrammar {
+    version: u64 = 1
+    source: str
+    algorithm: str
+    image: Vec<u32>
+    symbols: Vec<str>
+    rules: Vec<Rule>
+    modes: Vec<str>
+    token_offsets: Vec<u64>
+    spellings: Vec<str>
+    resolutions: Vec<Resolution>
+}
+
+fn web_grammar(source: str) -> WebGrammar fails { Problem } {
+    let spec = specification(source)?
+    let p = compile_spec(spec)?
+    let offsets: Vec<u64> = [0]
+    for declaration in spec.tokens { offsets.push(declaration.at) }
+    WebGrammar {
+        source: source.clone()
+        algorithm: algorithm(spec)
+        image: web_image(p)
+        symbols: p.grammar.names
+        rules: p.grammar.rules
+        modes: p.lexer.modes
+        token_offsets: move offsets
+        spellings: spellings(p.lexer)
+        resolutions: p.table.resolutions
+    }
+}
