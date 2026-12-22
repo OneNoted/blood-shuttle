@@ -1,6 +1,13 @@
 namespace shuttle
 
+@derive(Copy)
+struct Rank {
+    level: u64 = 0
+    direction: u64 = 0
+}
+
 pub struct Rule {
+    rank: Rank = Rank {}
     head: u64
     body: Vec<u64>
     label: str = ""
@@ -8,6 +15,7 @@ pub struct Rule {
 }
 
 pub struct Grammar {
+    ranks: Vec<Rank> = []
     names: Vec<str> = []
     terminals: u64
     start: u64

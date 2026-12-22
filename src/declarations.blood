@@ -13,6 +13,7 @@ struct TokenDef {
 }
 
 struct Specification {
+    levels: Vec<Level> = []
     algorithm: str = ""
     tokens: Vec<TokenDef> = []
     ids: Map<str,u64> = Map.new<str,u64>()
@@ -52,6 +53,10 @@ fn specification(text: str) -> Specification fails { Problem } {
             continue
         }
         let t = expect(mut cursor,"directive")?
+        if t.text == "%left" || t.text == "%right" || t.text == "%nonassoc" || t.text == "%precedence" {
+            precedence_decl(mut spec,mut cursor,t.text)?
+            continue
+        }
         if t.text == "%parser" { parser_decl(mut spec,mut cursor)?; continue }
         if t.text == "%start" { start_rule(mut spec,mut cursor)?; continue }
         if t.text == "%skip" || t.text == "%token" {

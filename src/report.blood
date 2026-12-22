@@ -39,7 +39,7 @@ fn inspect(mode: str, text: str) -> str fails { Problem } {
     let spec = specification(text)?
     let machine = build_lexer(spec)?
     let summary = scanner_summary(machine)
-    if mode == "check" && spec.rules.len() == 0 && spec.start == "" && spec.algorithm == "" { return summary }
+    if mode == "check" && spec.rules.len() == 0 && spec.start == "" && spec.algorithm == "" && spec.levels.len() == 0 { return summary }
     let g = build_grammar(spec)?
     if mode == "compare" { return std.json.encode(compare(g)) }
     let name = algorithm(spec)

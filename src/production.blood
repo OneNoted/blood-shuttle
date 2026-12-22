@@ -1,6 +1,7 @@
 namespace shuttle
 
 struct Alternative {
+    override: Option<Word> = .None
     head: Word
     body: Vec<Word> = []
     label: str = ""
@@ -31,6 +32,10 @@ fn production(mut spec: Specification, mut c: Cursor) fails { Problem } {
                 c.pos += 1
             }
             if rule.body.len() == 0 { fail Problem { at: first.start, why: "expected a grammar symbol or %empty" } }
+        }
+        if c.items[c.pos].tag == "directive" && c.items[c.pos].text == "%prec" {
+            c.pos += 1
+            rule.override = .Some(precedence_name(mut c)?)
         }
         if c.items[c.pos].tag == "@" {
             c.pos += 1

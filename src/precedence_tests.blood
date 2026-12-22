@@ -1,0 +1,23 @@
+namespace shuttle
+
+test "Ranks use declaration order and an override may name a virtual token" {
+    let g = grammar("%left \"+\" \"-\"; %right \"^\"; %precedence NEG; e: e \"+\" e | e \"-\" e | e \"^\" e | \"-\" e %prec NEG @minus | \"x\";")?
+    assert g.rules[1].rank.level == 1 && g.rules[2].rank.direction == LEFT
+    assert g.rules[3].rank.level == 2 && g.rules[3].rank.direction == RIGHT
+    assert g.rules[4].rank.level == 3 && g.rules[4].label == "minus"
+    assert g.rules[5].rank.level == 0 && g.terminals == 5
+}
+
+test "An unranked final terminal blocks inheritance from earlier symbols" {
+    let g = grammar("%token ADD \"+\"; %nonassoc ADD; e: \"+\" e \")\" | \"x\" %prec \"+\";")?
+    assert g.rules[1].rank.level == 0 && g.rules[2].rank.direction == NONASSOC
+}
+
+test "Precedence references validate literals, names, aliases and token kinds" {
+    for text in ["%left ; s: \"a\";", "%left s; s: \"a\";", "%left MISSING; s: \"a\";",
+                 "%left \"x\"; s: \"y\";", "s: \"x\" %prec UNBOUND;",
+                 "%skip S / +/; %left S; s: \"a\";", "%token X \"x\"; %left \"x\"; %right X; s: X;"] {
+        let rejected = try { let _ = grammar(text)?; false } catch { _ => true }
+        assert rejected
+    }
+}

@@ -55,6 +55,7 @@ fn build_grammar(spec: Specification) -> Grammar fails { Problem } {
         g.heads[head].push(g.rules.len())
         g.rules.push(Rule { head: head, body: move body, label: r.label.clone(), at: r.at })
     }
+    bind_levels(mut g,spec,ids)?
     check_symbols(mut g,spec)?
     g
 }
