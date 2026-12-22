@@ -1,0 +1,107 @@
+namespace shuttle
+
+struct Reach {
+    tokens: u64 = 0
+    rules: u64 = 0
+    visible: u64 = 0
+    states: u64 = 0
+    actions: u64 = 0
+}
+
+struct Contribution {
+    path: str
+    bytes: u64
+    gain: Reach
+}
+
+struct MissedRule {
+    id: u64
+    head: str
+    label: str
+    at: u64
+    visible: bool
+}
+
+struct Corpus {
+    counts: Coverage
+    covered: Reach = Reach {}
+    total: Reach = Reach {}
+    files: Vec<Contribution> = []
+    untested_rules: Vec<MissedRule> = []
+    untested_tokens: Vec<str> = []
+    untested_states: Vec<u64> = []
+}
+
+fn merge_counts(mut counts: Vec<u64>, next: Vec<u64>) -> u64 {
+    let extra: u64 = 0
+    for i in 0..next.len() {
+        if counts[i] == 0 && next[i] > 0 { extra += 1 }
+        counts[i] += next[i]
+    }
+    extra
+}
+
+fn merge_coverage(p: Parser, mut counts: Coverage, next: Coverage) -> Reach {
+    let gain = Reach {}
+    for i in 1..next.rules.len() {
+        if counts.rules[i] == 0 && next.rules[i] > 0 && visible_rule(p.grammar,i) { gain.visible += 1 }
+    }
+    gain.rules = merge_counts(mut counts.rules,next.rules)
+    gain.tokens = merge_counts(mut counts.tokens,next.tokens)
+    gain.states = merge_counts(mut counts.states,next.states)
+    for i in 0..next.actions.len() {
+        gain.actions += merge_counts(mut counts.actions[i],next.actions[i])
+    }
+    counts.inputs += next.inputs
+    counts.bytes += next.bytes
+    gain
+}
+
+fn cover_input(mut report: Corpus, p: Parser, path: str, input: str) fails { Problem } {
+    if report.files.len() >= 256 { fail Problem { at: 0, why: "corpus exceeds 256 files" } }
+    if report.counts.bytes+input.len() > 33554432 { fail Problem { at: 0, why: "corpus exceeds 32 MiB" } }
+    let next = coverage(p,input)?
+    let gain = merge_coverage(p,mut report.counts,next)
+    report.covered.states += gain.states
+    report.covered.actions += gain.actions
+    report.covered.rules += gain.rules
+    report.covered.visible += gain.visible
+    report.covered.tokens += gain.tokens
+    report.files.push(Contribution { path: path.clone(), bytes: input.len(), gain: move gain })
+}
+
+fn summarize_corpus(mut report: Corpus, p: Parser) {
+    let g = p.grammar
+    report.total = Reach { tokens: g.terminals-1, rules: g.rules.len()-1, states: p.table.rows.len(), actions: p.table.entries }
+    report.untested_rules = []
+    report.untested_tokens = []
+    report.untested_states = []
+    for i in 1..g.terminals {
+        if report.counts.tokens[i] == 0 { report.untested_tokens.push(g.names[i].clone()) }
+    }
+    for i in 1..g.rules.len() {
+        let visible = visible_rule(g,i)
+        if visible { report.total.visible += 1 }
+        if report.counts.rules[i] > 0 { continue }
+        let rule = g.rules[i]
+        report.untested_rules.push(MissedRule { id: i, head: g.names[rule.head], label: rule.label, at: rule.at, visible: visible })
+    }
+    for i in 0..report.counts.states.len() {
+        if report.counts.states[i] == 0 { report.untested_states.push(i) }
+    }
+}
+
+fn corpus_command(p: Parser, paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let report = Corpus { counts: blank_coverage(p) }
+    for path in paths {
+        let input = std.sys.Fs.read_text(path)?
+        try { cover_input(mut report,p,path,input)? }
+        catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
+            return 2u8
+        } }
+    }
+    summarize_corpus(mut report,p)
+    std.sys.Stdio.println(std.json.encode(report))
+    0u8
+}

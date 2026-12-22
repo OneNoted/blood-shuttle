@@ -1,0 +1,27 @@
+namespace shuttle
+
+test "Corpus gains are ordered and repeated files only increase counts" {
+    let p = compile("s: \"x\"* @many | \"y\" @single;")?
+    let c = Corpus { counts: blank_coverage(p) }
+    cover_input(mut c,p,"first","xx")?
+    summarize_corpus(mut c,p)
+    assert c.total.visible == 2 && c.covered.visible == 1
+    assert c.untested_rules.len() == 1 && c.untested_rules[0].label == "single"
+    assert c.untested_tokens.len() == 1 && c.untested_states.len() > 0
+    cover_input(mut c,p,"again","xx")?
+    assert c.files[1].gain.actions == 0 && c.counts.rules[1] == 2
+    cover_input(mut c,p,"other","y")?
+    summarize_corpus(mut c,p)
+    assert c.files[2].gain.rules == 1 && c.files[2].gain.visible == 1
+    assert c.total.rules == c.covered.rules && c.untested_rules.len() == 0
+    assert c.counts.inputs == 3 && c.counts.bytes == 5 && c.covered.tokens == 2
+}
+
+test "A bad corpus member leaves accumulated coverage unchanged" {
+    let p = compile("s: \"x\" \";\";")?
+    let c = Corpus { counts: blank_coverage(p) }
+    cover_input(mut c,p,"valid","x;")?
+    let before = std.json.encode(c)
+    let bad = try { cover_input(mut c,p,"invalid","x")?; false } catch { Problem { at, why } => at == 1 }
+    assert bad && std.json.encode(c) == before
+}
