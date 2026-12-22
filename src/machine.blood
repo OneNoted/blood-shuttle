@@ -62,7 +62,7 @@ struct Table {
     conflicts: Vec<Conflict> = []
 }
 
-fn lookup(row: Vec<Action>, symbol: u64) -> Action {
+fn action_index(row: Vec<Action>, symbol: u64) -> u64 {
     let low: u64 = 0
     let high = row.len()
     while low < high {
@@ -70,7 +70,13 @@ fn lookup(row: Vec<Action>, symbol: u64) -> Action {
         let a = row[mid]
         if a.symbol < symbol { low = mid+1 }
         else if a.symbol > symbol { high = mid }
-        else { return a }
+        else { return mid }
     }
+    row.len()
+}
+
+fn lookup(row: Vec<Action>, symbol: u64) -> Action {
+    let i = action_index(row,symbol)
+    if i < row.len() { return row[i] }
     Action { symbol: symbol }
 }

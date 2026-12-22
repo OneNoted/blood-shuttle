@@ -1,0 +1,37 @@
+namespace shuttle
+
+test "Coverage includes trivia, repeated productions, reductions, gotos and EOF acceptance" {
+    let p = compile("%skip Gap / +/; %token X /x/; line: line X @again | X @first;")?
+    let input = "x  x x "
+    let c = coverage(p,input)?
+    assert c.tokens == [0u64,3,3] && c.rules == [0u64,2,1]
+    assert c.bytes == input.len() && c.inputs == 1
+    let totals: Vec<u64> = [0,0,0,0,0]
+    for i in 0..p.table.rows.len() {
+        let row: u64 = 0
+        for j in 0..p.table.rows[i].len() {
+            let a = p.table.rows[i][j]
+            totals[a.kind] += c.actions[i][j]
+            if a.kind != GOTO { row += c.actions[i][j] }
+        }
+        assert row == c.states[i]
+    }
+    assert totals[SHIFT] == 3 && totals[REDUCE] == 3 && totals[GOTO] == 3 && totals[ACCEPT] == 1
+    assert std.json.encode(c) == execute(unpack(pack(p)?)?,"coverage",input)?
+}
+
+test "Raw helper productions are counted on empty inputs and before flattening" {
+    let p = compile("s: \"x\"*;")?
+    let c = coverage(p,"")?
+    assert c.rules == [0u64,1,1,0] && c.tokens == [0u64,0]
+    let other = coverage(p,"xxx")?
+    assert other.rules == [0u64,1,1,3]
+}
+
+test "Invalid scanner and parser inputs do not produce coverage reports" {
+    let p = compile("s: \"a\" \"b\";")?
+    for input in ["a","aa","?"] {
+        let failed = try { let _ = coverage(p,input)?; false } catch { _ => true }
+        assert failed
+    }
+}
