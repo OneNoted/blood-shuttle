@@ -1,0 +1,6 @@
+%parser lr1;
+
+sentence: "a" first "d" | "b" first "e"
+        | "a" second "e" | "b" second "d";
+first: "c";
+second: "c";

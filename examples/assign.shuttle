@@ -1,0 +1,9 @@
+%parser lalr;
+%skip Space /\s+/;
+%token Id /[a-z][a-z0-9_]*/;
+%token Equals "=";
+%token Star "*";
+
+statement: place Equals value @assign | value @read;
+place: Star value @deref | Id @name;
+value: place;
