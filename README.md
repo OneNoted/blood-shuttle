@@ -243,3 +243,26 @@ mise run scanner
 ```
 
 **scanner** returns token metadata, winning spellings and DFA states with inclusive Unicode intervals, declaration IDs in priority order, and example paths. Sample exploration stops at prefixes of 256 bytes. **scan-trace** records each tested scalar, destination state and accepting token ID. Destination zero marks a failed transition. Rewind counts bytes of successful transitions after the last accepting position. The trace records skipped matches and stops after 65,536 visits. [0.10.0](docs/releases/v0.10.0.md) explains the independent comparison.
+
+## Nested lexical modes
+
+A token can change which declarations participate in the next match. Try [postcard.shuttle](examples/postcard.shuttle), which recognizes nested templates, escapes and nested comments.
+
+```sh
+mise run run -- flat examples/postcard.shuttle examples/greeting.card
+mise run run -- scanner examples/postcard.shuttle
+mise run modes
+```
+
+```text
+%token Left "{" %push Code;
+%token Text /[^{]+/;
+%mode Code;
+%token Id /[a-z]+/;
+%token Right "}" %pop;
+page: (Text | Left Id Right)*;
+```
+
+The scanner begins in **INITIAL**. Each `%mode Name;` selects a section until the next mode declaration. You can reopen any section, including INITIAL. After committing a match, `%push Name` saves the current mode, `%pop` restores it and `%switch Name` replaces it in place. These actions also apply to skipped tokens. A complete file must finish in INITIAL at the original stack depth.
+
+Use distinct token names across sections. Refer to a non-INITIAL token by name in a production. Quoted grammar literals bind in INITIAL, even when another section is active. Regex fragments are global. The compiler allows 32 modes and runtime nesting of 64 frames including the root. See [0.11.0](docs/releases/v0.11.0.md) for mode analysis and completion behavior.
