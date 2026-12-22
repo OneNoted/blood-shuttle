@@ -1,0 +1,33 @@
+namespace shuttle
+
+fn cursor(line: u64, column: u64) -> str {
+    std.json.encode(CursorParams {
+        textDocument: TextIdentifier { uri: "file:///test.shuttle" }
+        position: Point16 { line: line, character: column }
+        context: RefContext { includeDeclaration: false }
+    })
+}
+
+test "Definition and references connect literal aliases without listing declaration spellings as uses" {
+    let s = LanguageServer { initialized: true }
+    let _ = open_grammar(mut s,"%token Plus \"+\";\ns: \"+\" | Plus;")
+    let use = cursor(1,4)
+    let refs = std.json.decode<Vec<Location>>(text_query(s.workspace,"textDocument/references",use)?)?
+    assert refs.len() == 2 && refs[1].range.start.character == 9
+    let defs = std.json.decode<Vec<Location>>(text_query(s.workspace,"textDocument/definition",use)?)?
+    assert defs.len() == 1 && defs[0].range.start.character == 7
+    assert request(mut s,"textDocument/hover",use).contains("%token Plus")
+    assert request(mut s,"textDocument/definition",cursor(0,6)) == response("\"雪\"","null")
+    assert request(mut s,"textDocument/definition",cursor(12,0)).contains("-32602")
+}
+
+test "Symbol search links labeled alternatives to their containing productions" {
+    let s = LanguageServer { initialized: true }
+    let _ = open_grammar(mut s,"%start value;\nvalue: \"x\" @read | \"y\" @read;")
+    let info = text_query(s.workspace,"textDocument/documentSymbol",cursor(0,0))?
+    let symbols = std.json.decode<Vec<SymbolInfo>>(info)?
+    assert symbols.len() == 3 && symbols[1].name == "read" && symbols[2].containerName == "value"
+    assert symbols[1].location.range.start.character == 12
+    let definitions = text_query(s.workspace,"textDocument/definition",cursor(1,13))?
+    assert std.json.decode<Vec<Location>>(definitions)?.len() == 2
+}

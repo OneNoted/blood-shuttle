@@ -1,0 +1,100 @@
+namespace shuttle
+
+struct RefContext {
+    includeDeclaration: bool = true
+}
+
+struct CursorParams {
+    textDocument: TextIdentifier
+    position: Point16
+    context: RefContext = RefContext {}
+}
+
+struct Location {
+    uri: str
+    range: Range16
+}
+
+struct SymbolInfo {
+    name: str
+    kind: u64
+    location: Location
+    containerName: str = ""
+}
+
+fn symbol_kind(kind: str) -> u64 {
+    if kind == "production" { return 12 }
+    if kind == "mode" { return 3 }
+    if kind == "fragment" { return 14 }
+    if kind == "skip" { return 15 }
+    if kind == "label" { return 6 }
+    22
+}
+
+fn locate_range(uri: str, index: SourceIndex, start: u64, end: u64) -> Location fails { Problem } {
+    Location { uri: uri.clone(), range: editor_range(index.map,start,end)? }
+}
+
+fn document_symbols(uri: str, index: SourceIndex) -> str fails { Problem } {
+    let output: Vec<SymbolInfo> = []
+    for entry in index.declarations {
+        if entry.kind == "parser" || entry.kind == "start" || entry.kind == "level" || entry.kind == "unknown" { continue }
+        output.push(SymbolInfo {
+            name: entry.name.clone()
+            kind: symbol_kind(entry.kind)
+            location: locate_range(uri,index,entry.name_start,entry.name_end)?
+        })
+        for branch in entry.alternatives {
+            if branch.label == "" { continue }
+            output.push(SymbolInfo {
+                name: branch.label.clone()
+                kind: symbol_kind("label")
+                location: locate_range(uri,index,branch.end-branch.label.len(),branch.end)?
+                containerName: entry.name.clone()
+            })
+        }
+        if output.len()*(uri.len()+180) > 2097152 { fail Problem { at: entry.start, why: "too many editor symbols" } }
+    }
+    std.json.encode(output)
+}
+
+fn location_list(uri: str, index: SourceIndex, hit: HitSite, references: bool, definitions: bool) -> str fails { Problem } {
+    let output: Vec<Location> = []
+    for site in index.catalog.entries[hit.binding].sites {
+        let declaration = site.role == "definition" || site.role == "spelling"
+        if declaration && !definitions { continue }
+        if !references && site.role != "definition" { continue }
+        output.push(locate_range(uri,index,site.start,site.end)?)
+        if output.len()*(uri.len()+140) > 2097152 { fail Problem { at: hit.start, why: "too many editor references" } }
+    }
+    std.json.encode(output)
+}
+
+fn query_index(uri: str, index: SourceIndex, method: str, params: str) -> str fails { Problem } {
+    if method == "textDocument/documentSymbol" { return document_symbols(uri,index)? }
+    let input = std.json.decode<CursorParams>(params) ?? fail Problem { at: 0, why: "expected a cursor position" }
+    let at = byte_at(index.map,input.position)?
+    let hit = find_site(index,at) ?? return "null"
+    if method == "textDocument/hover" {
+        let detail = std.json.encode(hover_text(index,hit.binding))
+        let range = std.json.encode(editor_range(index.map,hit.start,hit.end)?)
+        return "{\"contents\":{\"kind\":\"plaintext\",\"value\":$detail},\"range\":$range}"
+    }
+    if method == "textDocument/references" { return location_list(uri,index,hit,true,input.context.includeDeclaration)? }
+    location_list(uri,index,hit,false,true)?
+}
+
+fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } {
+    let packet = std.json.decode<TextParams>(params) ?? fail Problem { at: 0, why: "expected textDocument.uri" }
+    let uri = packet.textDocument.uri
+    let i = buffer_id(ws,uri) ?? fail Problem { at: 0, why: "document not open" }
+    let doc = ws.buffers[i]
+    if !doc.synchronized { fail Problem { at: 0, why: "document out of sync" } }
+    if doc.source is .Some(index) { return query_index(uri,index,method,params)? }
+    "null"
+}
+
+fn editor_method(method: str) -> bool {
+    method == "textDocument/documentSymbol" || method == "textDocument/definition" ||
+        method == "textDocument/references" || method == "textDocument/hover"
+}

@@ -22,7 +22,8 @@ fn response(id: str, payload: str) -> str {
 }
 
 fn capabilities() -> str {
-    "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
+    let providers = "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true"
+    "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{$providers,\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
 }
 
 fn handle_request(mut server: LanguageServer, id: str, method: str, params: str) -> str {
@@ -36,6 +37,11 @@ fn handle_request(mut server: LanguageServer, id: str, method: str, params: str)
     if method == "shutdown" {
         server.shutdown = true
         return response(id,"null")
+    }
+    if editor_method(method) {
+        return try { response(id,text_query(server.workspace,method,params)?) } catch {
+            Problem { at, why } => rpc_error(id,-32602,why)
+        }
     }
     rpc_error(id,-32601,"unknown method $method")
 }
