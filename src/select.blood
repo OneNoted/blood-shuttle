@@ -1,0 +1,83 @@
+namespace shuttle
+
+struct Selection {
+    targets: Vec<u64> = []
+    missing: Vec<u64> = []
+    bytes: u64 = 0
+}
+
+struct Pool {
+    hits: Vec<u64> = []
+    users: Vec<Vec<u64>> = []
+    scores: Vec<u64> = []
+    sizes: Vec<u64> = []
+}
+
+fn candidate_pool(size: u64, covered: Vec<u64>, samples: Vec<Sample>) -> Pool {
+    let pool = Pool {}
+    for i in 0..size {
+        pool.users.push([])
+        pool.hits.push(if covered.len() > 0 && covered[i] > 0 { 1u64 } else { 0u64 })
+    }
+    for i in 0..samples.len() {
+        let s = samples[i]
+        pool.scores.push(0)
+        pool.sizes.push((s.text ?? "").len())
+        if s.status != "verified" { continue }
+        for id in s.covers {
+            if pool.hits[id] > 0 { continue }
+            pool.users[id].push(i)
+            pool.scores[i] += 1
+        }
+    }
+    pool
+}
+
+fn most_useful(pool: Pool) -> Option<u64> {
+    let best = pool.scores.len()
+    for i in 0..pool.scores.len() {
+        if pool.scores[i] == 0 { continue }
+        if best == pool.scores.len() || pool.scores[i] > pool.scores[best] ||
+           (pool.scores[i] == pool.scores[best] && pool.sizes[i] < pool.sizes[best]) { best = i }
+    }
+    if best == pool.scores.len() { return .None }
+    .Some(best)
+}
+
+fn select_suite(size: u64, covered: Vec<u64>, samples: Vec<Sample>) -> Selection {
+    let pool = candidate_pool(size,covered,samples)
+    let selected: Vec<u64> = []
+    loop {
+        let index = most_useful(pool) ?? break
+        selected.push(index)
+        for id in samples[index].covers {
+            pool.hits[id] += 1
+            if pool.hits[id] == 1 {
+                for other in pool.users[id] { pool.scores[other] -= 1 }
+            }
+        }
+    }
+    let i = selected.len()
+    while i > 0 {
+        i -= 1
+        let sample = samples[selected[i]]
+        let redundant = true
+        for id in sample.covers {
+            if pool.hits[id] == 1 { redundant = false; break }
+        }
+        if redundant {
+            for id in sample.covers { pool.hits[id] -= 1 }
+            selected[i] = samples.len()
+        }
+    }
+    let plan = Selection {}
+    for index in selected {
+        if index == samples.len() { continue }
+        plan.targets.push(samples[index].id)
+        plan.bytes += pool.sizes[index]
+    }
+    for id in 1..size {
+        if pool.hits[id] == 0 { plan.missing.push(id) }
+    }
+    plan
+}

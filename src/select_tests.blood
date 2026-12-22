@@ -1,0 +1,36 @@
+namespace shuttle
+
+test "Reverse pruning drops a greedy first choice made redundant by later examples" {
+    let candidates = [
+        Sample { id: 1, status: "verified", text: .Some("a"), covers: [1u64,2,3,4] },
+        Sample { id: 5, status: "verified", text: .Some("ab"), covers: [1u64,2,5] },
+        Sample { id: 6, status: "verified", text: .Some("cd"), covers: [3u64,4,6] }
+    ]
+    let plan = select_suite(7,[],candidates)
+    assert plan.bytes == 4 && plan.targets == [5u64,6] && plan.missing.len() == 0
+}
+
+test "Selection prefers short spellings and ignores previously covered or diverted samples" {
+    let candidates = [
+        Sample { id: 1, status: "verified", text: .Some("x"), covers: [1u64,2] },
+        Sample { id: 2, status: "verified", text: .Some(""), covers: [2u64] },
+        Sample { id: 3, status: "diverted", text: .Some("y"), covers: [4u64] }
+    ]
+    let plan = select_suite(5,[0u64,10,0,0,0],candidates)
+    assert plan.bytes == 0 && plan.targets == [2u64] && plan.missing == [3u64,4]
+}
+
+test "Verified suite plus initial corpus covers all reachable productions" {
+    let p = compile("s: \"x\"* \"y\"?; island: \"a\";")?
+    let initial = coverage(p,"")?
+    let report = suggestions(p,initial.rules)
+    assert report.selection.missing == [2u64]
+    for id in report.selection.targets {
+        for sample in report.samples {
+            if sample.id != id { continue }
+            let next = coverage(p,sample.text ?? "")?
+            let _ = merge_coverage(p,mut initial,next)
+        }
+    }
+    for i in 1..initial.rules.len() { assert (initial.rules[i] == 0) == (i == 2) }
+}

@@ -12,6 +12,7 @@ struct Sample {
 }
 
 struct Suggestions {
+    selection: Selection = Selection {}
     symbols: Vec<str>
     verified: u64 = 0
     samples: Vec<Sample> = []
@@ -64,5 +65,6 @@ fn suggestions(p: Parser, covered: Vec<u64>) -> Suggestions {
         if sample.status == "verified" { report.verified += 1 }
         report.samples.push(move sample)
     }
+    report.selection = select_suite(p.grammar.rules.len(),covered,report.samples)
     report
 }
