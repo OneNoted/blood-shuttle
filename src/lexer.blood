@@ -36,5 +36,6 @@ fn scanner_summary(machine: Lexer) -> str {
     let text = "${machine.names.len()-1} declarations, ${machine.dfa.states.len()} states, ${machine.dfa.edges} transitions"
     for name in machine.unused { text.push("\nwarning: unused regex fragment $name") }
     for name in machine.shadowed { text.push("\nwarning: '$name' never wins a token match") }
+    for warning in mode_warnings(machine) { text.push("\nwarning: $warning") }
     text
 }

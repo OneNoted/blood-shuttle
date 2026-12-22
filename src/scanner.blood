@@ -38,6 +38,7 @@ struct ScannerRow {
 
 struct ScannerReport {
     modes: Vec<str>
+    warnings: Vec<str>
     nfa_states: u64
     transitions: u64
     ties: u64 = 0
@@ -53,6 +54,7 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
     let owners = mode_owners(machine)
     let report = ScannerReport {
         modes: machine.modes.clone()
+        warnings: mode_warnings(machine)
         nfa_states: claims.nfa_states
         transitions: machine.dfa.edges
         unused_fragments: machine.unused.clone()

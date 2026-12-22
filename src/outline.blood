@@ -37,7 +37,7 @@ fn declarations(s: Syntax) -> Vec<Declaration> fails { Problem } {
             let directive = part(s,id,0)?.text
             kind = directive[1..directive.len()]
             index = 1
-        } else if role == "parser" || role == "start" { index = 1 }
+        } else if role == "parser" || role == "start" || role == "mode" { index = 1 }
         let name = part(s,id,index)?
         let item = Declaration {
             kind: kind
