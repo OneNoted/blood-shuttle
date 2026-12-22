@@ -376,3 +376,30 @@ mise run navigation
 **lookup** takes a zero-based UTF-8 byte offset and reports one binding with its definition, uses and UTF-16 line ranges, or JSON null for a position outside any identifier. **bindings** lists all indexed names. Both work after syntax recognition even if symbols remain unresolved.
 
 **rename** writes the full rewritten grammar to stdout. Use a separate output file. Kinds are `token`, `skip`, `production`, `precedence`, `fragment`, `mode` and `label`. The first four share the `symbol` namespace. Only identifier occurrences change. A callback label rename also changes the generated callback name. Update consumer code separately. See [0.17.0](docs/releases/v0.17.0.md) for binding and range details.
+
+## Use Shuttle in an editor
+
+Start the language server with `mise run lsp`. It reads and writes LSP over stdio. Configure your editor to launch `mise -C /absolute/path/to/blood-shuttle run lsp` for `*.shuttle` files. Run `mise install` in the checkout first. A minimal Neovim 0.11+ setup follows.
+
+```lua
+local shuttle = '/absolute/path/to/blood-shuttle'
+vim.filetype.add({ extension = { shuttle = 'shuttle' } })
+vim.lsp.config('shuttle', {
+  cmd = { 'mise', '-C', shuttle, 'run', 'lsp' },
+  filetypes = { 'shuttle' },
+  root_markers = { '.git' },
+  workspace_required = false,
+})
+vim.lsp.enable('shuttle')
+```
+
+Open `examples/operators.shuttle`, hover on N, follow a reference and rename N to Number. The declaration and its use update together. Enter an unresolved symbol and the editor reports its location.
+
+The server accepts incremental UTF-16 changes. It indexes up to eight 64 KiB buffers per process. Diagnostics cover grammar syntax and missing names. Run `mise run run -- check GRAMMAR` for the full parser analysis. [Protocol limits](docs/releases/v0.18.0.md) and two integration tests are available.
+
+```sh
+mise run protocol
+mise run neovim
+```
+
+The second test needs a recent Neovim with LSP support and runs headlessly without writing changes to the example.
