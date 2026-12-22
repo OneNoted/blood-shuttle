@@ -266,3 +266,28 @@ page: (Text | Left Id Right)*;
 The scanner begins in **INITIAL**. Each `%mode Name;` selects a section until the next mode declaration. You can reopen any section, including INITIAL. After committing a match, `%push Name` saves the current mode, `%pop` restores it and `%switch Name` replaces it in place. These actions also apply to skipped tokens. A complete file must finish in INITIAL at the original stack depth.
 
 Use distinct token names across sections. Refer to a non-INITIAL token by name in a production. Quoted grammar literals bind in INITIAL, even when another section is active. Regex fragments are global. The compiler allows 32 modes and runtime nesting of 64 frames including the root. See [0.11.0](docs/releases/v0.11.0.md) for mode analysis and completion behavior.
+
+## Build a typed consumer
+
+[Postcard](examples/postcard.blood.in) implements a template language using generated semantic callbacks. Run it in an isolated temporary package.
+
+```sh
+mise run postcard -- examples/greeting.card traveler.name=Sam desk=B departure=08:30 port=Skagen route=North
+mise run semantics
+```
+
+Fields take literal `name=value` bindings, including dotted names. The last occurrence wins. `{{cabin ?? "see desk {{desk}}"}}` selects the fallback only for an absent field. Quoted strings support escaped double quotes, backslashes and opening braces. The filters are `trim`, `upper`, `lower` and `json`. Missing fields in unused fallback strings are harmless. Invalid filters always fail because all subtrees are evaluated. Filters have a 4 MiB result limit and the example budgets 16 MiB across substitutions, joined text and transformations.
+
+To build your own application, generate the parser and initial stubs separately.
+
+```sh
+mkdir -p build
+mise run run -- hooks examples/postcard.shuttle
+mise run run -- events examples/postcard.shuttle examples/greeting.card
+mise run run -- emit-fold examples/postcard.shuttle > build/library.blood
+mise run run -- emit-hooks examples/postcard.shuttle > build/hooks.blood
+```
+
+Copy both files into a Blood package and edit the stubs. Keep a separate main function in namespace `parser` that calls `evaluate(load()?,input,mut context)?`. Handle `Problem { at, why }` with `diagnostic`. The initial `Context {}` counts tokens and reductions and the result's `text` concatenates visible tokens. Only regenerate the library after writing your own callbacks. Reconcile changes to labels and children with **hooks** before using a new grammar.
+
+The generated parser delivers flat events in postorder. `on_token` receives the original spelling, and `on_label_NAME` or `on_rule` receives child values in source order. Use **events** to inspect stack behavior. For an event with `width` children, replace the last `width` values starting at `base` with the callback result. See [0.12.0](docs/releases/v0.12.0.md) for dispatch and error behavior.
