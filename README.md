@@ -106,7 +106,7 @@ mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- va
 mise run generated
 ```
 
-The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat`, `trace`, `complete`, `repair` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+The generated entry point `parser.main` accepts `lex`, `all`, `scan-trace`, `parse`, `tree`, `flat`, `trace`, `complete`, `repair` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
 
 ```blood
 namespace cues
@@ -222,3 +222,24 @@ mise run repairs
 | changes | Edits in original token and UTF-8 byte coordinates, applied in order |
 
 Each change lists its operation, original token index, half-open byte range and token names before and after the edit. Use the replacement `text` only for verified proposals. Equal byte positions preserve array order. A candidate is a syntactic suggestion. Check its meaning before using it. See [0.9.0](docs/releases/v0.9.0.md) for the search bounds and verification rules.
+
+## Compose and inspect scanners
+
+```text
+%fragment Pair /[0-9]{2}/;
+%fragment Hour /[01][0-9]|2[0-3]/;
+%token Time /{Hour}:[0-5][0-9]/;
+%token Year /{Pair}{2}/;
+```
+
+A `%fragment` names a pattern or quoted literal. Use `{Name}` as a single regex atom outside brackets. Forward references work. Fragment names are separate from token names and do not produce tokens. Recursive expansion is an error. Individual fragments can match empty strings if every complete token consumes input.
+
+Counts `{m}`, `{m,n}` and `{m,}` repeat the preceding atom or group. Use unsigned decimal counts up to 1,024. Escape braces to match them literally. Up to 256 named fragments fit in a grammar, with 64 combined nesting levels for groups and references. Copies still count toward NFA limits.
+
+```sh
+mise run run -- scanner examples/observations.shuttle
+mise run run -- scan-trace examples/observations.shuttle examples/estuary.obs
+mise run scanner
+```
+
+**scanner** returns token metadata, winning spellings and DFA states with inclusive Unicode intervals, declaration IDs in priority order, and example paths. Sample exploration stops at prefixes of 256 bytes. **scan-trace** records each tested scalar, destination state and accepting token ID. Destination zero marks a failed transition. Rewind counts bytes of successful transitions after the last accepting position. The trace records skipped matches and stops after 65,536 visits. [0.10.0](docs/releases/v0.10.0.md) explains the independent comparison.
