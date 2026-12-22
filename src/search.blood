@@ -1,0 +1,124 @@
+namespace shuttle
+
+struct Fault {
+    index: u64
+    at: u64
+    message: str = ""
+}
+
+fn first_fault(p: Parser, input: str, tokens: Vec<Token>) -> Fault fails { Problem } {
+    let states: Vec<u64> = [0]
+    let work: u64 = 524289
+    for i in 0..tokens.len()+1 {
+        let t = token_at(tokens,i,input.len())
+        let trial = probe(p.grammar,p.table,states,t.symbol,mut work,false)
+        if trial.action.kind == HALTED { fail Problem { at: t.start, why: "recognition budget exceeded" } }
+        if trial.action.kind == 0 {
+            let error = syntax_problem(p,states,t,input)
+            return Fault { index: i, at: error.at, message: error.why }
+        }
+        apply_trial(mut states,trial)
+    }
+    Fault { index: tokens.len(), at: input.len() }
+}
+
+struct Candidate {
+    index: u64
+    states: Vec<u64>
+    edits: Vec<Edit>
+}
+
+struct Search {
+    anchor: u64 = 0
+    work: u64 = 262144
+    slots: u64 = 262144
+    explored: u64 = 0
+    limited: bool = false
+    found: bool = false
+    edits: Vec<Edit> = []
+    frontier: Vec<Candidate> = []
+    seen: Map<str,bool> = Map.new<str,bool>()
+}
+
+fn follow_input(mut search: Search, p: Parser, tokens: Vec<Token>, path: Candidate, save: bool) {
+    let states = path.states.clone()
+    for i in path.index..tokens.len()+1 {
+        if states.len() > 1024 || states.len() > search.slots || search.explored >= 16384 {
+            search.limited = true
+            return
+        }
+        let key = "$i:${configuration_key(states)}"
+        if search.seen.lookup(key).is_some() { return }
+        search.seen.insert(key,true)
+        search.explored += 1
+        search.slots -= states.len()
+        if save {
+            search.frontier.push(Candidate { index: i, states: states.clone(), edits: path.edits.clone() })
+        }
+        let id = token_at(tokens,i,0).symbol
+        let a = advance(p.grammar,p.table,mut states,id,mut search.work)
+        if a.kind == HALTED { search.limited = true; return }
+        if a.kind == ACCEPT {
+            search.found = true
+            search.edits = path.edits.clone()
+            return
+        }
+        if a.kind != SHIFT { return }
+    }
+}
+
+fn explore_edit(mut search: Search, p: Parser, tokens: Vec<Token>, path: Candidate, edit: Edit, save: bool) {
+    let next = path.clone()
+    if edit.insert != 0 {
+        let a = advance(p.grammar,p.table,mut next.states,edit.insert,mut search.work)
+        if a.kind == HALTED { search.limited = true; return }
+        if a.kind != SHIFT { return }
+    }
+    if edit.remove != 0 { next.index += 1 }
+    next.edits.push(edit)
+    follow_input(mut search,p,tokens,next,save)
+}
+
+fn expand_candidate(mut search: Search, p: Parser, tokens: Vec<Token>, path: Candidate, save: bool) {
+    let i = path.index
+    let current = token_at(tokens,i,0).symbol
+    let state = path.states[path.states.len()-1]
+    for a in p.table.rows[state] {
+        if a.kind == GOTO { break }
+        if a.symbol == 0 { continue }
+        explore_edit(mut search,p,tokens,path,Edit { index: i, insert: a.symbol },save)
+        if search.found || search.limited { return }
+        if current == 0 || current == a.symbol { continue }
+        explore_edit(mut search,p,tokens,path,Edit { index: i, remove: current, insert: a.symbol },save)
+        if search.found || search.limited { return }
+    }
+    if current != 0 {
+        explore_edit(mut search,p,tokens,path,Edit { index: i, remove: current },save)
+    }
+}
+
+fn search_edits(p: Parser, tokens: Vec<Token>, fault: Fault, radius: u64) -> Search {
+    let search = Search {}
+    if fault.message == "" { search.found = true; return search }
+    if radius == 0 { return search }
+    if tokens.len() > 64 && fault.index > 16 { search.anchor = fault.index-16 }
+    let states: Vec<u64> = [0]
+    let work: u64 = 524289
+    for i in 0..search.anchor {
+        let a = advance(p.grammar,p.table,mut states,tokens[i].symbol,mut work)
+        if a.kind != SHIFT { search.limited = true; return search }
+    }
+    let initial = Candidate { index: search.anchor, states: move states, edits: [] }
+    follow_input(mut search,p,tokens,initial,true)
+    for cost in 0..radius {
+        if search.limited || search.found || search.frontier.len() == 0 { break }
+        let previous = move search.frontier
+        search.frontier = []
+        loop {
+            let path = previous.pop() ?? break
+            expand_candidate(mut search,p,tokens,path,cost+1 < radius)
+            if search.found || search.limited { return search }
+        }
+    }
+    search
+}

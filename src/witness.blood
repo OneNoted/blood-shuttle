@@ -12,12 +12,6 @@ struct Witnesses {
     limited: bool = false
 }
 
-fn configuration_key(states: Vec<u64>) -> str {
-    let key = ""
-    for state in states { key.push("$state,") }
-    key
-}
-
 fn witnesses(g: Grammar, t: Table, limit: u64) -> Witnesses {
     let result = Witnesses {}
     let indices = Map.new<u64,u64>()

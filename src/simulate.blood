@@ -65,3 +65,9 @@ fn expected_tokens(p: Parser, states: Vec<u64>, at: u64) -> Vec<u64> fails { Pro
     }
     result
 }
+
+fn configuration_key(states: Vec<u64>) -> str {
+    let key = ""
+    for state in states { key.push("$state,") }
+    key
+}

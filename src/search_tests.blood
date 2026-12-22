@@ -1,0 +1,37 @@
+namespace shuttle
+
+fn find_edits(p: Parser, input: str, radius: u64) -> Search fails { Problem } {
+    let tokens = tokenize(p.lexer,input,false)?
+    let fault = first_fault(p,input,tokens)?
+    search_edits(p,tokens,fault,radius)
+}
+
+test "Exact repair handles edits before the first reported syntax error" {
+    let p = compile("s: \"a\" \"b\" \"c\" \"d\" | \"x\" \"b\" \"z\";")?
+    let answer = find_edits(p,"abz",1)?
+    assert !answer.limited && answer.found && answer.edits.len() == 1
+    assert answer.edits[0].index == 0 && answer.edits[0].remove == 1 && answer.edits[0].insert == 5
+    assert !find_edits(p,"abz",0)?.found && find_edits(p,"xbz",0)?.found
+}
+
+test "Search finds insertions and deletions at true minimum edit cost" {
+    let p = compile("s: \"(\" \"x\" \")\";")?
+    let short = find_edits(p,"x",1)?
+    assert !short.found && !short.limited
+    let enough = find_edits(p,"x",2)?
+    assert enough.edits.len() == 2 && enough.edits[0].index == 0 && enough.edits[1].index == 1
+    let extra = find_edits(p,"(xx)",2)?
+    assert extra.edits.len() == 1 && extra.edits[0].insert == 0
+    assert find_edits(p,"",3)?.edits.len() == 3
+}
+
+test "Repairs account for nullable reductions, bounded prefixes and exhausted work" {
+    let p = compile("s: \"a\"* \"b\";")?
+    let input = ""
+    for _ in 0..80 { input.push("a") }
+    let answer = find_edits(p,input,1)?
+    assert answer.found && answer.anchor == 64 && answer.edits[0].index == 80
+    let search = Search { work: 0 }
+    follow_input(mut search,p,[],Candidate { index: 0, states: [0u64], edits: [] },true)
+    assert !search.found && search.limited
+}
