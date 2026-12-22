@@ -510,3 +510,13 @@ mise run differences
 ```
 
 See the [overlay guide](docs/releases/v0.27.0.md) for merge semantics and change planning. Choose `diff` to omit the initial test on the source. Array alignment keeps common values and leaves their comments intact.
+
+## Format inputs with the grammar
+
+```sh
+mise run run -- layout examples/jsonc.shuttle examples/board.jsonc examples/jsonc.layout.json
+mise run run -- layout-edits examples/worksheet.shuttle examples/crossing.sheet examples/worksheet.layout.json
+mise run layout
+```
+
+[Formatting policies](docs/releases/v0.28.0.md) choose which labeled groups can wrap and which skipped tokens end lines. Generated parser CLIs have the same commands with the grammar argument omitted. Use `layout-check` in CI for a nonzero exit on unformatted files.
