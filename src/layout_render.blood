@@ -1,0 +1,65 @@
+namespace shuttle
+
+struct LayoutWriter {
+    newline: str
+    pad: str
+    out: str = ""
+    column: u64 = 0
+    depth: u64 = 0
+    frames: Vec<bool> = []
+    pending: bool = false
+}
+
+fn line_end(doc: Concrete, marks: Vec<LayoutMark>) -> str fails { Problem } {
+    for i in 0..marks.len() {
+        if !marks[i].blank { continue }
+        let raw = piece_text(doc,i)?
+        for j in 0..raw.len() {
+            if raw.byte(j) == 10 { return if j > 0 && raw.byte(j-1) == 13 { "\r\n" } else { "\n" } }
+        }
+    }
+    "\n"
+}
+
+fn layout_space(mut writer: LayoutWriter, space: bool, at: u64) fails { Problem } {
+    if writer.pending {
+        writer.column = writer.depth*writer.pad.len()
+        if writer.column > 4096 { fail Problem { at: at, why: "layout exceeds 4096 columns of indentation" } }
+        if !writer.out.ends_with("\n") { writer.out.push(writer.newline) }
+        for _ in 0..writer.depth { writer.out.push(writer.pad) }
+        writer.pending = false
+    } else if space {
+        writer.column += 1
+        writer.out.push(" ")
+    }
+}
+
+fn print_layout(doc: Concrete, marks: Vec<LayoutMark>, rules: LayoutRules) -> str fails { Problem } {
+    let sizes = layout_sizes(doc,marks)?
+    let pad = ""
+    for _ in 0..rules.indent { pad.push(" ") }
+    let writer = LayoutWriter { pad: pad, newline: line_end(doc,marks)? }
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        if mark.blank { continue }
+        let at = doc.pieces[i].token.start
+        if mark.close {
+            let expanded = writer.frames.pop() ?? fail Problem { at: at, why: "unpaired closing delimiter" }
+            if expanded { writer.depth -= 1; writer.pending = true }
+        }
+        layout_space(mut writer,sizes[i].space,at)?
+        writer.out.push(piece_text(doc,i)?)
+        if writer.out.len() > 8388608 { fail Problem { at: at, why: "formatted source exceeds 8 MiB" } }
+        writer.column = if sizes[i].multiline { sizes[i].tail } else { writer.column+sizes[i].tail }
+        writer.pending = mark.row
+        if mark.until != 0 {
+            let expanded = should_break(sizes,marks,i,writer.column,rules.width)
+            writer.frames.push(expanded)
+            if expanded { writer.depth += 1; writer.pending = true }
+        } else if mark.separator && writer.frames.len() != 0 && writer.frames[writer.frames.len()-1] {
+            writer.pending = true
+        }
+    }
+    if writer.out != "" && !writer.out.ends_with("\n") { writer.out.push(writer.newline) }
+    writer.out
+}

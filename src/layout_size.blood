@@ -1,0 +1,53 @@
+namespace shuttle
+
+@derive(Copy)
+struct FlatSize {
+    columns: u64 = 0
+    tokens: u64 = 0
+    barriers: u64 = 0
+}
+
+@derive(Copy)
+struct LayoutSize {
+    total: FlatSize
+    space: bool = false
+    tail: u64 = 0
+    multiline: bool = false
+}
+
+fn layout_sizes(doc: Concrete, marks: Vec<LayoutMark>) -> Vec<LayoutSize> fails { Problem } {
+    let total = FlatSize {}
+    let sizes: Vec<LayoutSize> = []
+    let tight = true
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        if mark.blank { sizes.push(LayoutSize { total: total }); continue }
+        let raw = piece_text(doc,i)?
+        let space = !tight && !mark.join_left
+        if space { total.columns += 1 }
+        tight = mark.join_right
+        let tail: u64 = 0
+        let multiline = false
+        let j: u64 = 0
+        while j < raw.len() {
+            let c = raw.byte(j)
+            if c == 10 || c == 13 { tail = 0; multiline = true }
+            else { tail += 1 }
+            j += scalar_width(c)
+        }
+        total.tokens += 1
+        total.columns += tail
+        if multiline || mark.row { total.barriers += 1 }
+        sizes.push(LayoutSize { total: total, space: space, tail: tail, multiline: multiline })
+    }
+    sizes
+}
+
+fn should_break(sizes: Vec<LayoutSize>, marks: Vec<LayoutMark>, open: u64, column: u64, width: u64) -> bool {
+    let close = marks[open].until
+    let start = sizes[open].total
+    let end = sizes[close].total
+    if end.tokens-start.tokens <= 1 { return false }
+    if marks[open].row || sizes[close-1].total.barriers > start.barriers { return true }
+    column+end.columns-start.columns > width
+}
