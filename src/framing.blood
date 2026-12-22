@@ -1,0 +1,73 @@
+namespace shuttle
+
+const REQUEST_LIMIT: u64 = 4194304
+
+struct Framer {
+    bytes: Vec<u8> = []
+    offset: u64 = 0
+    scan: u64 = 0
+    length: u64 = 0
+}
+
+fn content_length(headers: str) -> u64 fails { Problem } {
+    let length: u64 = 0
+    for line in headers.split("\r\n") {
+        let pair = line.split_once(":") ?? fail Problem { at: 0, why: "malformed editor header" }
+        if pair.before.lower() != "content-length" { continue }
+        if length != 0 { fail Problem { at: 0, why: "duplicate Content-Length" } }
+        let raw = pair.after.trim()
+        for i in 0..raw.len() {
+            if !digit(raw.byte(i)) { fail Problem { at: 0, why: "invalid Content-Length" } }
+        }
+        length = std.text.parse_u64(raw) ?? fail Problem { at: 0, why: "invalid Content-Length" }
+        if length == 0 || length > REQUEST_LIMIT { fail Problem { at: 0, why: "editor message outside 1 byte to 4 MiB" } }
+    }
+    if length == 0 { fail Problem { at: 0, why: "missing Content-Length" } }
+    length
+}
+
+fn scan_headers(mut f: Framer) fails { Problem } {
+    while f.scan+4 <= f.bytes.len() {
+        let i = f.scan
+        if i-f.offset > 8192 { fail Problem { at: i, why: "editor headers exceed 8192 bytes" } }
+        if f.bytes[i] == 13 && f.bytes[i+1] == 10 && f.bytes[i+2] == 13 && f.bytes[i+3] == 10 {
+            let bytes = f.bytes.slice(f.offset,i)
+            let text = std.text.from_utf8_slice(bytes.view_of()) ?? fail Problem { at: i, why: "invalid header encoding" }
+            f.length = content_length(text)?
+            f.offset = i+4
+            f.scan = f.offset
+            return
+        }
+        let c = f.bytes[i]
+        if c > 126 || (c < 32 && c != 9 && c != 13 && c != 10) {
+            fail Problem { at: i, why: "invalid editor header byte" }
+        }
+        f.scan += 1
+    }
+}
+
+fn next_message(mut f: Framer) -> Option<str> fails { Problem } {
+    if f.length == 0 { scan_headers(mut f)? }
+    if f.length == 0 || f.offset+f.length > f.bytes.len() { return .None }
+    let end = f.offset+f.length
+    let body = f.bytes.slice(f.offset,end)
+    let text = std.text.from_utf8_slice(body.view_of()) ?? fail Problem { at: f.offset, why: "invalid message UTF-8" }
+    f.length = 0
+    f.offset = end
+    if end == f.bytes.len() || end >= 65536 {
+        f.bytes = f.bytes.slice(end,f.bytes.len())
+        f.offset = 0
+    }
+    f.scan = f.offset
+    .Some(text)
+}
+
+fn finish_messages(f: Framer) fails { Problem } {
+    if f.offset != f.bytes.len() || f.length != 0 {
+        fail Problem { at: f.offset, why: "truncated editor message" }
+    }
+}
+
+fn message_frame(body: str) -> str {
+    "Content-Length: ${body.len()}\r\n\r\n$body"
+}
