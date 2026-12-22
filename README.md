@@ -1,6 +1,6 @@
 # Shuttle
 
-Build deterministic scanners and LR parsers, inspect conflicts and recover exact source spans from a parse tree.
+Generate standalone Blood parsers from a grammar. Build deterministic scanners, inspect LR conflicts and recover exact source spans from a parse tree.
 
 ## Build
 
@@ -93,3 +93,35 @@ mise run run -- automaton examples/split.shuttle
 In version 1 the arrays `symbols`, `rules` and `states` are indexed by ID. Symbol zero is EOF. Symbols below `terminals` are terminals. Rule zero is the augmented start. State zero is initial. A dotted item records a rule ID, the number of symbols already recognized and its lookahead IDs (empty for SLR). Actions have a symbol and operation. The target represents a state for shift and goto, a rule for reduce and zero for accept. Unresolved cells appear separately as conflicts with competing choices.
 
 With GNU Bison 3.8 installed, `mise run automata` checks twenty LR tables against the XML output from Bison. This optional comparison includes ambiguous grammars. See [0.3.0](docs/releases/v0.3.0.md) for worked examples.
+
+## Generate a Blood parser
+
+Run the emitter from this repository root so it can read the shared Blood runtime files. The generated source is self-contained and deterministic. The grammar file is unnecessary at runtime.
+
+```sh
+mkdir -p build/route/src
+sed 's/shuttle.main/parser.main/' package.blood > build/route/package.blood
+mise run run -- emit-cli examples/json.shuttle > build/route/src/parser.blood
+mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- validate ../../examples/manifest.json'
+mise run generated
+```
+
+The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+
+```blood
+namespace cues
+
+pub fn announcements(p: parser.Parser, input: str) -> Vec<str> fails { parser.Problem } {
+    let tree = parser.parse(p,input)?
+    let messages: Vec<str> = []
+    for node in tree.nodes {
+        if p.grammar.rules[node.rule].label == "say" {
+            let text = tree.nodes[node.children[3]]
+            messages.push(input[text.start..text.end])
+        }
+    }
+    messages
+}
+```
+
+Initialize `let p = parser.load()?` once and pass it to the function above. The returned slices include the quotes. Use `parser.tokenize(p.lexer,input,true)?` to include trivia. A `parser.Problem` has fields `at` and `why`. `parser.diagnostic(path,input,problem)` formats a caret report. The generated code uses the same runtime as the CLI. [0.4.0](docs/releases/v0.4.0.md) describes the format and tests.
