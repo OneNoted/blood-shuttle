@@ -44,6 +44,23 @@ fn register_token(mut spec: Specification, name: Word, body: Word, skip: bool) f
 }
 
 fn specification(text: str) -> Specification fails { Problem } {
+    let reader = embedded_reader()?
+    try { read_specification(reader,text)? }
+    catch { Problem { at, why } => fail grammar_diagnostic(text,Problem { at: at, why: why }) }
+}
+
+fn grammar_diagnostic(text: str, original: Problem) -> Problem {
+    if !original.why.starts_with("unexpected ") && !original.why.starts_with("no token") { return original.clone() }
+    try {
+        let _ = seed_specification(text)?
+        original.clone()
+    } catch { Problem { at, why } => {
+        if at != original.at { return original.clone() }
+        Problem { at: at, why: why }
+    } }
+}
+
+fn seed_specification(text: str) -> Specification fails { Problem } {
     let cursor = Cursor { items: words(text)? }
     let spec = Specification {}
     while cursor.items[cursor.pos].tag != "eof" {

@@ -14,7 +14,7 @@ fn generation(reader: Parser, source: str) -> Parser fails { Problem } {
 }
 
 fn fixed_point(source: str) -> Parser fails { Problem } {
-    let seed = compile(source)?
+    let seed = compile_spec(seed_specification(source)?)?
     let data = pack(seed)?
     let first = generation(unpack(data)?,source)?
     let rebuilt = pack(first)?

@@ -4,6 +4,7 @@ test "Two bootstrapped generations preserve exact data and deterministic source"
     provide { std.sys.SystemFs } {
         let text = std.sys.Fs.read_text("examples/shuttle.shuttle")?
         let source = bootstrap(text,true)?
+        assert "$source\n" == std.sys.Fs.read_text("src/embedded.blood")?
         assert source.starts_with("namespace shuttle\n\nfn embedded_reader()")
         assert source.contains("SH1") && !source.contains("fn main")
         let p = compile(text)?
@@ -17,4 +18,26 @@ test "Bootstrap refuses a parser whose accepted input lacks grammar bindings" {
     let bad = try { let _ = bootstrap(text,true)?; false }
               catch { Problem { at, why } => at == 0 && why.contains("@document") }
     assert bad
+}
+
+test "Handwritten and embedded readers agree on every example" {
+    provide { std.sys.SystemFs } {
+        for name in ["ambiguous","arithmetic","assign","ferry","json","operators","pulse","shuttle","split"] {
+            let text = std.sys.Fs.read_text("examples/$name.shuttle")?
+            let seed = seed_specification(text)?
+            let current = specification(text)?
+            assert std.json.encode(seed.tokens) == std.json.encode(current.tokens)
+            assert std.json.encode(seed.rules) == std.json.encode(current.rules)
+            assert std.json.encode(seed.levels) == std.json.encode(current.levels)
+            assert expand(build_grammar(seed)?,seed)? == expand(build_grammar(current)?,current)?
+        }
+    }
+}
+
+test "Generated syntax rejects merged directive names and malformed productions" {
+    for text in ["%tokenx \"x\";", "s: \"x\" %empty;", "%left ;", "s: \"x\" @label |;", "s: %list(x, \",\", wrong);"] {
+        let seed = try { let _ = seed_specification(text)?; false } catch { _ => true }
+        let current = try { let _ = specification(text)?; false } catch { _ => true }
+        assert seed && current
+    }
 }

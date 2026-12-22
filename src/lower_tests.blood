@@ -4,7 +4,7 @@ test "A generated subset reader lowers symbols and grouped choices without repar
     let reader = compile("%skip S / +/; %token N /[a-z]+/; d: decl+ @document; decl: N \":\" choices \";\" @production; choices: %list1(branch, \"|\") @choices; branch: (factor+ | \"%empty\") (\"@\" N)? @branch; factor: a (\"?\" | \"+\" | \"*\")? @factor; a: N @symbol | \"(\" choices \")\" @group;")?
     let text = "s: (a | b @beta)+ @root; a: %empty; b: a;"
     let spec = read_specification(reader,text)?
-    let direct = specification(text)?
+    let direct = seed_specification(text)?
     assert std.json.encode(spec.rules) == std.json.encode(direct.rules)
     assert std.json.encode(spec.quantifiers) == std.json.encode(direct.quantifiers)
 }
