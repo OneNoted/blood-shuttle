@@ -17,7 +17,11 @@ fn atom(mut p: Pattern, mut nfa: Nfa, depth: u64) -> Fragment fails { Problem } 
 }
 
 fn repeated(mut p: Pattern, mut nfa: Nfa, depth: u64) -> Fragment fails { Problem } {
+    let begin = nfa.states.len()
     let f = atom(mut p,mut nfa,depth)?
+    if has(p,123) && p.pos+1 < p.body.len() && digit(p.body.byte(p.pos+1)) {
+        return counted(mut nfa,f,begin,read_bounds(mut p)?)?
+    }
     let star = take(mut p,'*')
     let plus = !star && take(mut p,'+')
     let optional = !star && !plus && take(mut p,'?')
