@@ -414,3 +414,17 @@ mise run format
 The first command prints a formatted grammar to stdout. The second runs the formatting and editor integration tests. Redirect to a different file to keep the input intact.
 
 The language server offers formatting, code folding, semantic highlighting and grammar completion. For example, enter `%parser l` to see the LR choices. In a partially written rule, type `%li` for the separated list forms. Identifier suggestions use visible declarations and distinguish modes, tokens, productions and callbacks. See [0.19.0](docs/releases/v0.19.0.md) for examples and limits.
+
+## Compare and compact scanners
+
+```sh
+mise run run -- compact examples/json.shuttle
+mise run run -- diff-lexer examples/operators.shuttle examples/arithmetic.shuttle
+mkdir -p build
+mise run run -- emit-cli --compact examples/json.shuttle > build/compact.blood
+mise run minimum
+```
+
+**diff-lexer** compares token names, skip flags and mode actions at every possible match length, from every named mode. If the mode sets agree but an output differs, the JSON result includes a shortest distinguishing string. A missing match on the full witness is null. A successful comparison exits zero even when the scanners differ. Check the `equivalent` field.
+
+**compact** exports the verified state mapping. Add `--compact` before the grammar path in `emit`, `emit-cli`, `emit-fold`, `web` or `explore` to apply the optimization. [0.20.0](docs/releases/v0.20.0.md) describes the checks and cost limits.
