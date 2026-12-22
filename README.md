@@ -291,3 +291,19 @@ mise run run -- emit-hooks examples/postcard.shuttle > build/hooks.blood
 Copy both files into a Blood package and edit the stubs. Keep a separate main function in namespace `parser` that calls `evaluate(load()?,input,mut context)?`. Handle `Problem { at, why }` with `diagnostic`. The initial `Context {}` counts tokens and reductions and the result's `text` concatenates visible tokens. Only regenerate the library after writing your own callbacks. Reconcile changes to labels and children with **hooks** before using a new grammar.
 
 The generated parser delivers flat events in postorder. `on_token` receives the original spelling, and `on_label_NAME` or `on_rule` receives child values in source order. Use **events** to inspect stack behavior. For an event with `width` children, replace the last `width` values starting at `base` with the callback result. See [0.12.0](docs/releases/v0.12.0.md) for dispatch and error behavior.
+
+## Measure and extend a corpus
+
+```sh
+mise run run -- coverage examples/ferry.shuttle examples/strait.ferry
+mise run run -- corpus examples/ferry.shuttle examples/strait.ferry
+mise run run -- misses examples/ferry.shuttle examples/strait.ferry
+mise run run -- samples examples/ferry.shuttle
+mise run coverage
+```
+
+**coverage** counts all scanner matches, raw reductions, state visits and LR actions in the order exported by **automaton**. Action counts include gotos. State visits count consultations with a terminal lookahead. Index zero is unused for tokens and rules. Collecting trivia counts toward the 262,144-token input limit.
+
+**corpus** takes one or more files, up to 256 and 32 MiB combined. It rejects the first invalid member. Per-file gains count first hits in argument order. The `visible` count excludes reductions hidden by flattening. Coverage denominators include unreachable grammar components and table entries.
+
+**samples** targets each raw production. **misses** targets only untested productions in a supplied corpus. The `first` and `end` indices bracket the intended occurrence in a shortest symbolic token derivation. Check `status` before using `text`. Only `verified` guarantees a real parse reducing the requested rule somewhere. `selection.targets` lists sample IDs for a compact suite. `selection.missing` lists rules still untested after adding it. See [0.13.0](docs/releases/v0.13.0.md) for costs, limits and failure categories.
