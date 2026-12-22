@@ -41,13 +41,25 @@ struct Metrics {
     shift_reduce: u64 = 0
     reduce_reduce: u64 = 0
     accept_reduce: u64 = 0
+    resolved: u64 = 0
+    rejected: u64 = 0
     error: str = ""
+}
+
+fn rejection_count(table: Table) -> u64 {
+    let count: u64 = 0
+    for r in table.resolutions {
+        if r.operation == "reject" { count += 1 }
+    }
+    count
 }
 
 fn measure(g: Grammar, a: Analysis, mode: str) -> Metrics {
     let build = try { construct(g,a,mode)? }
                 catch { Problem { at, why } => return Metrics { algorithm: mode, error: why } }
     let result = Metrics { algorithm: mode, states: build.pool.states.len(), items: build.pool.total, entries: build.table.entries }
+    result.resolved = build.table.resolutions.len()
+    result.rejected = rejection_count(build.table)
     for conflict in build.table.conflicts {
         if conflict.kind == "shift/reduce" { result.shift_reduce += 1 }
         else if conflict.kind == "reduce/reduce" { result.reduce_reduce += 1 }

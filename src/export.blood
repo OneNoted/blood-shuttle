@@ -65,6 +65,12 @@ fn automaton_json(g: Grammar, mode: str, pool: Collection, table: Table) -> str 
         result.push(std.json.encode(row))
         if result.len() > 33554432 { fail Problem { at: 0, why: "automaton export exceeds 32 MiB" } }
     }
+    result.push("],\"resolutions\":[")
+    for i in 0..table.resolutions.len() {
+        if i != 0 { result.push(",") }
+        result.push(std.json.encode(table.resolutions[i]))
+        if result.len() > 33554432 { fail Problem { at: 0, why: "automaton export exceeds 32 MiB" } }
+    }
     result.push("]}")
     result
 }
