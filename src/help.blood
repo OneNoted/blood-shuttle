@@ -42,6 +42,7 @@ fn usage() -> str {
     let output = "usage: shuttle COMMAND GRAMMAR [INPUT|TEXT]"
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
+    output.push("\n       shuttle diff-lexer GRAMMAR OTHER_GRAMMAR")
     output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n       shuttle lookup GRAMMAR BYTE")
     output.push("\n       shuttle {emit|emit-cli|emit-fold|web|explore} --compact GRAMMAR")

@@ -1,0 +1,71 @@
+namespace shuttle
+
+@derive(Copy)
+struct Pair {
+    left: u64
+    right: u64
+    parent: u64
+    code: u64
+    mode: u64
+}
+
+struct Product {
+    queue: Vec<Pair> = []
+    visited: Map<u64,bool> = Map.new<u64,bool>()
+    width: u64
+    work: u64 = 0
+}
+
+fn enqueue_pair(mut pool: Product, pair: Pair) fails { Problem } {
+    let key = pair.left*pool.width+pair.right
+    if pool.visited.lookup(key).is_some() { return }
+    if pool.queue.len() >= 131072 { fail Problem { at: 0, why: "scanner comparison exceeds 131072 pairs" } }
+    pool.queue.push(pair)
+    pool.visited.insert(key,true)
+}
+
+fn row_for(dfa: Dfa, id: u64) -> DfaState {
+    if id == dfa.states.len() { return DfaState {} }
+    dfa.states[id].clone()
+}
+
+fn step_or_sink(row: DfaState, scalar: u64, sink: u64) -> u64 {
+    let id = transition(row.edges,scalar)
+    if id == 0 { sink } else { id }
+}
+
+fn expand_pair(mut pool: Product, at: u64, left: Dfa, right: Dfa) fails { Problem } {
+    let pair = pool.queue[at]
+    let a = row_for(left,pair.left)
+    let b = row_for(right,pair.right)
+    pool.work += 4+2*(a.edges.len()+b.edges.len())
+    if pool.work > 2097152 { fail Problem { at: 0, why: "scanner comparison interval budget exceeded" } }
+    let cuts = [0u64,55296u64,57344u64,LAST_SCALAR+1]
+    for e in a.edges { cuts.push(e.low); cuts.push(e.high+1) }
+    for e in b.edges { cuts.push(e.low); cuts.push(e.high+1) }
+    cuts.sort_by_key(|x: u64| -> u64 { x })
+    for i in 1..cuts.len() {
+        let start = cuts[i-1]
+        if start == cuts[i] || (start >= 55296 && start < 57344) { continue }
+        let x = step_or_sink(a,start,left.states.len())
+        let y = step_or_sink(b,start,right.states.len())
+        if x == left.states.len() && y == right.states.len() { continue }
+        let code = choose_scalar(Edge { low: start, high: cuts[i]-1, target: 0 })
+        enqueue_pair(mut pool,Pair { left: x, right: y, parent: at, code: code, mode: pair.mode })?
+    }
+}
+
+fn distinguishing_text(pool: Product, at: u64) -> str {
+    let out = ""
+    let i = at
+    let path: Vec<u64> = []
+    while pool.queue[i].parent != i {
+        path.push(pool.queue[i].code)
+        i = pool.queue[i].parent
+    }
+    loop {
+        let code = path.pop() ?? break
+        out.push(encode_scalar(code))
+    }
+    out
+}
