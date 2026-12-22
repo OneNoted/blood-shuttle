@@ -1,30 +1,7 @@
 namespace shuttle
 
-struct TextEdit {
-    range: Range16
-    newText: str
-}
-
 struct RenameParams {
     newName: str
-}
-
-fn supports_versions(params: str) -> bool {
-    let init = std.json.decode<std.json.Value>(params) ?? return false
-    let capabilities = init.get("capabilities") ?? return false
-    let workspace = capabilities.get("workspace") ?? return false
-    let features = workspace.get("workspaceEdit") ?? return false
-    let changes = features.get("documentChanges") ?? return false
-    std.json.encode(changes) == "true"
-}
-
-fn workspace_edit(doc: Buffer, versioned: bool, edits: Vec<TextEdit>) -> str {
-    let items = std.json.encode(edits)
-    if versioned {
-        let version = VersionedText { uri: doc.uri.clone(), version: doc.version }
-        return "{\"documentChanges\":[{\"textDocument\":${std.json.encode(version)},\"edits\":$items}]}"
-    }
-    "{\"changes\":{${std.json.encode(doc.uri)}:$items}}"
 }
 
 fn offer_rename(doc: Buffer, versioned: bool, index: SourceIndex, hit: HitSite, method: str, params: str) -> str fails { Problem } {
@@ -44,5 +21,5 @@ fn offer_rename(doc: Buffer, versioned: bool, index: SourceIndex, hit: HitSite, 
         let range = editor_range(index.map,patch.start,patch.end)?
         edits.push(TextEdit { range: range, newText: patch.text.clone() })
     }
-    workspace_edit(doc,versioned,edits)
+    document_edit(doc.uri,doc.version,versioned,edits)
 }

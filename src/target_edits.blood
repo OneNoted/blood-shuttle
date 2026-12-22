@@ -1,14 +1,9 @@
 namespace shuttle
 
-struct TargetEdit {
-    range: Range16
-    newText: str
-}
-
 struct TargetCandidate {
     label: str
     detail: str
-    textEdit: TargetEdit
+    textEdit: TextEdit
 }
 
 struct TargetCandidates {
@@ -32,19 +27,19 @@ fn target_candidates(p: Parser, map: Coordinates, at: u64) -> TargetCandidates f
     for item in viable.candidates {
         if !item.verified || !item.sample.starts_with(typed) { continue }
         if list.items.len() >= 128 { list.isIncomplete = true; break }
-        let edit = TargetEdit { range: span, newText: item.insert.clone() }
+        let edit = TextEdit { range: span, newText: item.insert.clone() }
         list.items.push(TargetCandidate { label: item.sample.clone(), detail: item.name.clone(), textEdit: edit })
     }
     list
 }
 
-fn target_format(p: Parser, style: LayoutPolicy, map: Coordinates) -> Vec<TargetEdit> fails { Problem } {
+fn target_format(p: Parser, style: LayoutPolicy, map: Coordinates) -> Vec<TextEdit> fails { Problem } {
     let formatted = format_input(p,map.text,style)?
     if formatted.source.len() > 65536 { fail Problem { at: 0, why: "formatted source exceeds editor limit" } }
-    let result: Vec<TargetEdit> = []
+    let result: Vec<TextEdit> = []
     for edit in formatted.edits {
         let span = editor_range(map,edit.start,edit.end)?
-        result.push(TargetEdit { range: span, newText: edit.text.clone() })
+        result.push(TextEdit { range: span, newText: edit.text.clone() })
     }
     result
 }

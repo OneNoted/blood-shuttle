@@ -1,0 +1,29 @@
+namespace shuttle
+
+test "A verified missing delimiter repair is bound to the exact open version" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let source = "[42"
+        let buffer = TargetBuffer { uri: "file:board", version: 7, doc: document(p,source)? }
+        let point = Point16 { line: 0, character: 3 }
+        let query = FixQuery { range: Range16 { start: point, end: point }, context: FixContext { diagnostics: [], only: .Some(["quickfix"]) } }
+        let actions = target_fixes(buffer,coordinates(source),std.json.encode(query))?
+        assert actions.contains("\"newText\":\"]\"") && actions.contains("\"version\":7")
+        query.context.diagnostics.push(FixDiagnostic { range: query.range, message: "old error" })
+        assert target_fixes(buffer,coordinates(source),std.json.encode(query))? == "[]"
+        query.context = FixContext { diagnostics: [], only: .Some(["refactor"]) }
+        assert target_fixes(buffer,coordinates(source),std.json.encode(query))? == "[]"
+    }
+}
+
+test "No quick fix is returned for lexical errors or selections outside the error" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let point = Point16 { line: 0, character: 0 }
+        let params = std.json.encode(FixQuery { range: Range16 { start: point, end: point }, context: FixContext { diagnostics: [] } })
+        for source in ["!","[42","[]"] {
+            let buffer = TargetBuffer { uri: "file:board", version: 1, doc: document(p,source)? }
+            assert target_fixes(buffer,coordinates(source),params)? == "[]"
+        }
+    }
+}

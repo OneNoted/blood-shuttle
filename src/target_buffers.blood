@@ -11,6 +11,7 @@ struct TargetServer {
     parser: Parser
     style: Option<LayoutPolicy> = .None
     buffers: Vec<TargetBuffer> = []
+    versioned: bool = false
     initialized: bool = false
     shutdown: bool = false
     exited: bool = false
