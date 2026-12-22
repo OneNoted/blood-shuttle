@@ -1,0 +1,29 @@
+namespace shuttle
+
+test "Variable integers round-trip across every five-bit boundary" {
+    let data = ""
+    let values: Vec<u64> = [0,1,31,32,63,64,1023,1024,32767,32768,1048575,1048576,33554431,33554432,1073741823]
+    for value in values { pack_uint(mut data,value) }
+    let r = Reader { data: data }
+    for value in values { assert read_uint(mut r,1073741823)? == value }
+    assert r.i == data.len()
+}
+
+test "Reject non-minimal, invalid, oversized and truncated integers" {
+    for data in ["gA","*","ggggggB","g",""] {
+        let r = Reader { data: data }
+        let rejected = try { let _ = read_uint(mut r,1073741823)?; false } catch { _ => true }
+        assert rejected
+    }
+}
+
+test "Source-safe parser symbols preserve UTF-8 and quoted literals" {
+    let p = compile("%skip S /\\s+/; start: \"🍂\" \"\\\"\" \"\$name\" \"\\\\\" @value;")?
+    let data = ""
+    pack_symbols(mut data,p)
+    assert !data.contains("\"") && !data.contains("\\") && !data.contains("$")
+    let r = Reader { data: data }
+    let restored = read_symbols(mut r)?
+    assert r.i == data.len() && restored.skipped == p.lexer.skipped
+    assert std.json.encode(restored.grammar) == std.json.encode(p.grammar)
+}

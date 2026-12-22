@@ -1,0 +1,35 @@
+namespace shuttle
+
+fn pack_uint(mut out: str, value: u64) {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    let n = value
+    loop {
+        let digit = n & 31
+        n >>= 5
+        if n != 0 { digit += 32 }
+        out.push(alphabet[digit..digit+1])
+        if n == 0 { break }
+    }
+}
+
+fn pack_string(mut out: str, text: str) {
+    pack_uint(mut out,text.len())
+    for i in 0..text.len() { pack_uint(mut out,text.byte(i).to_u64()) }
+}
+
+fn pack_symbols(mut out: str, p: Parser) {
+    let g = p.grammar
+    pack_uint(mut out,g.terminals)
+    pack_uint(mut out,g.names.len())
+    pack_uint(mut out,g.start)
+    for name in g.names { pack_string(mut out,name) }
+    for skip in p.lexer.skipped { pack_uint(mut out,if skip { 1u64 } else { 0u64 }) }
+    pack_uint(mut out,g.rules.len())
+    for rule in g.rules {
+        pack_uint(mut out,rule.head)
+        pack_uint(mut out,rule.at)
+        pack_string(mut out,rule.label)
+        pack_uint(mut out,rule.body.len())
+        for id in rule.body { pack_uint(mut out,id) }
+    }
+}

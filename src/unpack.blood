@@ -1,0 +1,84 @@
+namespace shuttle
+
+struct Reader {
+    data: str
+    i: u64 = 0
+}
+
+fn malformed(r: Reader, reason: str) -> Problem {
+    Problem { at: r.i, why: "invalid parser data: $reason" }
+}
+
+fn read_digit(mut r: Reader) -> u64 fails { Problem } {
+    if r.i == r.data.len() { fail malformed(r,"unexpected end") }
+    let b = r.data.byte(r.i).to_u64()
+    r.i += 1
+    if b >= 65 && b <= 90 { return b-65 }
+    if b >= 97 && b <= 122 { return b-71 }
+    if b >= 48 && b <= 57 { return b+4 }
+    if b == 45 { return 62 }
+    if b == 95 { return 63 }
+    fail malformed(r,"unknown character")
+}
+
+fn read_uint(mut r: Reader, max: u64) -> u64 fails { Problem } {
+    let value: u64 = 0
+    for i in 0..6 {
+        let digit = read_digit(mut r)?
+        value |= (digit & 31) << (5*i)
+        if digit < 32 {
+            if digit == 0 && i > 0 { fail malformed(r,"non-minimal integer") }
+            if value > max { fail malformed(r,"integer out of bounds") }
+            return value
+        }
+    }
+    fail malformed(r,"oversized integer")
+}
+
+fn read_string(mut r: Reader) -> str fails { Problem } {
+    let size = read_uint(mut r,4194304)?
+    let bytes: Vec<u8> = []
+    for _ in 0..size { bytes.push(read_uint(mut r,255)?.to_u8()) }
+    try { std.text.from_utf8_slice(bytes.view_of())? }
+    catch { _ => fail malformed(r,"invalid UTF-8") }
+}
+
+struct Symbols {
+    grammar: Grammar
+    skipped: Vec<bool>
+}
+
+fn read_symbols(mut r: Reader) -> Symbols fails { Problem } {
+    let terminals = read_uint(mut r,513)?
+    let count = read_uint(mut r,terminals+513)?
+    if terminals == 0 || count < terminals+2 { fail malformed(r,"invalid symbol count") }
+    let start = read_uint(mut r,count-1)?
+    if start <= terminals { fail malformed(r,"invalid start symbol") }
+    let g = Grammar { terminals: terminals, start: start }
+    for i in 0..count {
+        g.names.push(read_string(mut r)?)
+        g.heads.push([])
+    }
+    let skipped: Vec<bool> = []
+    for _ in 0..terminals { skipped.push(read_uint(mut r,1)? == 1) }
+    if skipped[0] { fail malformed(r,"skipped EOF") }
+    let rules = read_uint(mut r,2049)?
+    if rules < 2 { fail malformed(r,"missing productions") }
+    for i in 0..rules {
+        let head = read_uint(mut r,count-1)?
+        if head < terminals || (head == terminals) != (i == 0) { fail malformed(r,"invalid production head") }
+        let at = read_uint(mut r,1048576)?
+        let label = read_string(mut r)?
+        let width = read_uint(mut r,256)?
+        let body: Vec<u64> = []
+        for _ in 0..width {
+            let id = read_uint(mut r,count-1)?
+            if id == terminals || id == 0 || (id < terminals && skipped[id]) { fail malformed(r,"invalid production symbol") }
+            body.push(id)
+        }
+        if i == 0 && body != [start] { fail malformed(r,"invalid augmented production") }
+        g.rules.push(Rule { head: head, at: at, label: move label, body: move body })
+        g.heads[head].push(i)
+    }
+    Symbols { grammar: move g, skipped: move skipped }
+}
