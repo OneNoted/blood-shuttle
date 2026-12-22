@@ -327,3 +327,25 @@ let tree = snapshot(doc)?
 ```
 
 A document owns a copy of the parser and retains trivia, scanner lookahead and persistent stack links. Use the same grammar for its lifetime. Reuse counts describe saved scanner and parser actions. Each revision still walks metadata and rewrites the string, so editing is linear in document size. The [release notes](docs/releases/v0.14.0.md) describe checkpoint safety, budgets and comparisons with batch parsing.
+
+## Parse in WebAssembly
+
+```sh
+mise run wasm
+mise run run -- web examples/operators.shuttle > build/operators.json
+mise run interop
+```
+
+The optional interoperability task needs Node 20 or newer. The runtime has no imports. Use [web/runtime.mjs](web/runtime.mjs) in Node or in a browser with the compiled Wasm bytes and JSON grammar bundle.
+
+```js
+import {readFileSync} from "node:fs"
+import {Shuttle} from "./web/runtime.mjs"
+
+const engine = new Shuttle(readFileSync("build/shuttle.wasm"))
+engine.load(JSON.parse(readFileSync("build/operators.json","utf8")))
+const result = engine.parse("24/(3+5)")
+console.log(result.tree, result.steps, result.expected)
+```
+
+Reuse the instance for successive inputs. `load` validates the numeric image and metadata. The return value from `parse` includes visible and skipped tokens, committed parser actions, a postorder tree on success and a source-located error on failure. Expected terminals describe grammar viability after a complete prefix or at the first syntax error. Check `predictionError` when the prediction budget is exhausted. The browser runtime does not insert missing tokens. See the [numeric ABI](docs/wasm.md) and [release notes](docs/releases/v0.15.0.md).
