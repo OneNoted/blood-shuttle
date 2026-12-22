@@ -63,3 +63,10 @@ run = "python tools/coverage.py"
 
 [tasks.editor]
 run = "python tools/editor.py"
+
+[tasks.wasm]
+run = "mkdir -p build && transfusion build loom.verify --target wasm32-unknown-unknown -o build/shuttle.wasm"
+
+[tasks.interop]
+depends = ["wasm"]
+run = "node tools/wasm.mjs"
