@@ -9,19 +9,17 @@ struct Expansion {
     base: u64 = 0
 }
 
-@derive(Copy)
-struct Pick {
-    family: u64
-    rank: u64
-}
-
-fn ranked_family(node: PackedNode, counts: Vec<Cardinality>, rank: u64, mut budget: u64) -> Pick fails { Problem } {
+fn ranked_family(id: u64, node: PackedNode, counts: Vec<Cardinality>, rank: u64, mut budget: u64) -> OptionPath fails { Problem } {
     let n = rank
     for i in 0..node.choices.len() {
         if budget == 0 { fail Problem { at: node.start, why: "derivation choice budget exceeded" } }
         budget -= 1
         let width = family_count(counts,node.choices[i]).value
-        if n < width { return Pick { family: i, rank: n } }
+        if n < width {
+            let children = node.choices[i].children
+            let radix = if children.len() == 2 { counts[children[1]].value } else { 1u64 }
+            return OptionPath { node: id, family: i, left: n/radix, right: n%radix }
+        }
         n -= width
     }
     fail Problem { at: node.start, why: "invalid derivation rank" }
@@ -46,6 +44,10 @@ pub fn derivation(forest: Forest, rank: u64) -> Tree fails { Problem } {
     let size = counts[forest.root]
     if size.infinite { fail Problem { at: 0, why: "cannot rank infinitely many derivations" } }
     if rank >= size.value { fail Problem { at: 0, why: "rank outside 0..${size.value-1}" } }
+    expand_tree(forest,rank,counts,[])?
+}
+
+fn expand_tree(forest: Forest, rank: u64, counts: Vec<Cardinality>, paths: Vec<Vec<RankedPath>>) -> Tree fails { Problem } {
     let tree = Tree { root: 0, nodes: [] }
     let todo = [Expansion { id: forest.root, rank: rank }]
     let values: Vec<u64> = []
@@ -59,19 +61,18 @@ pub fn derivation(forest: Forest, rank: u64) -> Tree fails { Problem } {
             close_expansion(mut tree,mut values,node,close)?
             continue
         }
-        let pick = ranked_family(node,counts,step.rank,mut budget)?
+        let pick = if paths.len() == 0 { ranked_family(step.id,node,counts,step.rank,mut budget)? }
+            else { paths[step.id][step.rank].path }
         let choice = node.choices[pick.family]
         if node.prefix == 0 {
             todo.push(Expansion { id: step.id, close: true, base: values.len(), rule: choice.rule })
         }
         let i = choice.children.len()
-        let n = pick.rank
         while i > 0 {
             i -= 1
             let child = choice.children[i]
-            let radix = counts[child].value
-            todo.push(Expansion { id: child, rank: n%radix })
-            n /= radix
+            let ordinal = if i == 0 { pick.left } else { pick.right }
+            todo.push(Expansion { id: child, rank: ordinal })
         }
     }
     if values.len() != 1 { fail Problem { at: 0, why: "invalid packed tree" } }

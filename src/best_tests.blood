@@ -1,0 +1,45 @@
+namespace shuttle
+
+test "Weighted extraction returns all five readings in preference order" {
+    provide { std.sys.SystemFs } {
+        let p = context_free(std.sys.Fs.read_text("examples/attachment.shuttle")?)?
+        let input = std.sys.Fs.read_text("examples/platform.txt")?
+        let forest = parse_forest(p,input)?
+        let result = best(forest,[Penalty { label: "verbAttachment", cost: 10 }],8)?
+        assert result.answers.len() == 5
+        let expected = [0u64,0u64,10u64,10u64,20u64]
+        let all = Map.new<str,bool>()
+        for i in 0..5 {
+            let item = result.answers[i]
+            assert item.weight.cost == expected[i]
+            let key = tree_json(p.grammar,item.tree,input)?
+            assert !all.lookup(key).is_some()
+            all.insert(key,true)
+        }
+        for i in 0..5 { assert all.lookup(tree_json(p.grammar,derivation(forest,i)?,input)?).is_some() }
+    }
+}
+
+test "Weighted extraction unfolds cyclic paths to finite postorder arrays" {
+    let p = context_free("s: s s @join | %empty @unit;")?
+    let result = best(parse_forest(p,"")?,[Penalty { label: "join", cost: 5 }],28)?
+    let seen = Map.new<str,bool>()
+    for answer in result.answers {
+        let key = std.json.encode(answer.tree)
+        assert !seen.lookup(key).is_some()
+        seen.insert(key,true)
+        assert (answer.tree.nodes.len()-1)/2*5 == answer.weight.cost
+        for i in 0..answer.tree.nodes.len() {
+            for child in answer.tree.nodes[i].children { assert child < i }
+        }
+    }
+    assert seen.keys().len() == 28
+}
+
+test "Best accepts a single reading and rejects invalid result counts" {
+    let forest = parse_forest(context_free("s: %empty;")?,"")?
+    assert best(forest,[],128)?.answers.len() == 1
+    for n in [0u64,129u64] {
+        assert try { let _ = best(forest,[],n)?; false } catch { _ => true }
+    }
+}
