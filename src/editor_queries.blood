@@ -95,6 +95,7 @@ fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } 
     let doc = ws.buffers[i]
     if !doc.synchronized { fail Problem { at: 0, why: "document out of sync" } }
     if doc.source is .Some(index) {
+        if method == "textDocument/semanticTokens/full" { return "{\"data\":${std.json.encode(highlight(index)?)} }" }
         if method == "textDocument/formatting" { return format_document(index,params)? }
         if method == "textDocument/foldingRange" { return std.json.encode(fold_ranges(index)?) }
         return query_index(doc,ws.versioned,index,method,params)?
@@ -103,6 +104,7 @@ fn text_query(ws: Workspace, method: str, params: str) -> str fails { Problem } 
 }
 
 fn editor_method(method: str) -> bool {
+    method == "textDocument/semanticTokens/full" ||
     method == "textDocument/formatting" || method == "textDocument/foldingRange" ||
     method == "textDocument/prepareRename" || method == "textDocument/rename" ||
     method == "textDocument/documentSymbol" || method == "textDocument/definition" ||
