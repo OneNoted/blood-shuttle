@@ -25,7 +25,7 @@ fn longest(dfa: Dfa, input: str, start: u64, mut budget: u64) -> Hit fails { Pro
 }
 
 fn walk_dfa(dfa: Dfa, input: str, start: u64, mut budget: u64, mut walk: Walk) -> Hit fails { Problem } {
-    let state: u64 = 0
+    let state = walk.initial
     let i = start
     let best = Hit { end: start }
     while i < input.len() {

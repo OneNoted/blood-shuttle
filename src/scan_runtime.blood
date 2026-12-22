@@ -25,6 +25,8 @@ pub struct Word {
 }
 
 pub struct Lexer {
+    modes: Vec<str> = ["INITIAL"]
+    effects: Vec<ModeAction> = []
     unused: Vec<str> = []
     dfa: Dfa
     names: Vec<str>
@@ -40,16 +42,25 @@ pub struct Token {
 }
 
 pub fn tokenize(machine: Lexer, text: str, include_skipped: bool) -> Vec<Token> fails { Problem } {
+    let modes = Modes {}
+    let tokens = scan_prefix(machine,text,include_skipped,mut modes)?
+    if !balanced(modes) { fail mode_error(machine,modes) }
+    tokens
+}
+
+fn scan_prefix(machine: Lexer, text: str, include_skipped: bool, mut modes: Modes) -> Vec<Token> fails { Problem } {
     if text.len() > 4194304 { fail Problem { at: 0, why: "input exceeds 4 MiB" } }
     let tokens: Vec<Token> = []
     let i: u64 = 0
     let budget = 8192+text.len()*32
     while i < text.len() {
-        let hit = longest(machine.dfa,text,i,mut budget)?
+        let walk = Walk { initial: active_mode(modes) }
+        let hit = walk_dfa(machine.dfa,text,i,mut budget,mut walk)?
         if hit.token == 0 {
             let scalar = text[i..i+scalar_width(text.byte(i))]
             fail Problem { at: i, why: "no token starts with ${std.json.encode(scalar)}" }
         }
+        if machine.effects.len() > 0 { enter_mode(mut modes,machine.effects[hit.token],i)? }
         if include_skipped || !machine.skipped[hit.token] {
             if tokens.len() >= 262144 { fail Problem { at: i, why: "input exceeds 262144 tokens" } }
             tokens.push(Token { symbol: hit.token, start: i, end: hit.end })

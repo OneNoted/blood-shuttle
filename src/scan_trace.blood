@@ -9,6 +9,7 @@ pub struct Visit {
 }
 
 pub struct Attempt {
+    mode: u64
     start: u64
     end: u64
     symbol: u64
@@ -18,6 +19,7 @@ pub struct Attempt {
 }
 
 pub struct ScanTrace {
+    modes: Vec<str>
     complete: bool = true
     at: u64 = 0
     names: Vec<str>
@@ -25,6 +27,7 @@ pub struct ScanTrace {
 }
 
 struct Walk {
+    initial: u64 = 0
     recording: bool = false
     furthest: u64 = 0
     remaining: u64 = 65536
@@ -33,14 +36,17 @@ struct Walk {
 
 pub fn scan_trace(lexer: Lexer, input: str) -> ScanTrace fails { Problem } {
     if input.len() > 4194304 { fail Problem { at: 0, why: "input exceeds 4 MiB" } }
-    let report = ScanTrace { names: lexer.names.clone() }
+    let modes = Modes {}
+    let report = ScanTrace { modes: lexer.modes.clone(), names: lexer.names.clone() }
     let walk = Walk { recording: true }
     let budget = 8192+input.len()*32
     while report.at < input.len() {
         let start = report.at
+        walk.initial = active_mode(modes)
         walk.furthest = start
         let hit = walk_dfa(lexer.dfa,input,start,mut budget,mut walk)?
         report.attempts.push(Attempt {
+            mode: walk.initial
             start: start
             end: hit.end
             symbol: hit.token
@@ -50,8 +56,10 @@ pub fn scan_trace(lexer: Lexer, input: str) -> ScanTrace fails { Problem } {
         })
         walk.visits = []
         if hit.token == 0 { report.complete = false; break }
+        enter_mode(mut modes,mode_action(lexer,hit.token),start)?
         report.at = hit.end
     }
+    if report.complete && !balanced(modes) { fail mode_error(lexer,modes) }
     report
 }
 

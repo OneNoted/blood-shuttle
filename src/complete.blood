@@ -9,6 +9,7 @@ pub struct Suggestion {
 }
 
 pub struct Completion {
+    mode: str
     offset: u64
     state: u64
     tokens: u64
@@ -18,7 +19,8 @@ pub struct Completion {
 }
 
 fn preserves_prefix(machine: Lexer, text: str, original: Vec<Token>, id: u64) -> bool {
-    let tokens = try { tokenize(machine,text,false)? } catch { _ => return false }
+    let modes = Modes {}
+    let tokens = try { scan_prefix(machine,text,false,mut modes)? } catch { _ => return false }
     if tokens.len() != original.len()+1 || tokens[original.len()].symbol != id { return false }
     for i in 0..original.len() {
         let a = original[i]
@@ -45,16 +47,18 @@ fn verify_insert(mut proposal: Suggestion, machine: Lexer, input: str, tokens: V
 }
 
 pub fn complete(p: Parser, input: str) -> Completion fails { Problem } {
-    let tokens = tokenize(p.lexer,input,false)?
+    let modes = Modes {}
+    let tokens = scan_prefix(p.lexer,input,false,mut modes)?
     let s = begin(p)
     for token in tokens { feed(mut s,input,token)? }
     let ids = expected(s)?
     let state = s.stack.states[s.stack.states.len()-1]
-    let result = Completion { offset: input.len(), state: state, tokens: tokens.len() }
+    let result = Completion { mode: p.lexer.modes[active_mode(modes)], offset: input.len(), state: state, tokens: tokens.len() }
     let samples = spellings(p.lexer)
     let work: u64 = 1048576
     for id in ids {
-        if id == 0 { result.may_end = true; continue }
+        if id == 0 { result.may_end = balanced(modes); continue }
+        if mode_action(p.lexer,id).source != active_mode(modes) { continue }
         let proposal = Suggestion { symbol: id, name: p.grammar.names[id], sample: samples[id] }
         if !result.limited && !verify_insert(mut proposal,p.lexer,input,tokens,mut work) { result.limited = true }
         result.candidates.push(move proposal)
