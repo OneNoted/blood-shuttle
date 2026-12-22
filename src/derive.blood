@@ -1,0 +1,54 @@
+namespace shuttle
+
+@derive(Copy)
+struct Task {
+    symbol: u64
+    route: u64 = 0
+    close: bool = false
+}
+
+struct Derivation {
+    tokens: Vec<u64> = []
+    first: u64 = 0
+    end: u64 = 0
+    steps: u64 = 0
+}
+
+fn target_cost(g: Grammar, costs: Costs, id: u64) -> Yield {
+    let outer = costs.outside[g.rules[id].head]
+    let inner = costs.rules[id]
+    Yield { tokens: outer.tokens+inner.tokens, steps: outer.steps+inner.steps, rule: id }
+}
+
+fn derive_through(g: Grammar, costs: Costs, id: u64) -> Option<Derivation> {
+    let cost = target_cost(g,costs,id)
+    if cost.tokens > 512 || cost.steps > 4096 { return .None }
+    let symbol = g.rules[id].head
+    let route = [Yield { rule: id }]
+    while symbol != g.start {
+        let edge = costs.outside[symbol]
+        route.push(edge)
+        symbol = g.rules[edge.rule].head
+    }
+    let stack = [Task { symbol: g.start, route: route.len() }]
+    let result = Derivation {}
+    loop {
+        let task = stack.pop() ?? break
+        if task.close { result.end = result.tokens.len(); continue }
+        if task.symbol < g.terminals { result.tokens.push(task.symbol); continue }
+        result.steps += 1
+        let edge = if task.route == 0 { costs.inside[task.symbol] } else { route[task.route-1] }
+        if task.route == 1 {
+            result.first = result.tokens.len()
+            stack.push(Task { symbol: 0, close: true })
+        }
+        let body = g.rules[edge.rule].body
+        let i = body.len()
+        while i > 0 {
+            i -= 1
+            let through = if task.route > 1 && edge.slot == i { task.route-1 } else { 0u64 }
+            stack.push(Task { symbol: body[i], route: through })
+        }
+    }
+    .Some(move result)
+}

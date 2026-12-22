@@ -1,0 +1,37 @@
+namespace shuttle
+
+test "Shortest through a production minimizes all sibling yields and outer context" {
+    let g = grammar("s: \"x\" a \"x\" | b; b: a; a: \"x\" a | %empty;")?
+    let costs = yields(g)
+    let recursive = derive_through(g,costs,4) ?? fail Problem { at: 0, why: "missing derivation" }
+    assert recursive.tokens == [1u64] && recursive.first == 0 && recursive.end == 1
+    assert recursive.steps == 4 && costs.inside[g.start].tokens == 0
+    let empty = derive_through(g,costs,5) ?? fail Problem { at: 0, why: "missing derivation" }
+    assert empty.tokens.len() == 0 && empty.steps == 3
+}
+
+test "Repeated sibling symbols contribute once per occurrence and select the first tied slot" {
+    let g = grammar("s: \"(\" a a \")\"; a: \"x\" | \"x\" \"x\";")?
+    let costs = yields(g)
+    let result = derive_through(g,costs,3) ?? fail Problem { at: 0, why: "missing context" }
+    assert result.tokens.len() == 5 && result.steps == 3
+    assert result.first == 1 && result.end == 3
+}
+
+test "Indirect cycles use the shortest finite exit and ignore unreachable alternatives" {
+    let g = grammar("s: a; a: b | \"x\"; b: a; unused: \"a\";")?
+    let costs = yields(g)
+    let path = derive_through(g,costs,4) ?? fail Problem { at: 0, why: "missing cycle exit" }
+    assert path.steps == 4 && path.tokens == [1u64]
+    assert !derive_through(g,costs,5).is_some()
+}
+
+test "Exponential epsilon derivations stop before allocating a tree" {
+    let source = ""
+    for i in 0..38 { source.push("s$i: s${i+1} s${i+1}; ") }
+    source.push("s38: %empty;")
+    let g = grammar(source)?
+    let costs = yields(g)
+    assert !derive_through(g,costs,1).is_some()
+    assert !derive_through(g,costs,39).is_some()
+}

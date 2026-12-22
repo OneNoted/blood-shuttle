@@ -1,0 +1,115 @@
+namespace shuttle
+
+const NO_YIELD: u64 = 1000000000
+
+@derive(Copy)
+struct Yield {
+    tokens: u64 = NO_YIELD
+    steps: u64 = NO_YIELD
+    rule: u64 = 0
+    slot: u64 = 0
+}
+
+struct Costs {
+    inside: Vec<Yield>
+    outside: Vec<Yield>
+    rules: Vec<Yield>
+    used: Vec<bool>
+}
+
+fn cheaper(a: Yield, b: Yield) -> bool {
+    if a.tokens >= NO_YIELD || a.steps >= NO_YIELD { return false }
+    if a.tokens != b.tokens { return a.tokens < b.tokens }
+    if a.steps != b.steps { return a.steps < b.steps }
+    if a.rule != b.rule { return a.rule < b.rule }
+    a.slot < b.slot
+}
+
+fn next_symbol(g: Grammar, costs: Vec<Yield>, done: Vec<bool>) -> u64 {
+    let candidate: u64 = 0
+    for i in g.terminals+1..costs.len() {
+        if done[i] || costs[i].tokens == NO_YIELD { continue }
+        if candidate == 0 || cheaper(costs[i],costs[candidate]) { candidate = i }
+    }
+    candidate
+}
+
+fn visit_inside(g: Grammar, mut costs: Costs) {
+    let uses: Vec<Vec<u64>> = []
+    let pending: Vec<u64> = []
+    let done: Vec<bool> = []
+    for i in 0..g.names.len() {
+        uses.push([])
+        done.push(false)
+        costs.inside.push(if i < g.terminals { Yield { tokens: 1, steps: 0 } } else { Yield {} })
+    }
+    for i in 0..g.rules.len() {
+        let r = g.rules[i]
+        let n: u64 = 0
+        for symbol in r.body {
+            if symbol < g.terminals { continue }
+            n += 1
+            uses[symbol].push(i)
+        }
+        let cost = Yield { tokens: r.body.len()-n, steps: 1, rule: i }
+        pending.push(n)
+        costs.rules.push(cost)
+        if n == 0 && cheaper(cost,costs.inside[r.head]) { costs.inside[r.head] = cost }
+    }
+    loop {
+        let symbol = next_symbol(g,costs.inside,done)
+        if symbol == 0 { break }
+        done[symbol] = true
+        let child = costs.inside[symbol]
+        for id in uses[symbol] {
+            let head = g.rules[id].head
+            pending[id] -= 1
+            costs.rules[id].tokens += child.tokens
+            costs.rules[id].steps += child.steps
+            if pending[id] == 0 && cheaper(costs.rules[id],costs.inside[head]) {
+                costs.inside[head] = costs.rules[id]
+            }
+        }
+    }
+    for i in 0..pending.len() {
+        if pending[i] != 0 { costs.rules[i] = Yield {} }
+    }
+}
+
+fn visit_outside(g: Grammar, mut costs: Costs) {
+    let done: Vec<bool> = []
+    for _ in g.names {
+        costs.outside.push(Yield {})
+        done.push(false)
+    }
+    costs.outside[g.start] = Yield { tokens: 0, steps: 0 }
+    loop {
+        let parent = next_symbol(g,costs.outside,done)
+        if parent == 0 { break }
+        done[parent] = true
+        let outside = costs.outside[parent]
+        for id in g.heads[parent] {
+            let total = costs.rules[id]
+            if total.tokens >= NO_YIELD || total.steps >= NO_YIELD { continue }
+            let r = g.rules[id]
+            for i in 0..r.body.len() {
+                let child = r.body[i]
+                if child < g.terminals || done[child] { continue }
+                let candidate = Yield {
+                    tokens: outside.tokens+total.tokens-costs.inside[child].tokens
+                    steps: outside.steps+total.steps-costs.inside[child].steps
+                    rule: id
+                    slot: i
+                }
+                if cheaper(candidate,costs.outside[child]) { costs.outside[child] = candidate }
+            }
+        }
+    }
+}
+
+fn yields(g: Grammar) -> Costs {
+    let costs = Costs { inside: [], outside: [], rules: [], used: reachable(g) }
+    visit_inside(g,mut costs)
+    visit_outside(g,mut costs)
+    costs
+}
