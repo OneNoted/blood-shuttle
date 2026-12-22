@@ -1,0 +1,75 @@
+namespace shuttle
+
+@derive(Copy)
+struct Edge {
+    low: u64
+    high: u64
+    target: u64
+}
+
+struct State {
+    epsilon: Vec<u64> = []
+    edges: Vec<Edge> = []
+    accept: u64 = 0
+}
+
+struct Nfa {
+    states: Vec<State> = []
+    edge_count: u64 = 0
+}
+
+@derive(Copy)
+struct Fragment {
+    first: u64
+    last: u64
+}
+
+fn new_state(mut nfa: Nfa, at: u64) -> u64 fails { Problem } {
+    let n = nfa.states.len()
+    if n >= 8192 { fail Problem { at: at, why: "lexer exceeds 8192 NFA states" } }
+    nfa.states.push(State {})
+    n
+}
+
+fn consume(mut nfa: Nfa, parts: Vec<Interval>, at: u64) -> Fragment fails { Problem } {
+    if parts.len() == 0 { fail Problem { at: at, why: "pattern cannot match a character" } }
+    nfa.edge_count += parts.len()
+    if nfa.edge_count > 32768 { fail Problem { at: at, why: "lexer exceeds 32768 character transitions" } }
+    let a = new_state(mut nfa,at)?
+    let b = new_state(mut nfa,at)?
+    for item in parts {
+        nfa.states[a].edges.push(Edge { low: item.low, high: item.high, target: b })
+    }
+    Fragment { first: a, last: b }
+}
+
+fn closure(nfa: Nfa, seeds: Vec<u64>) -> Vec<u64> {
+    let seen = Map.new<u64,bool>()
+    let ids: Vec<u64> = []
+    for i in seeds {
+        if seen.lookup(i).is_some() { continue }
+        ids.push(i)
+        seen.insert(i,true)
+    }
+    let cursor: u64 = 0
+    while cursor < ids.len() {
+        let i = ids[cursor]
+        cursor += 1
+        for to in nfa.states[i].epsilon {
+            if seen.lookup(to).is_some() { continue }
+            seen.insert(to,true)
+            ids.push(to)
+        }
+    }
+    ids.sort_by_key(|i: u64| -> u64 { i })
+    ids
+}
+
+fn winner(nfa: Nfa, ids: Vec<u64>) -> u64 {
+    let best: u64 = 0
+    for i in ids {
+        let token = nfa.states[i].accept
+        if token > 0 && (best == 0 || token < best) { best = token }
+    }
+    best
+}
