@@ -1,0 +1,45 @@
+namespace shuttle
+
+test "An event stack evaluates a left-associative expression without recursion" {
+    let parser = compile("%skip S / +/; %token N /[0-9]/; e: e \"-\" N @minus | N @first;")?
+    let cursor = events(parser,"8 - 3 - 1")?
+    let values: Vec<u64> = []
+    let spellings = ""
+    loop {
+        let e = next_event(parser,mut cursor)? ?? break
+        assert e.base+e.width == values.len()
+        if e.rule == 0 {
+            spellings.push(e.text)
+            values.push(if e.name == "N" { e.text.byte(0).to_u64()-48 } else { 0u64 })
+        } else if e.label == "minus" {
+            let b = values.pop() ?? 0u64
+            let _ = values.pop()
+            let a = values.pop() ?? 0u64
+            values.push(a-b)
+        } else { assert e.label == "first" && e.width == 1 }
+    }
+    assert spellings == "8-3-1" && values == [4u64]
+    assert !next_event(parser,mut cursor)?.is_some()
+}
+
+test "Event widths count labeled groups but splice out hidden list nodes" {
+    let p = compile("s: head (\"🐚\" @shell | \"a\" \"b\")* @list; head: %empty @absent;")?
+    let cursor = events(p,"🐚ab🐚")?
+    let labels: Vec<str> = []
+    loop {
+        let e = next_event(p,mut cursor)? ?? break
+        if e.rule == 0 { continue }
+        labels.push(e.label)
+        if e.label == "absent" { assert e.start == e.end && e.width == 0 }
+        if e.label == "shell" { assert e.width == 1 && e.end-e.start == 4 }
+        if e.label == "list" { assert e.width == 5 && e.base == 0 }
+    }
+    assert labels == ["absent","shell","shell","list"]
+    assert cursor.depth == 1
+}
+
+test "Invalid source never delivers a partial semantic stream" {
+    let p = compile("s: \"x\" \";\";")?
+    let rejected = try { let _ = events(p,"x")?; false } catch { Problem { at, why } => at == 1 }
+    assert rejected
+}

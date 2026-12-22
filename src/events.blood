@@ -1,0 +1,63 @@
+namespace shuttle
+
+pub struct Event {
+    symbol: u64
+    name: str
+    rule: u64
+    label: str
+    text: str
+    start: u64
+    end: u64
+    width: u64
+    base: u64
+}
+
+pub struct Events {
+    tree: Tree
+    source: str
+    index: u64 = 0
+    depth: u64 = 0
+}
+
+pub fn events(p: Parser, source: str) -> Events fails { Problem } {
+    let tree = flatten(p.grammar,parse(p,source)?)
+    Events { tree: move tree, source: source.clone() }
+}
+
+pub fn next_event(p: Parser, mut cursor: Events) -> Option<Event> fails { Problem } {
+    if cursor.index >= cursor.tree.nodes.len() { return .None }
+    let node = cursor.tree.nodes[cursor.index]
+    let width = node.children.len()
+    if width > cursor.depth || node.symbol >= p.grammar.names.len() || node.rule >= p.grammar.rules.len() {
+        fail Problem { at: node.start, why: "invalid reduction event" }
+    }
+    let base = cursor.depth-width
+    let leaf = node.rule == 0
+    let event = Event {
+        symbol: node.symbol
+        name: p.grammar.names[node.symbol]
+        rule: node.rule
+        label: if leaf { "" } else { p.grammar.rules[node.rule].label.clone() }
+        text: if leaf { cursor.source[node.start..node.end] } else { "" }
+        start: node.start
+        end: node.end
+        width: width
+        base: base
+    }
+    cursor.depth = base+1
+    cursor.index += 1
+    .Some(move event)
+}
+
+pub fn event_json(p: Parser, source: str) -> str fails { Problem } {
+    let cursor = events(p,source)?
+    let out = "["
+    loop {
+        let event = next_event(p,mut cursor)? ?? break
+        if out.len() > 1 { out.push(",") }
+        out.push(std.json.encode(event))
+        if out.len() > 33554432 { fail Problem { at: event.start, why: "event output exceeds 32 MiB" } }
+    }
+    out.push("]")
+    out
+}

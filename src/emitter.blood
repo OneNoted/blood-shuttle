@@ -10,7 +10,7 @@ fn append_runtime(mut result: str, file: str, source: str) fails { Problem } {
 fn runtime_source() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let result = "namespace parser\n"
     for module in ["source","modes","scan_runtime","scan_trace","match","machine","simulate","session","trace","spell","complete",
-                   "edits","search","repair","parser","project","render","unpack","image_modes","load"] {
+                   "edits","search","repair","parser","project","events","render","unpack","image_modes","load"] {
         let path = "src/${module}.blood"
         append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
     }
