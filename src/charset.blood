@@ -1,0 +1,95 @@
+namespace shuttle
+
+struct Pattern {
+    body: str
+    pos: u64 = 0
+    base: u64 = 0
+}
+
+fn has(p: Pattern, c: u8) -> bool { p.pos < p.body.len() && p.body.byte(p.pos) == c }
+
+fn take(mut p: Pattern, c: u8) -> bool {
+    if !has(p,c) { return false }
+    p.pos += 1
+    true
+}
+
+fn bad_pattern(p: Pattern, why: str) -> Problem {
+    Problem { at: p.base+p.pos, why: why.clone() }
+}
+
+fn hex_scalar(mut p: Pattern, unicode: bool) -> u64 fails { Problem } {
+    if unicode && !take(mut p,'{') { fail bad_pattern(p,"expected { after \\u") }
+    let i = p.pos
+    let value: u64 = 0
+    let limit = if unicode { 6u64 } else { 2u64 }
+    while p.pos < p.body.len() && p.pos-i < limit {
+        let c = p.body.byte(p.pos)
+        let d: u64 = 0
+        if digit(c) { d = c.to_u64()-48 }
+        else if c >= 'A' && c <= 'F' { d = c.to_u64()-55 }
+        else if c >= 'a' && c <= 'f' { d = c.to_u64()-87 }
+        else { break }
+        value = value*16+d
+        p.pos += 1
+    }
+    if unicode {
+        if i == p.pos || !take(mut p,'}') { fail bad_pattern(p,"expected one to six hex digits and }") }
+    } else if p.pos-i != 2 { fail bad_pattern(p,"expected two hex digits") }
+    if value > LAST_SCALAR || (value >= 55296 && value <= 57343) {
+        fail Problem { at: p.base+i, why: "invalid Unicode scalar" }
+    }
+    value
+}
+
+fn class_atom(mut p: Pattern) -> Vec<Interval> fails { Problem } {
+    if p.pos >= p.body.len() { fail bad_pattern(p,"expected a character") }
+    if !take(mut p,92) {
+        let code = scalar(p.body,p.pos)
+        p.pos += scalar_width(p.body.byte(p.pos))
+        return point(code)
+    }
+    if p.pos == p.body.len() { fail bad_pattern(p,"incomplete escape") }
+    let c = p.body.byte(p.pos)
+    if c >= 128 { fail bad_pattern(p,"unexpected escape before Unicode character") }
+    p.pos += 1
+    if c == 'x' || c == 'u' { return point(hex_scalar(mut p,c == 'u')?) }
+    if c == 'n' { return point(10) }
+    if c == 't' { return point(9) }
+    if c == 'r' { return point(13) }
+    if c == 'f' { return point(12) }
+    if c == '0' { return point(0) }
+    let items = shorthand(c)
+    if items.len() > 0 { return items }
+    if letter(c) || digit(c) { fail Problem { at: p.base+p.pos-2, why: "unsupported pattern escape" } }
+    point(c.to_u64())
+}
+
+fn character_class(mut p: Pattern) -> Vec<Interval> fails { Problem } {
+    let begin = p.base+p.pos
+    if !take(mut p,'[') { return class_atom(mut p)? }
+    let negated = take(mut p,'^')
+    let items: Vec<Interval> = []
+    while !has(p,']') {
+        if p.pos == p.body.len() { fail Problem { at: begin, why: "unterminated character class" } }
+        let first = class_atom(mut p)?
+        if has(p,'-') && p.pos+1 < p.body.len() && p.body.byte(p.pos+1) != ']' {
+            let at = p.base+p.pos
+            p.pos += 1
+            let last = class_atom(mut p)?
+            if first.len() != 1 || last.len() != 1 || first[0].low != first[0].high || last[0].low != last[0].high {
+                fail Problem { at: at, why: "range endpoints must be single characters" }
+            }
+            if last[0].low < first[0].low { fail Problem { at: at, why: "reversed character range" } }
+            items.push(span(first[0].low,last[0].low))
+        } else {
+            for part in first { items.push(part) }
+        }
+        if items.len() > 4096 { fail bad_pattern(p,"character class too large") }
+    }
+    p.pos += 1
+    if items.len() == 0 { fail Problem { at: begin, why: "empty character class" } }
+    let spans = merge_spans(mut items)
+    if negated { return invert(spans) }
+    spans
+}

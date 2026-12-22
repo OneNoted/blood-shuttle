@@ -1,0 +1,29 @@
+namespace shuttle
+
+fn ranges(text: str) -> Vec<Interval> fails { Problem } {
+    let p = Pattern { body: text.clone() }
+    character_class(mut p)?
+}
+
+test "Overlapping and adjacent character intervals normalize" {
+    let a = ranges("[f-sa-gp-z_0-9\\d]")?
+    assert a.len() == 3 && a[0].low == 48 && a[1].high == 95 && a[2].low == 97 && a[2].high == 122
+    let b = ranges("[^\\x00-\\x7f]")?
+    assert b.len() == 1 && b[0].low == 128 && b[0].high == LAST_SCALAR
+}
+
+test "Escaped class operators, Unicode shorthands and end hyphens" {
+    let a = ranges("[\\]\\-a-]")?
+    assert a.len() == 3 && a[0].low == 45 && a[1].low == 93
+    let b = ranges("[α-ω\\u{1f342}]")?
+    assert b.len() == 2 && b[0].low == 945 && b[0].high == 969 && b[1].low == 127810
+    assert ranges("\\W")?.len() == 5
+    assert ranges("[^\\D]")?[0].low == 48
+}
+
+test "Reject inverted ranges and invalid scalars" {
+    for s in ["[a","[]","[z-a]","[a-\\d]","[\\w-x]","\\1","\\x9","\\u{}","\\u{D800}","\\u{110000}"] {
+        let bad = try { let _ = ranges(s)?; false } catch { Problem { at, why } => at <= s.len() && why != "" }
+        assert bad
+    }
+}
