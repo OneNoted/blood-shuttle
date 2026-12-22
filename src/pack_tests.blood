@@ -20,7 +20,7 @@ test "Reject non-minimal, invalid, oversized and truncated integers" {
 test "Source-safe parser symbols preserve UTF-8 and quoted literals" {
     let p = compile("%skip S /\\s+/; start: \"🍂\" \"\\\"\" \"\$name\" \"\\\\\" @value;")?
     let data = ""
-    pack_symbols(mut data,p)
+    pack_symbols(mut data,p.grammar,p.lexer.skipped)
     assert !data.contains("\"") && !data.contains("\\") && !data.contains("$")
     let r = Reader { data: data }
     let restored = read_symbols(mut r)?

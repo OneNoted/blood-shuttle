@@ -1,0 +1,33 @@
+namespace shuttle
+
+test "A grammar image retains competing reductions without including a parse table" {
+    let p = context_free("s: s s @join | \"🍫\" @square;")?
+    let data = pack_general(p)?
+    assert data.starts_with("SG1") && !data.contains("🍫")
+    let fresh = unpack_general(data)?
+    assert fresh.grammar.heads == p.grammar.heads && fresh.grammar.rules == p.grammar.rules
+    let input = "🍫🍫🍫"
+    assert parse_forest(fresh,input)? == parse_forest(p,input)?
+    assert try { let _ = unpack(data)?; false } catch { _ => true }
+}
+
+test "Mode-aware grammar images round trip and reject truncation or stray bytes" {
+    let p = context_free("%token A /a/ %push F; %mode F; %token B /b/ %pop; s: A B;")?
+    let data = pack_general(p)?
+    assert data.starts_with("SG2")
+    let fresh = unpack_general(data)?
+    assert fresh.lexer.effects == p.lexer.effects && fresh.lexer.modes == p.lexer.modes
+    assert chart_report(p,"ab")? == chart_report(fresh,"ab")?
+    for i in 0..data.len() {
+        assert try { let _ = unpack_general(data[0..i])?; false } catch { _ => true }
+    }
+    assert try { let _ = unpack_general("${data}A")?; false } catch { _ => true }
+}
+
+test "Deterministic and generalized images share symbol and scanner records only" {
+    let grammar = "s: \"x\";"
+    let general = pack_general(context_free(grammar)?)?
+    let regular = pack(compile(grammar)?)?
+    assert regular.len() > general.len() && regular[3..general.len()] == general[3..general.len()]
+    assert try { let _ = unpack_general(regular)?; false } catch { _ => true }
+}

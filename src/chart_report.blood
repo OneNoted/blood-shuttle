@@ -1,10 +1,5 @@
 namespace shuttle
 
-pub struct ContextFree {
-    grammar: Grammar
-    lexer: Lexer
-}
-
 pub struct ChartPoint {
     offset: u64
     items: u64
