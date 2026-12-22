@@ -403,3 +403,14 @@ mise run neovim
 ```
 
 The second test needs a recent Neovim with LSP support and runs headlessly without writing changes to the example.
+
+## Format and complete grammars
+
+```sh
+mise run run -- format examples/operators.shuttle
+mise run format
+```
+
+The first command prints a formatted grammar to stdout. The second runs the formatting and editor integration tests. Redirect to a different file to keep the input intact.
+
+The language server offers formatting, code folding, semantic highlighting and grammar completion. For example, enter `%parser l` to see the LR choices. In a partially written rule, type `%li` for the separated list forms. Identifier suggestions use visible declarations and distinguish modes, tokens, productions and callbacks. See [0.19.0](docs/releases/v0.19.0.md) for examples and limits.
