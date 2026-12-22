@@ -1,0 +1,73 @@
+namespace shuttle
+
+struct InspectorRow {
+    parent: u64
+    via: u64
+    items: Vec<Dotted>
+    actions: Vec<Decision>
+}
+
+struct Relation {
+    symbol: u64
+    nullable: bool
+    first: Vec<u64> = []
+    follow: Vec<u64> = []
+}
+
+struct Explorer {
+    grammar: WebGrammar
+    definitions: Vec<Declaration>
+    states: Vec<InspectorRow>
+    relations: Vec<Relation>
+}
+
+fn relations(g: Grammar) -> Vec<Relation> {
+    let a = first_follow(g)
+    let result: Vec<Relation> = []
+    for id in g.terminals+1..g.names.len() {
+        let row = Relation { symbol: id, nullable: a.nullable[id] }
+        for i in 0..g.terminals {
+            if member(a.first[id],i) { row.first.push(i) }
+            if member(a.follow[id],i) { row.follow.push(i) }
+        }
+        result.push(move row)
+    }
+    result
+}
+
+fn inspector_rows(p: Parser, pool: Collection) -> Vec<InspectorRow> fails { Problem } {
+    if pool.total > 32768 || p.table.entries > 65536 || p.table.resolutions.len() > 16384 {
+        fail Problem { at: 0, why: "explorer table too large, use web for the compact browser image" }
+    }
+    let checks: u64 = 0
+    let entries: u64 = 0
+    let cursor: u64 = 0
+    let rows: Vec<InspectorRow> = []
+    for i in 0..pool.states.len() {
+        let state = pool.states[i]
+        checks += state.lookahead.len()*p.grammar.terminals
+        if checks > 4194304 { fail Problem { at: 0, why: "explorer lookahead budget exceeded" } }
+        let row = export_state(p.grammar,state,p.table,i,mut cursor)
+        for item in row.items { entries += item.lookahead.len() }
+        if entries > 262144 { fail Problem { at: 0, why: "explorer has too many lookahead entries" } }
+        rows.push(InspectorRow {
+            parent: state.parent
+            via: state.via
+            items: move row.items
+            actions: move row.actions
+        })
+    }
+    rows
+}
+
+fn explorer(source: str) -> Explorer fails { Problem } {
+    let spec = specification(source)?
+    let build = compile_machine(spec)?
+    let states = inspector_rows(build.parser,build.pool)?
+    Explorer {
+        grammar: web_metadata(source,spec,build.parser)
+        definitions: outline(source)?
+        states: move states
+        relations: relations(build.parser.grammar)
+    }
+}

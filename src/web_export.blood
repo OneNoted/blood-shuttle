@@ -17,6 +17,10 @@ struct WebGrammar {
 fn web_grammar(source: str) -> WebGrammar fails { Problem } {
     let spec = specification(source)?
     let p = compile_spec(spec)?
+    web_metadata(source,spec,p)
+}
+
+fn web_metadata(source: str, spec: Specification, p: Parser) -> WebGrammar {
     let offsets: Vec<u64> = [0]
     for declaration in spec.tokens { offsets.push(declaration.at) }
     let visible: Vec<bool> = []

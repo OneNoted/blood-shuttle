@@ -16,6 +16,7 @@ fn grammar_commands() -> Vec<Command> {
         command("samples","Target each production with a shortest sentence"),
         command("hooks","Inspect semantic callbacks and child counts"),
         command("web","Export a browser runtime image and source metadata"),
+        command("explore","Include LR items, decisions, sets and declaration spans"),
         command("emit","Write a standalone Blood library to stdout"),
         command("emit-cli","Include parser.main for file processing"),
         command("emit-fold","Write a parser library with typed semantic dispatch"),

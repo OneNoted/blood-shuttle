@@ -1,0 +1,29 @@
+namespace shuttle
+
+test "Explorer rows, projected grammar and analysis sets agree with separate commands" {
+    provide { std.sys.SystemFs } {
+        for name in ["operators","postcard","shuttle"] {
+            let source = std.sys.Fs.read_text("examples/$name.shuttle")?
+            let report = explorer(source)?
+            let p = compile(source)?
+            assert std.json.encode(report.grammar) == std.json.encode(web_grammar(source)?)
+            assert report.states.len() == p.table.rows.len()
+            for i in 0..report.states.len() {
+                let row = report.states[i]
+                assert row.items.len() > 0 && row.actions.len() == p.table.rows[i].len()
+                if i > 0 { assert row.parent < i && row.via != 0 }
+                for j in 0..row.actions.len() {
+                    let entry = p.table.rows[i][j]
+                    assert row.actions[j].operation == decision(entry).operation && row.actions[j].target == entry.target
+                }
+            }
+            let expected = sets(p.grammar)
+            for i in 0..expected.len() {
+                let rel = report.relations[i]
+                let first: Vec<str> = []
+                for id in rel.first { first.push(p.grammar.names[id]) }
+                assert first == expected[i].first && rel.nullable == expected[i].nullable
+            }
+        }
+    }
+}

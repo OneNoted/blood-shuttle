@@ -5,9 +5,19 @@ pub fn compile(text: str) -> Parser fails { Problem } {
 }
 
 fn compile_spec(spec: Specification) -> Parser fails { Problem } {
+    compile_machine(spec)?.parser
+}
+
+struct CompiledMachine {
+    parser: Parser
+    pool: Collection
+}
+
+fn compile_machine(spec: Specification) -> CompiledMachine fails { Problem } {
     let grammar = build_grammar(spec)?
     let scanner = build_lexer(spec)?
     let build = construct(grammar,first_follow(grammar),algorithm(spec))?
     if build.table.conflicts.len() != 0 { fail conflict_problem(grammar,build.pool,build.table) }
-    Parser { grammar: move grammar, lexer: move scanner, table: move build.table }
+    let parser = Parser { grammar: move grammar, lexer: move scanner, table: move build.table }
+    CompiledMachine { parser: move parser, pool: move build.pool }
 }
