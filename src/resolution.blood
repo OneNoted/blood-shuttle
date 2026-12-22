@@ -1,0 +1,36 @@
+namespace shuttle
+
+fn settle(g: Grammar, state: u64, choices: Vec<Action>) -> Option<Resolution> {
+    if g.ranks.len() == 0 || choices.len() != 2 { return .None }
+    let shift = choices[0]
+    let reduce = choices[1]
+    if shift.kind != SHIFT || reduce.kind != REDUCE { return .None }
+    let token = g.ranks[shift.symbol]
+    let rule = g.rules[reduce.target].rank
+    if token.level == 0 || rule.level == 0 { return .None }
+    let resolution = Resolution {
+        state: state
+        symbol: shift.symbol
+        shift: shift.target
+        rule: reduce.target
+        token_level: token.level
+        rule_level: rule.level
+    }
+    if token.level > rule.level {
+        resolution.operation = "shift"
+        resolution.reason = "higher token precedence"
+    } else if token.level < rule.level {
+        resolution.operation = "reduce"
+        resolution.reason = "higher production precedence"
+    } else if token.direction == LEFT {
+        resolution.operation = "reduce"
+        resolution.reason = "left associative"
+    } else if token.direction == RIGHT {
+        resolution.operation = "shift"
+        resolution.reason = "right associative"
+    } else if token.direction == NONASSOC {
+        resolution.operation = "reject"
+        resolution.reason = "nonassociative"
+    } else { return .None }
+    .Some(resolution)
+}

@@ -11,7 +11,7 @@ fn conflict_kind(candidates: Vec<Action>) -> str {
     if move { "shift/reduce" } else { "reduce/reduce" }
 }
 
-fn table_row(mut table: Table, mut items: Vec<Action>) fails { Problem } {
+fn table_row(g: Grammar, mut table: Table, mut items: Vec<Action>) fails { Problem } {
     let state = table.rows.len()
     items.sort_by_key(|a: Action| -> u64 { action_key(a) })
     let row: Vec<Action> = []
@@ -22,8 +22,14 @@ fn table_row(mut table: Table, mut items: Vec<Action>) fails { Problem } {
         i += 1
         while i < items.len() && items[i].symbol == first.symbol { i += 1 }
         if i == start+1 { row.push(first); continue }
-        if table.conflicts.len() == 4096 { fail Problem { at: 0, why: "more than 4096 parser conflicts" } }
         let choices = items.slice(start,i)
+        if settle(g,state,choices) is .Some(decision) {
+            if decision.operation == "shift" { row.push(choices[0]) }
+            if decision.operation == "reduce" { row.push(choices[1]) }
+            table.resolutions.push(decision)
+            continue
+        }
+        if table.conflicts.len() == 4096 { fail Problem { at: 0, why: "more than 4096 parser conflicts" } }
         let kind = conflict_kind(choices)
         table.conflicts.push(Conflict { state: state, symbol: first.symbol, choices: move choices, kind: kind })
     }
@@ -61,7 +67,7 @@ fn lr_table(g: Grammar, collection: Collection, analysis: Analysis) -> Table fai
                 offer(mut items,mut total,Action { symbol: token, kind: REDUCE, target: item.rule },rule.at)?
             }
         }
-        table_row(mut table,mut items)?
+        table_row(g,mut table,mut items)?
     }
     table
 }

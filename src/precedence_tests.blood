@@ -21,3 +21,41 @@ test "Precedence references validate literals, names, aliases and token kinds" {
         assert rejected
     }
 }
+
+fn operators() -> Parser fails { Problem } {
+    compile("%parser lalr; %nonassoc \"<\"; %left \"+\"; %left \"*\"; %precedence NEG; %right \"^\"; e: e \"<\" e @lt | e \"+\" e @add | e \"*\" e @mul | e \"^\" e @power | \"-\" e %prec NEG @minus | \"x\" @x;")?
+}
+
+fn reductions(p: Parser, text: str) -> Vec<str> fails { Problem } {
+    let labels: Vec<str> = []
+    let tree = parse(p,text)?
+    for node in tree.nodes {
+        if node.rule != 0 { labels.push(p.grammar.rules[node.rule].label) }
+    }
+    labels
+}
+
+test "Declared levels bind unary minus below power and above multiplication" {
+    let p = operators()?
+    assert p.table.resolutions.len() == 20
+    assert reductions(p,"-x^x*x+x")? == ["x","x","power","minus","x","mul","x","add"]
+    assert reductions(p,"x+x+x")? == ["x","x","add","x","add"]
+    assert reductions(p,"x^x^x")? == ["x","x","x","power","power"]
+}
+
+test "Nonassociative ties remain errors in packed and native tables" {
+    let p = operators()?
+    let q = unpack(pack(p)?)?
+    assert reductions(q,"x+x<x*x")? == ["x","x","add","x","x","mul","lt"]
+    let native = try { let _ = parse(p,"x<x<x")?; false } catch { Problem { at, why } => at == 3 }
+    let packed = try { let _ = parse(q,"x<x<x")?; false } catch { Problem { at, why } => at == 3 }
+    assert native && packed
+}
+
+test "Unranked tokens, precedence-only ties and multiple reductions stay unresolved" {
+    let g = grammar("%precedence \"+\"; e: e \"+\" e | e \"*\" e | \"x\";")?
+    assert slr(g,lr0(g)?)?.conflicts.len() == 4
+    let h = grammar("%left \"x\"; s: a \"x\" | b \"x\" | \"x\"; a: %empty %prec \"x\"; b: %empty %prec \"x\";")?
+    let t = slr(h,lr0(h)?)?
+    assert t.resolutions.len() == 0 && t.conflicts[0].choices.len() == 3
+}

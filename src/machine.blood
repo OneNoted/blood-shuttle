@@ -44,7 +44,19 @@ struct Conflict {
     kind: str
 }
 
+struct Resolution {
+    state: u64
+    symbol: u64
+    shift: u64
+    rule: u64
+    token_level: u64
+    rule_level: u64
+    operation: str = ""
+    reason: str = ""
+}
+
 struct Table {
+    resolutions: Vec<Resolution> = []
     rows: Vec<Vec<Action>> = []
     entries: u64 = 0
     conflicts: Vec<Conflict> = []
