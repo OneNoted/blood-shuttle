@@ -1,24 +1,5 @@
 namespace shuttle
 
-struct Issue {
-    range: Range16
-    message: str
-    code: str
-    source: str = "Shuttle"
-    severity: u64 = 1
-}
-
-fn problem_range(map: Coordinates, at: u64) -> Range16 fails { Problem } {
-    let pos = if at > map.text.len() { map.text.len() } else { at }
-    while pos > 0 && !boundary(map.text,pos) { pos -= 1 }
-    if pos > 0 && pos < map.text.len() && map.text.byte(pos-1) == 13 && map.text.byte(pos) == 10 { pos -= 1 }
-    let end = pos
-    if end < map.text.len() && map.text.byte(pos) != 13 && map.text.byte(pos) != 10 {
-        end += scalar_width(map.text.byte(pos))
-    }
-    editor_range(map,pos,end)?
-}
-
 fn defined_binding(binding: Binding) -> bool {
     if binding.kind == "literal" || (binding.kind == "mode" && binding.name == "INITIAL") { return true }
     for item in binding.sites { if item.role == "definition" { return true } }
@@ -47,12 +28,6 @@ fn issues(doc: Buffer) -> Vec<Issue> fails { Problem } {
         }
     }
     result
-}
-
-fn publish_diagnostics(uri: str, version: str, items: Vec<Issue>) -> str {
-    let info = if version == "" { "" } else { "\"version\":$version," }
-    let params = "{${info}\"uri\":${std.json.encode(uri)},\"diagnostics\":${std.json.encode(items)}}"
-    "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":$params}"
 }
 
 fn diagnose_buffer(doc: Buffer) -> str fails { Problem } {

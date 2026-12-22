@@ -1,33 +1,5 @@
 namespace shuttle
 
-struct TextIdentifier {
-    uri: str
-}
-
-struct VersionedText {
-    uri: str
-    version: i64
-}
-
-struct FullText {
-    uri: str
-    version: i64
-    text: str
-}
-
-struct OpenParams {
-    textDocument: FullText
-}
-
-struct ChangeParams {
-    textDocument: VersionedText
-    contentChanges: Vec<ContentChange>
-}
-
-struct TextParams {
-    textDocument: TextIdentifier
-}
-
 fn sync_event(mut ws: Workspace, method: str, params: str) -> str fails { Problem } {
     if method == "textDocument/didOpen" {
         let packet = std.json.decode<OpenParams>(params) ?? fail Problem { at: 0, why: "invalid didOpen parameters" }
@@ -48,9 +20,4 @@ fn sync_event(mut ws: Workspace, method: str, params: str) -> str fails { Proble
         return publish_diagnostics(uri,"",[])
     }
     ""
-}
-
-fn log_event(message: str) -> str {
-    let params = "{\"type\":1,\"message\":${std.json.encode(message)}}"
-    "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":$params}"
 }

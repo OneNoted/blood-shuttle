@@ -16,11 +16,6 @@ struct Workspace {
     buffers: Vec<Buffer> = []
 }
 
-struct ContentChange {
-    range: Option<Range16> = .None
-    text: str
-}
-
 fn buffer_id(ws: Workspace, uri: str) -> Option<u64> {
     for i in 0..ws.buffers.len() {
         if ws.buffers[i].uri == uri { return .Some(i) }

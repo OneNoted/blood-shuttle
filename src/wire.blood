@@ -1,0 +1,105 @@
+namespace shuttle
+
+struct Envelope {
+    jsonrpc: str
+    method: str
+    params: Option<std.json.Value>
+}
+
+fn rpc_error(id: str, code: i64, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}"
+}
+
+fn response(id: str, payload: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$payload}"
+}
+
+struct ContentChange {
+    range: Option<Range16> = .None
+    text: str
+}
+
+struct TextIdentifier {
+    uri: str
+}
+
+struct VersionedText {
+    uri: str
+    version: i64
+}
+
+struct FullText {
+    uri: str
+    version: i64
+    text: str
+}
+
+struct OpenParams {
+    textDocument: FullText
+}
+
+struct ChangeParams {
+    textDocument: VersionedText
+    contentChanges: Vec<ContentChange>
+}
+
+struct TextParams {
+    textDocument: TextIdentifier
+}
+
+struct Issue {
+    range: Range16
+    message: str
+    code: str
+    source: str = "Shuttle"
+    severity: u64 = 1
+}
+
+fn problem_range(map: Coordinates, at: u64) -> Range16 fails { Problem } {
+    let pos = if at > map.text.len() { map.text.len() } else { at }
+    while pos > 0 && !boundary(map.text,pos) { pos -= 1 }
+    if pos > 0 && pos < map.text.len() && map.text.byte(pos-1) == 13 && map.text.byte(pos) == 10 { pos -= 1 }
+    let end = pos
+    if end < map.text.len() && map.text.byte(pos) != 13 && map.text.byte(pos) != 10 {
+        end += scalar_width(map.text.byte(pos))
+    }
+    editor_range(map,pos,end)?
+}
+
+fn publish_diagnostics(uri: str, version: str, items: Vec<Issue>) -> str {
+    let info = if version == "" { "" } else { "\"version\":$version," }
+    let params = "{${info}\"uri\":${std.json.encode(uri)},\"diagnostics\":${std.json.encode(items)}}"
+    "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":$params}"
+}
+
+fn log_event(message: str) -> str {
+    let params = "{\"type\":1,\"message\":${std.json.encode(message)}}"
+    "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":$params}"
+}
+
+struct WireFailure {
+    code: i64
+    message: str
+}
+
+struct WirePacket {
+    method: str
+    params: str
+    id: Option<str> = .None
+}
+
+fn wire_packet(body: str) -> WirePacket fails { WireFailure } {
+    let packet = std.json.decode<std.json.Value>(body) ?? fail WireFailure { code: -32700, message: "invalid JSON" }
+    let envelope = std.json.decode<Envelope>(body) ?? fail WireFailure { code: -32600, message: "invalid request" }
+    if envelope.jsonrpc != "2.0" { fail WireFailure { code: -32600, message: "expected JSON-RPC 2.0" } }
+    let params = std.json.encode(envelope.params)
+    let request = WirePacket { method: envelope.method, params: params }
+    let id = packet.get("id") ?? return request
+    let raw = std.json.encode(id)
+    if !(id is .Str) {
+        let n = std.json.decode<i64>(raw) ?? fail WireFailure { code: -32600, message: "invalid request id" }
+        if n < -2147483648 || n > 2147483647 { fail WireFailure { code: -32600, message: "request id out of range" } }
+    }
+    request.id = .Some(raw)
+    request
+}

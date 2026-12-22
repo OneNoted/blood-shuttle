@@ -7,20 +7,6 @@ struct LanguageServer {
     exited: bool = false
 }
 
-struct Envelope {
-    jsonrpc: str
-    method: str
-    params: Option<std.json.Value>
-}
-
-fn rpc_error(id: str, code: i64, message: str) -> str {
-    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}"
-}
-
-fn response(id: str, payload: str) -> str {
-    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$payload}"
-}
-
 fn capabilities() -> str {
     let providers = "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true"
     providers.push(",\"renameProvider\":{\"prepareProvider\":true}")
@@ -60,17 +46,11 @@ fn handle_event(mut server: LanguageServer, method: str, params: str) -> str {
 }
 
 fn rpc(mut server: LanguageServer, body: str) -> str {
-    let packet = std.json.decode<std.json.Value>(body) ?? return rpc_error("null",-32700,"invalid JSON")
-    let envelope = std.json.decode<Envelope>(body) ?? return rpc_error("null",-32600,"invalid request")
-    if envelope.jsonrpc != "2.0" { return rpc_error("null",-32600,"expected JSON-RPC 2.0") }
-    let params = std.json.encode(envelope.params)
-    let id = packet.get("id") ?? return handle_event(mut server,envelope.method,params)
-    let raw = std.json.encode(id)
-    if !(id is .Str) {
-        let n = std.json.decode<i64>(raw) ?? return rpc_error("null",-32600,"invalid request id")
-        if n < -2147483648 || n > 2147483647 { return rpc_error("null",-32600,"request id out of range") }
+    let packet = try { wire_packet(body)? } catch {
+        WireFailure { code, message } => return rpc_error("null",code,message)
     }
-    handle_request(mut server,raw,envelope.method,params)
+    let id = packet.id ?? return handle_event(mut server,packet.method,packet.params)
+    handle_request(mut server,id,packet.method,packet.params)
 }
 
 fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
