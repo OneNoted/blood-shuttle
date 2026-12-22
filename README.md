@@ -118,7 +118,7 @@ mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- va
 mise run generated
 ```
 
-The generated entry point `parser.main` accepts `lex`, `all`, `scan-trace`, `parse`, `tree`, `flat`, `trace`, `complete`, `repair` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+The generated entry point `parser.main` accepts `lex`, `all`, `scan-trace`, `parse`, `tree`, `flat`, `trace`, `complete`, `repair` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use a distinct `--namespace NAME` for each generated parser sharing a package.
 
 ```blood
 namespace cues
@@ -451,3 +451,16 @@ mise run weighted
 ```
 
 **best** returns the lowest-cost trees first. Each callback label can carry a nonnegative integer penalty, charged once per occurrence. Unlisted labels cost zero. Smaller trees win ties. Read each answer's `charges` to see which rules contributed. With no profile the command returns the smallest trees, including finite readings of cyclic grammars. [0.22.0](docs/releases/v0.22.0.md) covers ranking and limits.
+
+## Ship a standalone generalized parser
+
+```sh
+mkdir -p build
+mise run run -- emit-general --compact examples/attachment.shuttle > build/reading.blood
+mise run run -- emit-general-cli --namespace sentence examples/attachment.shuttle > build/sentence.blood
+mise run readings
+mise run readings -- examples/platform.txt examples/attach-to-noun.json
+mise run general
+```
+
+The [worked consumer](examples/readings.blood.in) loads two generated libraries together. A typed callback for each attachment records whether it modifies a noun or a verb. A separate generated JSON parser checks the returned document. [0.23.0](docs/releases/v0.23.0.md) covers module naming, shared callback stubs, CLI options and verification.
