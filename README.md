@@ -106,7 +106,7 @@ mise exec -- sh -c 'cd build/route && transfusion check && transfusion run -- va
 mise run generated
 ```
 
-The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
+The generated entry point `parser.main` accepts `lex`, `all`, `parse`, `tree`, `flat`, `trace`, `complete` or `validate` followed by a filename. For library use, omit the CLI by running `mise run run -- emit examples/pulse.shuttle > build/pulse.blood`. Place that file under your own package’s source directory. Use one generated namespace per package.
 
 ```blood
 namespace cues
@@ -183,3 +183,19 @@ diff -u src/embedded.blood build/reader.blood
 ```
 
 To add syntax, update the seed reader, the language grammar and the tree bindings together. See [0.7.0](docs/releases/v0.7.0.md) for the bootstrap procedure.
+
+## Push tokens and suggest completions
+
+```sh
+mise run run -- suggest examples/pulse.shuttle 'at 12:00 '
+mise run run -- trace examples/pulse.shuttle examples/dawn.pulse
+mise run prefix
+```
+
+**suggest** takes inline text. **complete** reads a file. Both expect a prefix ending at a token boundary. Check `may_end` for legal EOF and `verified` before using a candidate’s `insert` text. A sample alone describes a token in isolation. Verification stops after 1 MiB of cumulative rescanning and sets `limited`. A syntactically valid next token need not lead to an accepted document.
+
+**trace** returns committed actions with input positions, state transitions and post-action stack depths. It reports syntactic rejection in JSON with `accepted: false`. Lexical and resource errors exit with status 2. Use **validate** for scripts that need failure status on rejected syntax.
+
+In generated libraries, call `parser.begin(p)`, then `parser.feed(mut session,input,token)?` for each visible token from `parser.tokenize(p.lexer,input,false)?` or your own tokenizer. Use the same input or an append-only extension, visible terminal IDs, and monotone nonempty half-open UTF-8 byte ranges. Custom tokens are trusted for their kind. `parser.expected(session)?` returns the allowed terminal IDs including zero for EOF. Call `parser.finish(mut session,input)?` for the tree. A failed push or premature EOF leaves the session available for retry. A successful finish closes it.
+
+[0.8.0](docs/releases/v0.8.0.md) covers lookahead correction and independent trace checks.
