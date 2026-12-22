@@ -361,3 +361,18 @@ console.log(result.tree, result.steps, result.expected)
 ```
 
 Reuse the instance for successive inputs. `load` validates the numeric image and metadata. The return value from `parse` includes visible and skipped tokens, committed parser actions, a postorder tree on success and a source-located error on failure. Expected terminals describe grammar viability after a complete prefix or at the first syntax error. Check `predictionError` when the prediction budget is exhausted. The browser runtime does not insert missing tokens. See the [numeric ABI](docs/wasm.md) and [release notes](docs/releases/v0.15.0.md).
+
+## Navigate grammar source
+
+```sh
+mise run run -- bindings examples/operators.shuttle
+mise run run -- lookup examples/operators.shuttle 40
+mkdir -p build
+mise run run -- rename examples/operators.shuttle token N Number > build/renamed.shuttle
+mise run run -- check build/renamed.shuttle
+mise run navigation
+```
+
+**lookup** takes a zero-based UTF-8 byte offset and reports one binding with its definition, uses and UTF-16 line ranges, or JSON null for a position outside any identifier. **bindings** lists all indexed names. Both work after syntax recognition even if symbols remain unresolved.
+
+**rename** writes the full rewritten grammar to stdout. Use a separate output file. Kinds are `token`, `skip`, `production`, `precedence`, `fragment`, `mode` and `label`. The first four share the `symbol` namespace. Only identifier occurrences change. A callback label rename also changes the generated callback name. Update consumer code separately. See [0.17.0](docs/releases/v0.17.0.md) for binding and range details.
