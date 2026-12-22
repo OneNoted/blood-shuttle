@@ -1,0 +1,39 @@
+namespace shuttle
+
+fn arithmetic() -> Grammar fails { Problem } {
+    grammar("expr: expr \"+\" term | term; term: term \"*\" atom | atom; atom: \"(\" expr \")\" | \"x\";")?
+}
+
+test "Standard expression grammar has twelve LR0 states" {
+    let g = arithmetic()?
+    let pool = lr0(g)?
+    assert pool.states.len() == 12 && pool.states[0].items.len() == 7
+    let accepting: u64 = 0
+    for i in 0..pool.states.len() {
+        let path = viable_prefix(pool,i)
+        let at: u64 = 0
+        for symbol in path {
+            let dest = pool.states.len()
+            for jump in pool.states[at].moves {
+                if jump.symbol == symbol { dest = jump.state }
+            }
+            at = dest
+        }
+        assert at == i
+        let last: u64 = 0
+        for item in pool.states[i].items {
+            if item.rule == 0 && item.dot == 1 { accepting += 1 }
+            assert item_key(item) >= last
+            last = item_key(item)
+        }
+    }
+    assert accepting == 1
+}
+
+test "Nullable recursive heads add just one copy per alternative" {
+    let g = grammar("line: line \"x\" | %empty;")?
+    let pool = lr0(g)?
+    assert pool.states.len() == 3 && pool.states[0].items.len() == 3
+    assert pool.states[0].moves.len() == 1 && pool.states[0].moves[0].symbol == g.start
+    assert viable_prefix(pool,2) == [g.start,1u64]
+}

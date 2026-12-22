@@ -1,0 +1,117 @@
+namespace shuttle
+
+@derive(Copy)
+struct Item {
+    rule: u64
+    dot: u64 = 0
+}
+
+@derive(Copy)
+struct Jump {
+    symbol: u64
+    state: u64
+}
+
+struct ItemSet {
+    items: Vec<Item>
+    moves: Vec<Jump> = []
+    parent: u64 = 0
+    via: u64 = 0
+}
+
+struct Collection {
+    states: Vec<ItemSet> = []
+    total: u64 = 0
+}
+
+fn item_key(i: Item) -> u64 { i.rule*257+i.dot }
+
+fn lr_closure(g: Grammar, kernel: Vec<Item>) -> Vec<Item> {
+    let queue = kernel.clone()
+    let expanded = Map.new<u64,bool>()
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let item = queue[cursor]
+        cursor += 1
+        if item.dot == g.rules[item.rule].body.len() { continue }
+        let symbol = g.rules[item.rule].body[item.dot]
+        if symbol < g.terminals || expanded.lookup(symbol).is_some() { continue }
+        expanded.insert(symbol,true)
+        for production in g.heads[symbol] { queue.push(Item { rule: production }) }
+    }
+    queue.sort_by_key(|i: Item| -> u64 { item_key(i) })
+    queue
+}
+
+struct Successor {
+    symbol: u64
+    kernel: Vec<Item> = []
+}
+
+fn successors(g: Grammar, items: Vec<Item>) -> Vec<Successor> {
+    let index = Map.new<u64,u64>()
+    let groups: Vec<Successor> = []
+    for item in items {
+        if item.dot == g.rules[item.rule].body.len() { continue }
+        let symbol = g.rules[item.rule].body[item.dot]
+        let i = index.lookup(symbol) ?? groups.len()
+        if i == groups.len() {
+            index.insert(symbol,i)
+            groups.push(Successor { symbol: symbol })
+        }
+        groups[i].kernel.push(Item { rule: item.rule, dot: item.dot+1 })
+    }
+    groups.sort_by_key(|group: Successor| -> u64 { group.symbol })
+    groups
+}
+
+fn kernel_key(kernel: Vec<Item>) -> str {
+    let key = ""
+    for item in kernel { key.push("${item_key(item)},") }
+    key
+}
+
+fn add_lr_state(mut pool: Collection, items: Vec<Item>, parent: u64, symbol: u64, at: u64) fails { Problem } {
+    pool.total += items.len()
+    if pool.states.len() >= 4096 || pool.total > 131072 {
+        fail Problem { at: at, why: "LR collection exceeds 4096 states or 131072 items" }
+    }
+    pool.states.push(ItemSet { items: items.clone(), parent: parent, via: symbol })
+}
+
+fn lr0(g: Grammar) -> Collection fails { Problem } {
+    let kernels = Map.new<str,u64>()
+    let pool = Collection {}
+    let initial = [Item { rule: 0 }]
+    kernels.insert(kernel_key(initial),0)
+    add_lr_state(mut pool,lr_closure(g,initial),0,0,g.rules[0].at)?
+    let cursor: u64 = 0
+    while cursor < pool.states.len() {
+        let moves = successors(g,pool.states[cursor].items)
+        for next in moves {
+            let key = kernel_key(next.kernel)
+            let id = kernels.lookup(key) ?? pool.states.len()
+            if id == pool.states.len() {
+                let items = lr_closure(g,next.kernel)
+                let at = g.rules[next.kernel[0].rule].at
+                add_lr_state(mut pool,items,cursor,next.symbol,at)?
+                kernels.insert(key,id)
+            }
+            pool.states[cursor].moves.push(Jump { symbol: next.symbol, state: id })
+        }
+        cursor += 1
+    }
+    pool
+}
+
+fn viable_prefix(pool: Collection, state: u64) -> Vec<u64> {
+    let reverse: Vec<u64> = []
+    let i = state
+    while i != 0 {
+        reverse.push(pool.states[i].via)
+        i = pool.states[i].parent
+    }
+    let path: Vec<u64> = []
+    while reverse.len() > 0 { path.push(reverse.pop() ?? break) }
+    path
+}
