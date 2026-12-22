@@ -9,7 +9,7 @@ struct ExportOptions {
 
 fn blood_target(mode: str) -> bool {
     mode == "emit" || mode == "emit-cli" || mode == "emit-general" || mode == "emit-general-cli" ||
-        mode == "emit-fold" || mode == "emit-hooks"
+        mode == "emit-general-fold" || mode == "emit-fold" || mode == "emit-hooks"
 }
 
 fn validate_namespace(name: str) fails { Problem } {
@@ -58,14 +58,16 @@ fn export_target(options: ExportOptions, text: str) -> str needs { std.sys.Fs } 
     if mode == "web" { return std.json.encode(web_target(text,options.compact)?) }
     if mode == "explore" { return std.json.encode(explorer_target(text,options.compact)?) }
     let result = ""
-    if mode == "emit-general" || mode == "emit-general-cli" {
+    if mode == "emit-hooks" { result = emit_hooks(context_free(text)?.grammar)? }
+    else if mode == "emit-general" || mode == "emit-general-cli" || mode == "emit-general-fold" {
         let p = target_general(text,options.compact)?
-        result = if mode == "emit-general" { emit_general(p)? } else { emit_general_cli(p)? }
+        if mode == "emit-general-cli" { result = emit_general_cli(p)? }
+        else if mode == "emit-general-fold" { result = emit_general_fold(p)? }
+        else { result = emit_general(p)? }
     } else {
         let p = target_parser(text,options.compact)?
         if mode == "emit-cli" { result = emit_cli(p)? }
         else if mode == "emit-fold" { result = emit_fold(p)? }
-        else if mode == "emit-hooks" { result = emit_hooks(p.grammar)? }
         else { result = emit(p)? }
     }
     named_export(result,options.module)?

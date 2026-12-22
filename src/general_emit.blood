@@ -29,6 +29,16 @@ pub fn emit_general_cli(parser: ContextFree) -> str needs { std.sys.Fs } fails {
     source
 }
 
+pub fn emit_general_fold(parser: ContextFree) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = emit_general(parser)?
+    source.push("\n")
+    for path in ["src/reduction_event.blood","src/selected_events.blood"] {
+        append_runtime(mut source,path,std.sys.Fs.read_text(path)?)?
+    }
+    source.push(fold_source(parser.grammar,true)?)
+    source
+}
+
 fn target_general(source: str, compact: bool) -> ContextFree fails { Problem } {
     let p = context_free(source)?
     if compact { p.lexer.dfa = verified_quotient(p.lexer)?.dfa }

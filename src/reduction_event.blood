@@ -1,0 +1,45 @@
+namespace shuttle
+
+pub struct Event {
+    symbol: u64
+    name: str
+    rule: u64
+    label: str
+    text: str
+    start: u64
+    end: u64
+    width: u64
+    base: u64
+}
+
+pub struct Events {
+    tree: Tree
+    source: str
+    index: u64 = 0
+    depth: u64 = 0
+}
+
+pub fn reduction_event(g: Grammar, mut cursor: Events) -> Option<Event> fails { Problem } {
+    if cursor.index >= cursor.tree.nodes.len() { return .None }
+    let node = cursor.tree.nodes[cursor.index]
+    let width = node.children.len()
+    if width > cursor.depth || node.symbol >= g.names.len() || node.rule >= g.rules.len() {
+        fail Problem { at: node.start, why: "invalid reduction event" }
+    }
+    let base = cursor.depth-width
+    let leaf = node.rule == 0
+    let event = Event {
+        symbol: node.symbol
+        name: g.names[node.symbol]
+        rule: node.rule
+        label: if leaf { "" } else { g.rules[node.rule].label.clone() }
+        text: if leaf { cursor.source[node.start..node.end] } else { "" }
+        start: node.start
+        end: node.end
+        width: width
+        base: base
+    }
+    cursor.depth = base+1
+    cursor.index += 1
+    .Some(move event)
+}
