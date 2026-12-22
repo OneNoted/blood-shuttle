@@ -1,0 +1,36 @@
+namespace shuttle
+
+fn visible_node(g: Grammar, n: Node) -> bool {
+    if n.rule == 0 { return true }
+    let name = g.names[n.symbol]
+    if !name.starts_with("$") { return true }
+    name.starts_with("\$group") && g.rules[n.rule].label != ""
+}
+
+pub fn flatten(g: Grammar, tree: Tree) -> Tree {
+    let count = tree.nodes.len()
+    let mapped: Vec<u64> = []
+    let parent: Vec<u64> = []
+    let nodes: Vec<Node> = []
+    for i in 0..count {
+        let n = tree.nodes[i]
+        parent.push(count)
+        if i != tree.root && !visible_node(g,n) {
+            mapped.push(count)
+            continue
+        }
+        mapped.push(nodes.len())
+        nodes.push(Node { symbol: n.symbol, rule: n.rule, start: n.start, end: n.end })
+    }
+    let i = count
+    while i > 0 {
+        i -= 1
+        let owner = if mapped[i] != count { mapped[i] } else { parent[i] }
+        for child in tree.nodes[i].children { parent[child] = owner }
+    }
+    for j in 0..count {
+        if mapped[j] == count || parent[j] == count { continue }
+        nodes[parent[j]].children.push(mapped[j])
+    }
+    Tree { root: mapped[tree.root], nodes: move nodes }
+}

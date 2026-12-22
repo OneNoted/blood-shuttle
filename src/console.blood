@@ -5,6 +5,7 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
         return describe_tokens(p.lexer,input,tokenize(p.lexer,input,mode == "all")?)?
     }
     let tree = parse(p,input)?
+    if mode == "flat" { return tree_json(p.grammar,flatten(p.grammar,tree),input)? }
     if mode == "tree" { return tree_text(p.grammar,tree,input)? }
     if mode == "validate" { return "ok" }
     tree_json(p.grammar,tree,input)?
@@ -22,11 +23,11 @@ fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.
 
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
-        let usage = "usage: parser lex|all|parse|tree|validate INPUT"
+        let usage = "usage: parser lex|all|parse|tree|flat|validate INPUT"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let valid = mode == "lex" || mode == "all" || mode == "parse" || mode == "tree" || mode == "validate"
+        let valid = mode == "lex" || mode == "all" || mode == "parse" || mode == "tree" || mode == "flat" || mode == "validate"
         if !valid || path == "" || std.sys.Env.arg(2).is_some() {
             std.sys.Stdio.eprintln(usage)
             return 2u8

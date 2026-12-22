@@ -1,7 +1,7 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words|check|sets|states|compare|expand|examples|automaton|emit|emit-cli GRAMMAR\n       shuttle lex|all|parse|tree|validate GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
+    "usage: shuttle words|check|sets|states|compare|expand|examples|automaton|emit|emit-cli GRAMMAR\n       shuttle lex|all|parse|tree|flat|validate GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -20,7 +20,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             2u8
         } }
     }
-    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree" || mode == "validate") {
+    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree" || mode == "flat" || mode == "validate") {
         let text = std.sys.Fs.read_text(args[1])?
         let p = try { compile(text)? }
                  catch { Problem { at, why } => {
