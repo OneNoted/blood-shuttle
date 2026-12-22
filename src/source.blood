@@ -1,0 +1,76 @@
+namespace shuttle
+
+pub struct Problem {
+    at: u64
+    why: str
+}
+
+@derive(Copy)
+pub struct Position {
+    line: u64 = 1
+    column: u64 = 1
+    start: u64 = 0
+}
+
+fn scalar_width(b: u8) -> u64 {
+    if b < 128 { return 1 }
+    if b < 224 { return 2 }
+    if b < 240 { return 3 }
+    4
+}
+
+fn scalar(text: str, i: u64) -> u64 {
+    let b = text.byte(i)
+    let width = scalar_width(b)
+    if width == 1 { return b.to_u64() }
+    let code = b.to_u64() & (127u64 >> width)
+    for j in i+1..i+width { code = (code << 6) | (text.byte(j).to_u64() & 63) }
+    code
+}
+
+pub fn locate(text: str, offset: u64) -> Position {
+    let pos = Position {}
+    let i: u64 = 0
+    while i < offset && i < text.len() {
+        let c = text.byte(i)
+        i += scalar_width(c)
+        if c == 10 {
+            pos.line += 1
+            pos.column = 1
+            pos.start = i
+        } else { pos.column += 1 }
+    }
+    pos
+}
+
+pub fn diagnostic(path: str, text: str, problem: Problem) -> str {
+    let pos = locate(text,problem.at)
+    let i = pos.start
+    let before = ""
+    let body = ""
+    let first = if pos.column > 64 { pos.column-64 } else { 1u64 }
+    let column: u64 = 1
+    if first > 1 { body.push("…"); before.push(" ") }
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 10 || b == 13 { break }
+        if column >= first+120 { body.push("…"); break }
+        let next = i+scalar_width(b)
+        if column >= first {
+            if b == 9 { body.push("    ") }
+            else if b < 32 || b == 127 { body.push("�") }
+            else { body.push(text[i..next]) }
+            if column < pos.column { before.push(if b == 9 { "    " } else { " " }) }
+        }
+        i = next
+        column += 1
+    }
+    "$path:${pos.line}:${pos.column}: ${problem.why}\n  $body\n  $before^"
+}
+
+fn letter(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+}
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+fn space(c: u8) -> bool { c == 32 || c == 9 || c == 13 || c == 10 }

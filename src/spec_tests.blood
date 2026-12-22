@@ -1,0 +1,24 @@
+namespace shuttle
+
+test "Grammar words preserve regex escapes and unquote literal escapes" {
+    let source = "# intro\n%token PATH /a\\/b/;\nexpr: PATH | \"÷\\t\\\"\";"
+    let tokens = words(source)?
+    assert tokens[0].tag == "directive" && tokens[0].start == 8
+    assert tokens[2].tag == "pattern" && tokens[2].text == "a\\/b"
+    assert tokens[8].tag == "literal" && tokens[8].text == "÷\t\""
+    assert source[tokens[8].start..tokens[8].end] == "\"÷\\t\\\"\""
+    assert tokens[10].tag == "eof" && tokens[10].end == source.len()
+}
+
+test "Locations use byte offsets and human columns count Unicode scalars" {
+    let s = "first\n\t🍂α!"
+    assert scalar(s,7) == 127810 && scalar(s,11) == 945
+    assert diagnostic("sample",s,Problem { at: 13, why: "expected ;" }) == "sample:2:4: expected ;\n      🍂α!\n        ^"
+}
+
+test "Malformed literals fail with the opening delimiter location" {
+    for s in ["a: \"oops","a: /abc\nx/","a: %;","a: 🍂"] {
+        let bad = try { let _ = words(s)?; false } catch { Problem { at, why } => at == 3 && why != "" }
+        assert bad
+    }
+}

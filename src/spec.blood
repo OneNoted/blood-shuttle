@@ -1,0 +1,93 @@
+namespace shuttle
+
+pub struct Word {
+    tag: str
+    text: str
+    start: u64
+    end: u64
+}
+
+fn delimited_end(source: str, start: u64) -> u64 fails { Problem } {
+    let delimiter = source.byte(start)
+    let i = start+1
+    while i < source.len() {
+        let c = source.byte(i)
+        if c == delimiter { return i+1 }
+        if c == 10 || c == 13 { break }
+        if c == 92 {
+            i += 1
+            if i == source.len() || source.byte(i) == 10 || source.byte(i) == 13 { break }
+        }
+        i += scalar_width(source.byte(i))
+    }
+    let label = if delimiter == 34 { "literal" } else { "pattern" }
+    fail Problem { at: start, why: "unterminated $label" }
+}
+
+fn literal_text(source: str, start: u64, end: u64) -> str fails { Problem } {
+    let out = ""
+    let i = start
+    while i < end {
+        let c = source.byte(i)
+        if c == 92 {
+            i += 1
+            let code = source.byte(i)
+            if code == 'n' { out.push("\n") }
+            else if code == 't' { out.push("\t") }
+            else if code == 'r' { out.push("\r") }
+            else if code == 34 || code == 92 || code == '/' { out.push(source[i..i+1]) }
+            else { fail Problem { at: i-1, why: "unknown literal escape" } }
+            i += 1
+        } else {
+            let next = i+scalar_width(c)
+            out.push(source[i..next])
+            i = next
+        }
+    }
+    out
+}
+
+fn spec_word(text: str, start: u64) -> Word fails { Problem } {
+    let i = start
+    while i < text.len() {
+        let c = text.byte(i)
+        if space(c) { i += 1; continue }
+        if c != '#' { break }
+        while i < text.len() && text.byte(i) != 10 { i += 1 }
+    }
+    if i == text.len() { return Word { tag: "eof", text: "", start: i, end: i } }
+    let begin = i
+    let c = text.byte(i)
+    i += 1
+    if c == 34 || c == '/' {
+        let end = delimited_end(text,begin)?
+        let pattern = c == '/'
+        let body = if pattern { text[i..end-1] } else { literal_text(text,i,end-1)? }
+        return Word { tag: if pattern { "pattern" } else { "literal" }, text: body, start: begin, end: end }
+    }
+    let tag = ""
+    if letter(c) || c == '%' {
+        if c == '%' && (i == text.len() || !letter(text.byte(i))) { fail Problem { at: begin, why: "expected directive name" } }
+        while i < text.len() && (letter(text.byte(i)) || digit(text.byte(i))) { i += 1 }
+        tag = if c == '%' { "directive" } else { "name" }
+    } else if c < 128 && ":;|()*+?,=@".contains(text[begin..i]) {
+        tag = text[begin..i]
+    } else {
+        fail Problem { at: begin, why: "unexpected grammar character" }
+    }
+    Word { tag: tag, text: text[begin..i], start: begin, end: i }
+}
+
+pub fn words(text: str) -> Vec<Word> fails { Problem } {
+    if text.len() > 1048576 { fail Problem { at: 0, why: "grammar exceeds 1 MiB" } }
+    let result: Vec<Word> = []
+    let i: u64 = 0
+    loop {
+        let word = spec_word(text,i)?
+        let last = word.tag == "eof"
+        i = word.end
+        result.push(move word)
+        if last { return result }
+        if result.len() >= 65536 { fail Problem { at: i, why: "too many grammar tokens" } }
+    }
+}

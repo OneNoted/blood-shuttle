@@ -1,0 +1,34 @@
+namespace shuttle
+
+fn usage() -> str {
+    "usage: shuttle words GRAMMAR"
+}
+
+fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
+    if args.len() == 2 && args[0] == "words" {
+        let text = std.sys.Fs.read_text(args[1])?
+        return try {
+            std.sys.Stdio.println(std.json.encode(words(text)?))
+            0u8
+        } catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
+            2u8
+        } }
+    }
+    std.sys.Stdio.eprintln(usage())
+    2u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args: Vec<str> = []
+        loop {
+            let value = std.sys.Env.arg(args.len()) ?? break
+            args.push(value)
+        }
+        try { dispatch(args)? } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
+        }
+    }
+}
