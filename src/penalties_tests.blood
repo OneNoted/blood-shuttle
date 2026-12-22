@@ -1,0 +1,35 @@
+namespace shuttle
+
+test "A shared label weight applies to every completed branch exactly once" {
+    let g = grammar("s: \"x\" \"y\" @named | \"z\" @named | %empty;")?
+    let weights = read_penalties("[{\"label\":\"named\",\"cost\":11}]")?
+    let costs = penalty_table(g.rules,weights)?
+    assert costs == [0u64,11u64,11u64,0u64]
+    let f = parse_forest(context_free("s: \"x\" \"y\" @named | \"z\" @named | %empty;")?,"xy")?
+    let prefix = f.nodes[f.nodes[0].choices[0].children[0]]
+    assert own_weight(prefix,1,costs) == Weight {}
+    assert own_weight(f.nodes[0],1,costs) == Weight { cost: 11, size: 1 }
+}
+
+test "Reject malformed, out-of-range, duplicate and unrecognized label penalties" {
+    let g = grammar("s: %empty @nothing;")?
+    for text in ["{}","[{\"label\":\"nothing\",\"cost\":-1}]","[{\"label\":\"missing\",\"cost\":0}]",
+                 "[{\"label\":\"nothing\",\"cost\":1000000001}]","[{\"label\":\"nothing\",\"cost\":7},{\"label\":\"nothing\",\"cost\":2}]"] {
+        assert try { let _ = penalty_table(g.rules,read_penalties(text)?)?; false } catch { _ => true }
+    }
+}
+
+test "The choice queue is stable for equal weights and favors smaller equal-cost derivations" {
+    let heap: Vec<RankedPath> = []
+    for i in 0..127 {
+        let weight = Weight { cost: (i*37)%9, size: i%5 }
+        offer_path(mut heap,RankedPath { weight: weight, ticket: i, path: OptionPath { node: i, family: 0 } })
+    }
+    let prior = take_path(mut heap) ?? fail Problem { at: 0, why: "missing first path" }
+    for i in 1..127 {
+        let item = take_path(mut heap) ?? fail Problem { at: i, why: "missing path" }
+        assert precedes(prior,item)
+        prior = item
+    }
+    assert !take_path(mut heap).is_some()
+}

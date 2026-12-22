@@ -1,0 +1,51 @@
+namespace shuttle
+
+@derive(Copy)
+struct OptionPath {
+    node: u64
+    family: u64
+    left: u64 = 0
+    right: u64 = 0
+}
+
+@derive(Copy)
+struct RankedPath {
+    path: OptionPath
+    weight: Weight
+    ticket: u64
+}
+
+fn precedes(a: RankedPath, b: RankedPath) -> bool {
+    if a.weight.cost != b.weight.cost { return a.weight.cost < b.weight.cost }
+    if a.weight.size != b.weight.size { return a.weight.size < b.weight.size }
+    a.ticket < b.ticket
+}
+
+fn offer_path(mut heap: Vec<RankedPath>, item: RankedPath) {
+    let i = heap.len()
+    heap.push(item)
+    while i > 0 {
+        let parent = (i-1)/2
+        if !precedes(item,heap[parent]) { break }
+        heap[i] = heap[parent]
+        i = parent
+    }
+    heap[i] = item
+}
+
+fn take_path(mut heap: Vec<RankedPath>) -> Option<RankedPath> {
+    if heap.len() == 0 { return .None }
+    let best = heap[0]
+    let last = heap.pop() ?? return .None
+    if heap.len() == 0 { return .Some(best) }
+    let i: u64 = 0
+    while i*2+1 < heap.len() {
+        let child = i*2+1
+        if child+1 < heap.len() && precedes(heap[child+1],heap[child]) { child += 1 }
+        if !precedes(heap[child],last) { break }
+        heap[i] = heap[child]
+        i = child
+    }
+    heap[i] = last
+    .Some(best)
+}

@@ -1,0 +1,47 @@
+namespace shuttle
+
+pub struct Penalty {
+    label: str
+    cost: u64
+}
+
+@derive(Copy)
+pub struct Weight {
+    cost: u64 = 0
+    size: u64 = 0
+}
+
+pub fn read_penalties(text: str) -> Vec<Penalty> fails { Problem } {
+    if text.len() > 262144 { fail Problem { at: 0, why: "penalty list exceeds 256 KiB" } }
+    std.json.decode<Vec<Penalty>>(text) ?? fail Problem { at: 0, why: "expected a JSON array of {label, cost} entries" }
+}
+
+fn penalty_table(rules: Vec<Rule>, weights: Vec<Penalty>) -> Vec<u64> fails { Problem } {
+    let labels = Map.new<str,bool>()
+    for rule in rules { if rule.label != "" { labels.insert(rule.label,true) } }
+    let costs = Map.new<str,u64>()
+    for item in weights {
+        let name = item.label
+        if !labels.lookup(name).is_some() { fail Problem { at: 0, why: "unknown cost label '$name'" } }
+        if costs.lookup(name).is_some() { fail Problem { at: 0, why: "duplicate cost for '$name'" } }
+        if item.cost > 1000000000 { fail Problem { at: 0, why: "cost for '$name' exceeds one billion" } }
+        costs.insert(name,item.cost)
+    }
+    let table: Vec<u64> = []
+    for rule in rules { table.push(costs.lookup(rule.label) ?? 0) }
+    table
+}
+
+fn own_weight(node: PackedNode, rule: u64, costs: Vec<u64>) -> Weight {
+    if node.prefix != 0 { return Weight {} }
+    Weight { cost: costs[rule], size: 1 }
+}
+
+fn add_weight(a: Weight, b: Weight) -> Weight {
+    let cost = a.cost+b.cost
+    let size = a.size+b.size
+    Weight {
+        cost: if cost > DERIVATION_LIMIT { DERIVATION_LIMIT } else { cost }
+        size: if size > 131072 { 131073u64 } else { size }
+    }
+}
