@@ -30,3 +30,6 @@ run = "python tools/automata.py"
 
 [tasks.generated]
 run = "python tools/generated.py"
+
+[tasks.precedence]
+run = "python tools/precedence.py"

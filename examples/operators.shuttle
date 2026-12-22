@@ -1,0 +1,27 @@
+%parser lalr;
+%skip Space /\s+/;
+%token N /\d+/;
+%token Plus "+";
+%token Minus "-";
+%token Star "*";
+%token Divide "/";
+%token Power "**";
+%token Less "<";
+%token Open "(";
+%token Close ")";
+
+%nonassoc Less;
+%left Plus Minus;
+%left Star Divide;
+%precedence Unary;
+%right Power;
+
+expr: expr Less expr @lt
+    | expr Plus expr @add
+    | expr Minus expr @sub
+    | expr Star expr @mul
+    | expr Divide expr @div
+    | expr Power expr @pow
+    | Minus expr %prec Unary @neg
+    | Open expr Close @group
+    | N @number;
