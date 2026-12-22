@@ -90,3 +90,6 @@ run = "python tools/lsp.py"
 
 [tasks.neovim]
 run = "XDG_STATE_HOME=$PWD/build/state XDG_CACHE_HOME=$PWD/build/cache nvim --clean --headless -i NONE -n -l tools/editor.lua"
+
+[tasks.format]
+run = "python tools/format.py"
