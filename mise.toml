@@ -96,3 +96,6 @@ run = "python tools/format.py"
 
 [tasks.minimum]
 run = "python tools/minimum.py"
+
+[tasks.forests]
+run = "python tools/forests.py"

@@ -1,0 +1,10 @@
+%skip Space /\s+/;
+
+sentence: "I" predicate @report;
+predicate: "saw" phrase @observe
+    | predicate attachment @verbAttachment;
+phrase: "the" noun @simple
+    | phrase attachment @nounAttachment;
+attachment: preposition phrase @link;
+preposition: "with" | "near";
+noun: "guide" | "telescope" | "station";
