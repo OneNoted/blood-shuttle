@@ -25,10 +25,10 @@ fn depth_at(log: [u32], height: u64) -> u32 {
     log[4+(height-1)*7+5]
 }
 
-fn attempt(a: [u32], symbol: u32, slot: u64, mut log: [u32]) -> u32 {
+fn attempt(a: [u32], symbol: u32, slot: u64, mut log: [u32], limit: u32) -> u32 {
     let count = log[0].to_u64()
     loop {
-        if log[3] >= 1048576u32 { return 15u32 }
+        if log[3] >= limit { return 15u32 }
         log[3] += 1u32
         let from = state_at(log,count)
         let item = cell(a,from,symbol)
@@ -74,6 +74,10 @@ fn attempt(a: [u32], symbol: u32, slot: u64, mut log: [u32]) -> u32 {
 
 @export("parse")
 pub fn run_table(a: [u32], tape: [u32], mut log: [u32]) -> u32 {
+    drive(a,tape,mut log,false)
+}
+
+fn drive(a: [u32], tape: [u32], mut log: [u32], prefix: bool) -> u32 {
     let check = verify(a)
     if check != 0u32 { return check }
     if tape.len() < 4 || log.len() < 4 { return 6u32 }
@@ -94,7 +98,8 @@ pub fn run_table(a: [u32], tape: [u32], mut log: [u32]) -> u32 {
         } else if tape[1] != end { return 14u32 }
         log[1] = i.to_u32()
         log[2] = state_at(log,log[0].to_u64())
-        let status = attempt(a,symbol,i,mut log)
+        if prefix && i == count { return 0u32 }
+        let status = attempt(a,symbol,i,mut log,1048576u32)
         if status != 0u32 { return status }
     }
     0u32
