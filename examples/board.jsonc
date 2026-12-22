@@ -1,0 +1,12 @@
+{
+  "station": "Nørreport",
+  "display": {
+    "brightness": 0.750,
+    "language": "da",
+    "lines": ["M1", "M2", "M3",],
+  },
+  "schedule": {
+    "weekday": {"refresh": 30, "enabled": true},
+  },
+  "defaults/v1": {"banner": "God tur!"},
+}

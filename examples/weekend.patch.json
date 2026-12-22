@@ -1,0 +1,8 @@
+[
+  {"op": "test", "path": "/station", "value": "Nørreport"},
+  {"op": "copy", "from": "/schedule/weekday", "path": "/schedule/weekend"},
+  {"op": "replace", "path": "/schedule/weekend/refresh", "value": 90},
+  {"op": "move", "from": "/defaults~1v1/banner", "path": "/display/banner"},
+  {"op": "remove", "path": "/defaults~1v1"},
+  {"op": "add", "path": "/display/lines/-", "value": "M4"}
+]

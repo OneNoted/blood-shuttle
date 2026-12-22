@@ -1,0 +1,47 @@
+namespace config
+
+pub struct Address {
+    path: str
+    kind: str
+    start: u64
+    end: u64
+    children: u64
+}
+
+struct Entry {
+    path: str
+    id: u64
+    depth: u64
+}
+
+pub fn catalog(file: File) -> Vec<Address> fails { shuttle.Problem } {
+    let todo = [Entry { id: file.doc.tree.root, path: "", depth: 0 }]
+    let output: Vec<Address> = []
+    let size: u64 = 0
+    loop {
+        let item = todo.pop() ?? break
+        let node = file.doc.tree.nodes[item.id]
+        let label = file.labels[item.id]
+        let count: u64 = 0
+        if label == "object" || label == "array" { count = count_items(file,item.id) }
+        output.push(Address { path: item.path.clone(), kind: label.clone(), start: node.start, end: node.end, children: count })
+        if output.len()+todo.len()+count > 65536 { fail shuttle.Problem { at: node.start, why: "catalog exceeds 65536 addresses" } }
+        if item.depth >= 256 && count > 0 { fail shuttle.Problem { at: node.start, why: "pointer exceeds 256 segments" } }
+        let i = count
+        while i > 0 {
+            i -= 1
+            let child = node.children[1+2*i]
+            let name = i.to_string()
+            if label == "object" {
+                let key = file.keys.lookup(child) ?? fail shuttle.Problem { at: node.start, why: "missing member name" }
+                name = escape(key)
+                child = file.doc.tree.nodes[child].children[2]
+            }
+            let path = "${item.path}/$name"
+            size += path.len()
+            if path.len() > 16384 || size > 4194304 { fail shuttle.Problem { at: node.start, why: "catalog pointer size limit exceeded" } }
+            todo.push(Entry { id: child, path: path, depth: item.depth+1 })
+        }
+    }
+    output
+}

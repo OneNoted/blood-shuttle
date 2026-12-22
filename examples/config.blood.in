@@ -1,0 +1,9 @@
+namespace config
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        try { run(shuttle.load()?) } catch {
+            shuttle.Problem { at, why } => { std.sys.Stdio.eprintln("parser byte $at: $why"); 2u8 }
+        }
+    }
+}
