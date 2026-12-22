@@ -125,3 +125,18 @@ pub fn announcements(p: parser.Parser, input: str) -> Vec<str> fails { parser.Pr
 ```
 
 Initialize `let p = parser.load()?` once and pass it to the function above. The returned slices include the quotes. Use `parser.tokenize(p.lexer,input,true)?` to include trivia. A `parser.Problem` has fields `at` and `why`. `parser.diagnostic(path,input,problem)` formats a caret report. The generated code uses the same runtime as the CLI. [0.4.0](docs/releases/v0.4.0.md) describes the format and tests.
+
+## Resolve conflicts
+
+```sh
+mise run run -- examples examples/ambiguous.shuttle
+mise run run -- states examples/operators.shuttle
+mise run run -- parse-text examples/operators.shuttle '2**-3**2'
+mise run precedence
+```
+
+**examples** searches parser stacks breadth first. Each conflict includes a symbolic prefix, its lookahead, and an `input` when `verified` is true. That string reaches the conflict, including the lookahead, and can be an incomplete sentence. When `reached` is true but `verified` is false, no tested token spelling and gap combination worked. Search never guesses through another conflict. Check the top-level `limited` flag before interpreting a missing result.
+
+Use precedence declarations from weakest to strongest. Put tokens at the same level on one line, as in `%left Plus Minus;`. A production takes the level of its rightmost terminal, even if unranked. Override it with `%prec Unary` before the optional label. A name declared solely as an override marker creates no token. Quote literals already used by the grammar or declared as tokens.
+
+The higher level wins in a shift/reduce pair. A tie uses `%left` to reduce, `%right` to shift or `%nonassoc` to reject. `%precedence` assigns a level and leaves ties unresolved. Unranked pairs and groups of three or more choices remain conflicts. **states** explains these decisions. In **compare**, `rejected` counts the deliberately disabled subset of `resolved` cells. **automaton** exports a `resolutions` array. Use GNU Bison 3.8 for the optional [operator checks](docs/releases/v0.5.0.md).
