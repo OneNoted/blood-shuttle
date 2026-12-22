@@ -1,0 +1,41 @@
+namespace shuttle
+
+fn open_grammar(mut s: LanguageServer, text: str) -> str {
+    let params = OpenParams { textDocument: FullText { uri: "file:///test.shuttle", version: 7, text: text.clone() } }
+    notify(mut s,"textDocument/didOpen",std.json.encode(params))
+}
+
+test "Syntax problems and undefined names publish, repair and clear at the client version" {
+    let s = LanguageServer { initialized: true }
+    let start = open_grammar(mut s,"%token A /{Absent}/ %push Wrong;\ns: A | Missing;")
+    assert start.contains("undefined-symbol") && start.contains("undefined-fragment") && start.contains("undefined-mode")
+    let changes = ChangeParams {
+        textDocument: VersionedText { uri: "file:///test.shuttle", version: 8 }
+        contentChanges: [ContentChange { text: "s: \"📦\"" }]
+    }
+    let issue = notify(mut s,"textDocument/didChange",std.json.encode(changes))
+    assert issue.contains("\"character\":7") && issue.contains("syntax") && issue.contains("\"version\":8")
+    assert notify(mut s,"textDocument/didChange",std.json.encode(changes)) == ""
+    changes.textDocument.version = 9
+    changes.contentChanges = [replacement(0,7,7,";")]
+    assert notify(mut s,"textDocument/didChange",std.json.encode(changes)) == publish_diagnostics("file:///test.shuttle","9",[])
+    let end = notify(mut s,"textDocument/didClose","{\"textDocument\":{\"uri\":\"file:///test.shuttle\"}}")
+    assert end == publish_diagnostics("file:///test.shuttle","",[]) && s.workspace.buffers.len() == 0
+}
+
+test "Built-in modes and implicit literal terminals need no explicit definition" {
+    let doc = read_buffer("u",1,"%token A /a/ %switch INITIAL;\ns: A | \"b\";")?
+    assert issues(doc)?.len() == 0
+    let text = ""
+    for i in 0..110 { text.push("n$i: Other$i;\n") }
+    assert issues(read_buffer("u",1,text)?)?.len() == 100
+}
+
+test "Malformed notifications log an error after initialization only" {
+    let s = LanguageServer {}
+    assert notify(mut s,"textDocument/didOpen","{}") == ""
+    s.initialized = true
+    assert notify(mut s,"textDocument/didOpen","{}").contains("window/logMessage")
+    s.shutdown = true
+    assert notify(mut s,"textDocument/didOpen","{}") == ""
+}

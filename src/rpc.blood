@@ -1,6 +1,7 @@
 namespace shuttle
 
 struct LanguageServer {
+    workspace: Workspace = Workspace {}
     initialized: bool = false
     shutdown: bool = false
     exited: bool = false
@@ -21,7 +22,7 @@ fn response(id: str, payload: str) -> str {
 }
 
 fn capabilities() -> str {
-    "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\"}}"
+    "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}}}"
 }
 
 fn handle_request(mut server: LanguageServer, id: str, method: str, params: str) -> str {
@@ -41,7 +42,10 @@ fn handle_request(mut server: LanguageServer, id: str, method: str, params: str)
 
 fn handle_event(mut server: LanguageServer, method: str, params: str) -> str {
     if method == "exit" { server.exited = true }
-    ""
+    if !server.initialized || server.shutdown { return "" }
+    try { sync_event(mut server.workspace,method,params)? } catch {
+        Problem { at, why } => log_event(why)
+    }
 }
 
 fn rpc(mut server: LanguageServer, body: str) -> str {

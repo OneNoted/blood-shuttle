@@ -1,0 +1,56 @@
+namespace shuttle
+
+struct TextIdentifier {
+    uri: str
+}
+
+struct VersionedText {
+    uri: str
+    version: i64
+}
+
+struct FullText {
+    uri: str
+    version: i64
+    text: str
+}
+
+struct OpenParams {
+    textDocument: FullText
+}
+
+struct ChangeParams {
+    textDocument: VersionedText
+    contentChanges: Vec<ContentChange>
+}
+
+struct TextParams {
+    textDocument: TextIdentifier
+}
+
+fn sync_event(mut ws: Workspace, method: str, params: str) -> str fails { Problem } {
+    if method == "textDocument/didOpen" {
+        let packet = std.json.decode<OpenParams>(params) ?? fail Problem { at: 0, why: "invalid didOpen parameters" }
+        let doc = packet.textDocument
+        let i = open_buffer(mut ws,doc.uri,doc.version,doc.text)?
+        return diagnose_buffer(ws.buffers[i])?
+    }
+    if method == "textDocument/didChange" {
+        let packet = std.json.decode<ChangeParams>(params) ?? fail Problem { at: 0, why: "invalid didChange parameters" }
+        let doc = packet.textDocument
+        let i = update_buffer(mut ws,doc.uri,doc.version,packet.contentChanges)? ?? return ""
+        return diagnose_buffer(ws.buffers[i])?
+    }
+    if method == "textDocument/didClose" {
+        let packet = std.json.decode<TextParams>(params) ?? fail Problem { at: 0, why: "invalid didClose parameters" }
+        let uri = packet.textDocument.uri
+        close_buffer(mut ws,uri)
+        return publish_diagnostics(uri,"",[])
+    }
+    ""
+}
+
+fn log_event(message: str) -> str {
+    let params = "{\"type\":1,\"message\":${std.json.encode(message)}}"
+    "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":$params}"
+}
