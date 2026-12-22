@@ -1,0 +1,14 @@
+namespace shuttle
+
+test "Check accepts scanner-only declarations and reports parser metrics" {
+    assert inspect("check","%token N /[0-9]+/;")?.contains("1 declarations")
+    assert inspect("check","s: \"a\";")?.contains("1 rules, 3 states")
+    assert inspect("states","s: s s | \"a\";")?.contains("shift/reduce")
+}
+
+test "Tree reports include terminal spelling, production labels and offsets" {
+    let p = compile("%token N /[0-9]+/; s: N @number;")?
+    let t = parse(p,"12")?
+    assert tree_text(p.grammar,t,"12")? == "s @number  0..2\n  N \"12\"  0..2"
+    assert tree_json(p.grammar,t,"12")?.contains("\"text\":\"12\"")
+}

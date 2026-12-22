@@ -1,0 +1,91 @@
+namespace shuttle
+
+fn state_report(g: Grammar, pool: Collection, table: Table) -> str fails { Problem } {
+    let report = "${pool.states.len()} states, ${table.entries} entries, ${table.conflicts.len()} conflicts\n"
+    let next: u64 = 0
+    for i in 0..pool.states.len() {
+        report.push("\nstate $i\n")
+        for item in pool.states[i].items {
+            report.push("  ${item.rule}  ${rule_text(g,item.rule,item.dot)}\n")
+            if report.len() > 16777216 { fail Problem { at: 0, why: "state report exceeds 16 MiB" } }
+        }
+        for a in table.rows[i] {
+            report.push("    ${g.names[a.symbol]}  ${action_text(g,a)}\n")
+            if report.len() > 16777216 { fail Problem { at: 0, why: "state report exceeds 16 MiB" } }
+        }
+        while next < table.conflicts.len() && table.conflicts[next].state == i {
+            report.push("  ${conflict_text(g,pool,table.conflicts[next])}\n")
+            next += 1
+        }
+    }
+    report
+}
+
+fn inspect(mode: str, text: str) -> str fails { Problem } {
+    if mode == "words" { return std.json.encode(words(text)?) }
+    if mode == "sets" { return std.json.encode(sets(grammar(text)?)) }
+    let spec = specification(text)?
+    let machine = build_lexer(spec)?
+    let summary = scanner_summary(machine)
+    if mode == "check" && spec.rules.len() == 0 && spec.start == "" { return summary }
+    let g = build_grammar(spec)?
+    let pool = lr0(g)?
+    let table = slr(g,pool)?
+    if mode == "states" { return state_report(g,pool,table)? }
+    if table.conflicts.len() > 0 { fail conflict_problem(g,pool,table) }
+    summary.push("\nSLR start ${g.names[g.start]}, ${g.rules.len()-1} rules, ${pool.states.len()} states, ${table.entries} entries")
+    for warning in g.warnings { summary.push("\nwarning: $warning") }
+    summary
+}
+
+struct Description {
+    symbol: str
+    rule: u64
+    label: str
+    start: u64
+    end: u64
+    text: str
+    children: Vec<u64>
+}
+
+fn tree_json(g: Grammar, tree: Tree, input: str) -> str fails { Problem } {
+    let out = "{\"root\":${tree.root},\"nodes\":["
+    for i in 0..tree.nodes.len() {
+        let n = tree.nodes[i]
+        if i > 0 { out.push(",") }
+        let text = if n.rule == 0 { input[n.start..n.end] } else { "" }
+        out.push(std.json.encode(Description { symbol: g.names[n.symbol], rule: n.rule, label: g.rules[n.rule].label,
+            start: n.start, end: n.end, text: text, children: n.children }))
+        if out.len() > 33554432 { fail Problem { at: n.start, why: "tree output exceeds 32 MiB" } }
+    }
+    out.push("]}")
+    out
+}
+
+@derive(Copy)
+struct Branch { id: u64, depth: u64 }
+
+fn tree_text(g: Grammar, tree: Tree, input: str) -> str fails { Problem } {
+    let stack = [Branch { id: tree.root, depth: 0 }]
+    let out = ""
+    loop {
+        let branch = stack.pop() ?? break
+        let n = tree.nodes[branch.id]
+        if out != "" { out.push("\n") }
+        for i in 0..branch.depth {
+            if i == 64 { out.push("…[${branch.depth}] "); break }
+            out.push("  ")
+        }
+        out.push(g.names[n.symbol])
+        if n.rule == 0 { out.push(" ${std.json.encode(input[n.start..n.end])}") }
+        else if g.rules[n.rule].label != "" { out.push(" @${g.rules[n.rule].label}") }
+        out.push("  ${n.start}..${n.end}")
+        if out.len() > 16777216 { fail Problem { at: n.start, why: "tree output exceeds 16 MiB" } }
+        let i = n.children.len()
+        while i > 0 {
+            i -= 1
+            stack.push(Branch { id: n.children[i], depth: branch.depth+1 })
+        }
+    }
+    out
+}

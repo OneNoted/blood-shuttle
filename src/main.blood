@@ -1,40 +1,48 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words|check|sets GRAMMAR\n       shuttle lex|all GRAMMAR INPUT\n       shuttle scan GRAMMAR TEXT"
+    "usage: shuttle words|check|sets|states GRAMMAR\n       shuttle lex|all|parse|tree GRAMMAR INPUT\n       shuttle scan|parse-text GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
-    if args.len() == 2 && args[0] == "sets" {
+    let mode = if args.len() > 0 { args[0].clone() } else { "" }
+    if args.len() == 2 && (mode == "sets" || mode == "check" || mode == "words" || mode == "states") {
         let text = std.sys.Fs.read_text(args[1])?
         return try {
-            std.sys.Stdio.println(std.json.encode(sets(grammar(text)?)))
+            std.sys.Stdio.println(inspect(mode,text)?)
             0u8
         } catch { Problem { at, why } => {
             std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
             2u8
         } }
     }
-    if args.len() == 2 && args[0] == "words" {
+    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree") {
         let text = std.sys.Fs.read_text(args[1])?
+        let p = try { compile(text)? }
+                 catch { Problem { at, why } => {
+                     std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
+                     return 2u8
+                 } }
+        let path = if mode == "parse-text" { "<text>" } else { args[2].clone() }
+        let input = if mode == "parse-text" { args[2].clone() } else { std.sys.Fs.read_text(path)? }
         return try {
-            std.sys.Stdio.println(std.json.encode(words(text)?))
+            let tree = parse(p,input)?
+            if mode == "tree" { std.sys.Stdio.println(tree_text(p.grammar,tree,input)?) }
+            else { std.sys.Stdio.println(tree_json(p.grammar,tree,input)?) }
             0u8
         } catch { Problem { at, why } => {
-            std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
+            std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
             2u8
         } }
     }
-    if (args.len() == 2 && args[0] == "check") ||
-       (args.len() == 3 && (args[0] == "scan" || args[0] == "lex" || args[0] == "all")) {
+    if args.len() == 3 && (mode == "scan" || mode == "lex" || mode == "all") {
         let grammar = std.sys.Fs.read_text(args[1])?
         let machine = try { lexer(grammar)? }
                       catch { Problem { at, why } => {
                           std.sys.Stdio.eprintln(diagnostic(args[1],grammar,Problem { at: at, why: why }))
                           return 2u8
                       } }
-        if args[0] == "check" { std.sys.Stdio.println(scanner_summary(machine)); return 0u8 }
         let path = if args[0] == "scan" { "<text>" } else { args[2].clone() }
         let input = if args[0] == "scan" { args[2].clone() } else { std.sys.Fs.read_text(path)? }
         return try {
