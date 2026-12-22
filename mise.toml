@@ -33,3 +33,6 @@ run = "python tools/generated.py"
 
 [tasks.precedence]
 run = "python tools/precedence.py"
+
+[tasks.ebnf]
+run = "python tools/ebnf.py"

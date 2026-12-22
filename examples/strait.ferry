@@ -1,0 +1,10 @@
+route F3 weekdays {
+    07:10 "Tallvarvet" connect [T4, T5,] bike;
+    07:21 "Ängsö";
+    07:40 "Havsgatan" connect [F2];
+}
+
+route F4 weekends {
+    11:15 "Havsgatan" bike;
+    11:31 "Tallvarvet" connect [T4];
+}

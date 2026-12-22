@@ -1,0 +1,10 @@
+%parser lalr;
+%skip Space /\s+/;
+%skip Comment /#[^\n]*/;
+%token Code /[A-Z][A-Z0-9]*/;
+%token Time /([01]\d|2[0-3]):[0-5]\d/;
+%token Name /"[^"\r\n]+"/;
+
+timetable: service+ @schedule;
+service: "route" Code ("daily" | "weekdays" | "weekends") "{" departure+ "}" @route;
+departure: Time Name ("connect" "[" %list1(Code, ",", trailing) "]")? ("bike" | "cafe" | "ramp")* ";" @stop;
