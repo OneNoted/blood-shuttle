@@ -1,0 +1,96 @@
+namespace shuttle
+
+struct TargetPosition {
+    textDocument: TextIdentifier
+    position: Point16
+}
+
+struct TargetSelections {
+    textDocument: TextIdentifier
+    positions: Vec<Point16>
+}
+
+struct TargetFold {
+    startLine: u64
+    endLine: u64
+}
+
+fn target_hover(g: Grammar, tree: Concrete, map: Coordinates, at: u64) -> str fails { Problem } {
+    let cursor = syntax_cursor(tree,at)?
+    let notes = ""
+    let count: u64 = 0
+    let range = editor_range(map,at,at)?
+    if cursor.piece is .Some(i) && !cursor.leaf.is_some() {
+        let token = tree.pieces[i].token
+        notes = "Skipped ${g.names[token.symbol]}"
+        range = editor_range(map,token.start,token.end)?
+    }
+    for id in cursor.path {
+        let node = tree.tree.nodes[id]
+        if node.start > at || node.end <= at { continue }
+        if notes == "" { range = editor_range(map,node.start,node.end)? }
+        else { notes.push("\n") }
+        notes.push(g.names[node.symbol])
+        let label = g.rules[node.rule].label
+        if label != "" { notes.push(" @$label") }
+        notes.push("  [${node.start}, ${node.end})")
+        count += 1
+        if count == 16 || notes.len() > 4096 { break }
+    }
+    if notes == "" { return "null" }
+    "{\"contents\":{\"kind\":\"plaintext\",\"value\":${std.json.encode(notes)}},\"range\":${std.json.encode(range)}}"
+}
+
+fn target_selections(tree: Concrete, map: Coordinates, positions: Vec<Point16>) -> str fails { Problem } {
+    if positions.len() > 64 { fail Problem { at: 0, why: "at most 64 cursor positions" } }
+    let output = "["
+    let budget: u64 = 262144
+    for point in positions {
+        let at = byte_at(map,point)?
+        let cursor = syntax_cursor(tree,at)?
+        if cursor.path.len() > budget { fail Problem { at: at, why: "selection traversal limit" } }
+        budget -= cursor.path.len()
+        let spans: Vec<Range16> = []
+        if cursor.piece is .Some(i) {
+            let token = tree.pieces[i].token
+            spans.push(editor_range(map,token.start,token.end)?)
+        }
+        for id in cursor.path {
+            let node = tree.tree.nodes[id]
+            if node.start > at || node.end <= at { continue }
+            let span = editor_range(map,node.start,node.end)?
+            if spans.len() == 0 || spans[spans.len()-1] != span { spans.push(span) }
+            if spans.len() == 64 { break }
+        }
+        if spans.len() == 0 { spans.push(Range16 { start: point, end: point }) }
+        if output.len() != 1 { output.push(",") }
+        for i in 0..spans.len() {
+            if i != 0 { output.push(",\"parent\":") }
+            output.push("{\"range\":${std.json.encode(spans[i])}")
+        }
+        for _ in spans { output.push("}") }
+    }
+    output.push("]")
+    output
+}
+
+fn target_folds(tree: Concrete, map: Coordinates) -> str fails { Problem } {
+    let output: Vec<TargetFold> = []
+    let ends = Map.new<u64,u64>()
+    for node in tree.tree.nodes {
+        if node.rule == 0 || node.start == node.end { continue }
+        let span = editor_range(map,node.start,node.end)?
+        let start = span.start.line
+        let end = span.end.line
+        if end <= start+1 { continue }
+        if ends.lookup(start) is .Some(i) {
+            if output[i].endLine < end-1 { output[i].endLine = end-1 }
+        } else {
+            if output.len() >= 4096 { break }
+            ends.insert(start,output.len())
+            output.push(TargetFold { startLine: start, endLine: end-1 })
+        }
+    }
+    output.sort_by_key(|fold: TargetFold| -> u64 { fold.startLine })
+    std.json.encode(output)
+}
