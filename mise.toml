@@ -117,3 +117,9 @@ run = "python tools/quantities.py"
 
 [tasks.concrete]
 run = "python tools/concrete.py"
+
+[tasks.config]
+run = "python tools/config.py"
+
+[tasks.configuration]
+run = "python tools/configuration.py"
