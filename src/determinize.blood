@@ -59,6 +59,12 @@ fn build_state(nfa: Nfa, mut pool: Subsets, at: u64) -> DfaState fails { Problem
 }
 
 fn determinize(nfa: Nfa) -> Dfa fails { Problem } {
+    let claims = Claims {}
+    build_dfa(nfa,mut claims)?
+}
+
+fn build_dfa(nfa: Nfa, mut claims: Claims) -> Dfa fails { Problem } {
+    claims.nfa_states = nfa.states.len()
     if nfa.states.len() == 0 { fail Problem { at: 0, why: "expected a token declaration" } }
     let pool = Subsets {}
     let _ = intern(mut pool,closure(nfa,[0u64]))?
@@ -67,6 +73,7 @@ fn determinize(nfa: Nfa) -> Dfa fails { Problem } {
         let row = build_state(nfa,mut pool,dfa.states.len())?
         dfa.edges += row.edges.len()
         if dfa.edges > 65536 { fail Problem { at: 0, why: "scanner exceeds 65536 transitions" } }
+        if claims.enabled { claims.accepting.push(claimants(nfa,pool.sets[dfa.states.len()])) }
         dfa.states.push(move row)
     }
     dfa

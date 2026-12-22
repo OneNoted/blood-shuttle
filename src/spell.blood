@@ -27,6 +27,15 @@ fn choose_scalar(edge: Edge) -> u64 {
 }
 
 fn spellings(machine: Lexer) -> Vec<str> {
+    scanner_samples(machine).words
+}
+
+struct Samples {
+    words: Vec<str>
+    paths: Vec<str>
+}
+
+fn scanner_samples(machine: Lexer) -> Samples {
     let dfa = machine.dfa
     let best: Vec<str> = []
     for _ in machine.names { best.push("") }
@@ -52,7 +61,7 @@ fn spellings(machine: Lexer) -> Vec<str> {
             }
         }
     }
-    best
+    Samples { words: move best, paths: move paths }
 }
 
 fn check_spelling(machine: Lexer, text: str, expected: Vec<u64>) -> bool {

@@ -4,6 +4,7 @@ fn grammar_commands() -> Vec<Command> {
     [
         command("check","Validate definitions, analyze conflicts and count states"),
         command("outline","List declarations and source ranges as JSON"),
+        command("scanner","Inspect DFA edges, samples and priority ties"),
         command("words","Tokenize the grammar source itself"),
         command("syntax","Inspect the self-hosted grammar tree"),
         command("expand","Lower groups and lists to plain grammar text"),

@@ -1,0 +1,77 @@
+namespace shuttle
+
+struct Claims {
+    enabled: bool = false
+    accepting: Vec<Vec<u64>> = []
+    nfa_states: u64 = 0
+}
+
+fn claimants(nfa: Nfa, ids: Vec<u64>) -> Vec<u64> {
+    let winners: Vec<u64> = []
+    for id in ids {
+        let token = nfa.states[id].accept
+        if token > 0 { winners.push(token) }
+    }
+    winners.sort_by_key(|x: u64| -> u64 { x })
+    winners
+}
+
+struct TokenInfo {
+    id: u64
+    name: str
+    at: u64
+    skipped: bool
+    shadowed: bool
+    sample: str
+}
+
+struct ScannerRow {
+    accept: u64
+    contenders: Vec<u64>
+    sample: str
+    edges: Vec<Edge>
+}
+
+struct ScannerReport {
+    nfa_states: u64
+    transitions: u64
+    ties: u64 = 0
+    tokens: Vec<TokenInfo> = []
+    states: Vec<ScannerRow> = []
+    unused_fragments: Vec<str>
+}
+
+fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
+    let claims = Claims { enabled: true }
+    let machine = compile_lexer(spec,mut claims)?
+    let samples = scanner_samples(machine)
+    let report = ScannerReport {
+        nfa_states: claims.nfa_states
+        transitions: machine.dfa.edges
+        unused_fragments: machine.unused.clone()
+    }
+    let reachable = Map.new<u64,bool>()
+    for i in 0..machine.dfa.states.len() {
+        let state = machine.dfa.states[i]
+        let all = claims.accepting[i]
+        if all.len() > 1 { report.ties += 1 }
+        reachable.insert(state.accept,true)
+        report.states.push(ScannerRow {
+            accept: state.accept
+            contenders: all.clone()
+            sample: samples.paths[i]
+            edges: state.edges.clone()
+        })
+    }
+    for i in 1..machine.names.len() {
+        report.tokens.push(TokenInfo {
+            id: i
+            name: machine.names[i]
+            at: spec.tokens[i-1].at
+            skipped: machine.skipped[i]
+            shadowed: !reachable.lookup(i).is_some()
+            sample: samples.words[i]
+        })
+    }
+    report
+}

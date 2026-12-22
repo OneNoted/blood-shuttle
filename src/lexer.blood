@@ -1,6 +1,11 @@
 namespace shuttle
 
 fn build_lexer(spec: Specification) -> Lexer fails { Problem } {
+    let claims = Claims {}
+    compile_lexer(spec,mut claims)?
+}
+
+fn compile_lexer(spec: Specification, mut claims: Claims) -> Lexer fails { Problem } {
     let nfa = Nfa { fragments: spec.fragments.clone() }
     if spec.rules.len() > 0 && spec.tokens.len() == 0 { let _ = new_state(mut nfa,0)? }
     let names = ["$"]
@@ -10,7 +15,7 @@ fn build_lexer(spec: Specification) -> Lexer fails { Problem } {
         names.push(token.name.clone())
         ignored.push(token.skip)
     }
-    let dfa = determinize(nfa)?
+    let dfa = build_dfa(nfa,mut claims)?
     let unused = check_fragments(mut nfa,spec)?
     let seen = Map.new<u64,bool>()
     for state in dfa.states { seen.insert(state.accept,true) }
