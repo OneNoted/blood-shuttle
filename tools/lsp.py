@@ -21,8 +21,8 @@ def message(method,params=None,key=None):
 
 
 class Client:
-    def __init__(self):
-        self.process = subprocess.Popen(COMMAND,stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+    def __init__(self,command=COMMAND,cwd=None):
+        self.process = subprocess.Popen(command,cwd=cwd,stdin=subprocess.PIPE,stdout=subprocess.PIPE)
         self.data = b""
         self.key = 100
 

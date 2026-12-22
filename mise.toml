@@ -129,3 +129,13 @@ run = "python tools/differences.py"
 
 [tasks.layout]
 run = "python tools/layout.py"
+
+[tasks.target]
+run = "python tools/target.py"
+
+[tasks.station]
+run = "python tools/station.py"
+
+[tasks.station-editor]
+depends = ["station"]
+run = "XDG_STATE_HOME=$PWD/build/state XDG_CACHE_HOME=$PWD/build/cache nvim --clean --headless -i NONE -n -l tools/station.lua"
