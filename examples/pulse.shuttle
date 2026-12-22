@@ -1,0 +1,13 @@
+%skip WS /[ \t\r\n]+/;
+%skip COMMENT /#[^\n]*/;
+%token AT "at";
+%token FADE "fade";
+%token TO "to";
+%token IN "in";
+%token SAY "say";
+%token TIME /[0-5]\d:[0-5]\d(\.\d+)?/;
+%token DURATION /\d+(\.\d+)?(ms|s)/;
+%token LEVEL /\d+%/;
+%token LABEL /"([^"\\\n]|\\.)*"/;
+%token CHANNEL /[A-Za-z_][A-Za-z_0-9]*/;
+%token END ";";

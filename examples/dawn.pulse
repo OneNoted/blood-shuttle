@@ -1,0 +1,3 @@
+at 00:00 fade aisle to 10% in 4s;
+at 00:03.5 say "First tram → quay";
+at 00:08 fade aisle to 0% in 750ms;

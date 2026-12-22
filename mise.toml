@@ -1,5 +1,6 @@
 [tools]
 rust = "1.96.1"
+python = "3.14.7"
 
 [tools."cargo:AfkaraLP/transfusion"]
 version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
@@ -15,3 +16,8 @@ run = "transfusion test"
 
 [tasks.run]
 run = "transfusion run --"
+[tasks.demo]
+run = "transfusion run -- lex examples/pulse.shuttle examples/dawn.pulse"
+
+[tasks.oracle]
+run = "python tools/oracle.py"
