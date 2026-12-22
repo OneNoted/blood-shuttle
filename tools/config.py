@@ -24,7 +24,7 @@ def main(args):
         build(root)
         if len(args)>1:
             args[1] = str(Path(args[1]).resolve())
-        if len(args)>2 and args[0]=="patch":
+        if len(args)>2 and args[0] in {"patch","diff","guard","merge"}:
             args[2] = str(Path(args[2]).resolve())
         return subprocess.run(["transfusion","run","--",*args],cwd=root).returncode
 
