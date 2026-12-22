@@ -307,3 +307,23 @@ mise run coverage
 **corpus** takes one or more files, up to 256 and 32 MiB combined. It rejects the first invalid member. Per-file gains count first hits in argument order. The `visible` count excludes reductions hidden by flattening. Coverage denominators include unreachable grammar components and table entries.
 
 **samples** targets each raw production. **misses** targets only untested productions in a supplied corpus. The `first` and `end` indices bracket the intended occurrence in a shortest symbolic token derivation. Check `status` before using `text`. Only `verified` guarantees a real parse reducing the requested rule somewhere. `selection.targets` lists sample IDs for a compact suite. `selection.missing` lists rules still untested after adding it. See [0.13.0](docs/releases/v0.13.0.md) for costs, limits and failure categories.
+
+## Edit a live document
+
+```sh
+mise run run -- replay examples/arithmetic.shuttle examples/edit.json
+mise run run -- replay-trees examples/arithmetic.shuttle examples/edit.json
+mise run editor
+```
+
+A transcript like [edit.json](examples/edit.json) has an `initial` string and a `patches` array. Each patch replaces the half-open UTF-8 byte interval `[start,end)` in the **current** text with `text`. Invalid UTF-8 boundaries or out-of-range edits fail. An intermediate syntax error is a valid document state. Check `revision.accepted` and `revision.error`. **replay** includes the final tree when accepted and **replay-trees** includes every accepted tree.
+
+Generated libraries expose the same operations. A caller in the parser namespace can use the following inside a function that propagates `Problem`.
+
+```blood
+let doc = document(load()?,"12+;")?
+let work = revise(mut doc,Patch { start: 3, end: 3, text: "5" })?
+let tree = snapshot(doc)?
+```
+
+A document owns a copy of the parser and retains trivia, scanner lookahead and persistent stack links. Use the same grammar for its lifetime. Reuse counts describe saved scanner and parser actions. Each revision still walks metadata and rewrites the string, so editing is linear in document size. The [release notes](docs/releases/v0.14.0.md) describe checkpoint safety, budgets and comparisons with batch parsing.
