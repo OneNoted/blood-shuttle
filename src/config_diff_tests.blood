@@ -1,0 +1,46 @@
+namespace config
+
+test "Diff retains equivalent numbers and anchors array insertions on reordered objects" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let a = open_file(p,"[1.20, {\"a\":1, \"b\":2}, 45, 99]")?
+        let b = open_file(p,"[0, 1.2, {\"b\":2,\"a\":1}, 99, 100,]")?
+        let program = open_file(p,diff(p,a,b,false)?)?
+        assert count_items(program,program.doc.tree.root) == 3
+        assert get(program,"/0/path")? == "\"/0\""
+        assert get(program,"/1/path")? == "\"/3\""
+        assert get(program,"/2/path")? == "\"/4\""
+        let result = patch(p,a,program)?
+        assert get(result,"/1")? == "1.20"
+        assert get(result,"/2")? == "{\"a\":1, \"b\":2}"
+        assert diff(p,result,b,false)? == "[]\n"
+    }
+}
+
+test "Diff descends through paired elements and its root test guards stale bases" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let a = open_file(p,"{\"~\":[{\"x/y\":0},1,2],\"old\":1}")?
+        let b = open_file(p,"{\"~\":[{\"x/y\":1}],\"new\":[true,/*note*/],}")?
+        let raw = diff(p,a,b,true)?
+        assert raw.contains("/~0/0/x~1y")
+        assert !raw.contains("note") && raw.contains("[true]")
+        let program = open_file(p,raw)?
+        assert get(program,"/0/op")? == "\"test\""
+        assert try { let _ = patch(p,b,program)?; false } catch { shuttle.Problem { at, why } => why.contains("operation 0") }
+        assert get(patch(p,a,program)?,"/new/0")? == "true"
+    }
+}
+
+test "Diff respects the patch operation budget without emitting partial changes" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let text = "["
+        for _ in 0..129 { text.push("1,") }
+        let target = open_file(p,"$text]")?
+        let base = open_file(p,"[]")?
+        assert try { let _ = diff(p,base,target,false)?; false } catch { shuttle.Problem { at, why } => why.contains("128") }
+        let scalar = open_file(p,"false")?
+        assert get(open_file(p,diff(p,target,scalar,false)?)?,"/0/value")? == "false"
+    }
+}
