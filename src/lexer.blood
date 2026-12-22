@@ -1,0 +1,77 @@
+namespace shuttle
+
+pub struct Lexer {
+    dfa: Dfa
+    names: Vec<str>
+    skipped: Vec<bool>
+    shadowed: Vec<str>
+}
+
+@derive(Copy)
+pub struct Token {
+    symbol: u64
+    start: u64
+    end: u64
+}
+
+fn build_lexer(spec: Specification) -> Lexer fails { Problem } {
+    let nfa = Nfa {}
+    let names = ["$"]
+    let ignored = [false]
+    for token in spec.tokens {
+        add_pattern(mut nfa,token.pattern,names.len())?
+        names.push(token.name.clone())
+        ignored.push(token.skip)
+    }
+    let dfa = determinize(nfa)?
+    let seen = Map.new<u64,bool>()
+    for state in dfa.states { seen.insert(state.accept,true) }
+    let hidden: Vec<str> = []
+    for i in 1..names.len() {
+        if !seen.lookup(i).is_some() { hidden.push(names[i].clone()) }
+    }
+    Lexer { dfa: move dfa, names: move names, skipped: move ignored, shadowed: move hidden }
+}
+
+pub fn lexer(source: str) -> Lexer fails { Problem } {
+    build_lexer(specification(source)?)?
+}
+
+pub fn tokenize(machine: Lexer, text: str, include_skipped: bool) -> Vec<Token> fails { Problem } {
+    if text.len() > 4194304 { fail Problem { at: 0, why: "input exceeds 4 MiB" } }
+    let tokens: Vec<Token> = []
+    let i: u64 = 0
+    let budget = 8192+text.len()*32
+    while i < text.len() {
+        let hit = longest(machine.dfa,text,i,mut budget)?
+        if hit.token == 0 {
+            let scalar = text[i..i+scalar_width(text.byte(i))]
+            fail Problem { at: i, why: "no token starts with ${std.json.encode(scalar)}" }
+        }
+        if include_skipped || !machine.skipped[hit.token] {
+            if tokens.len() >= 262144 { fail Problem { at: i, why: "input exceeds 262144 tokens" } }
+            tokens.push(Token { symbol: hit.token, start: i, end: hit.end })
+        }
+        i = hit.end
+    }
+    tokens
+}
+
+pub fn describe_tokens(machine: Lexer, input: str, tokens: Vec<Token>) -> str fails { Problem } {
+    let out = "["
+    for token in tokens {
+        if out.len() > 1 { out.push(",") }
+        let name = machine.names[token.symbol]
+        let word = Word { tag: name, text: input[token.start..token.end], start: token.start, end: token.end }
+        out.push(std.json.encode(word))
+        if out.len() > 33554432 { fail Problem { at: token.start, why: "token output exceeds 32 MiB" } }
+    }
+    out.push("]")
+    out
+}
+
+fn scanner_summary(machine: Lexer) -> str {
+    let text = "${machine.names.len()-1} declarations, ${machine.dfa.states.len()} states, ${machine.dfa.edges} transitions"
+    for name in machine.shadowed { text.push("\nwarning: '$name' never wins a token match") }
+    text
+}

@@ -1,0 +1,51 @@
+namespace shuttle
+
+struct Cursor {
+    items: Vec<Word>
+    pos: u64 = 0
+}
+
+struct TokenDef {
+    name: str
+    at: u64
+    pattern: Word
+    skip: bool
+}
+
+struct Specification {
+    tokens: Vec<TokenDef> = []
+    ids: Map<str,u64> = Map.new<str,u64>()
+}
+
+fn expect(mut c: Cursor, tag: str) -> Word fails { Problem } {
+    let item = c.items[c.pos]
+    if item.tag != tag { fail Problem { at: item.start, why: "expected $tag, found ${item.tag}" } }
+    c.pos += 1
+    item.clone()
+}
+
+fn lexical_decl(mut spec: Specification, mut c: Cursor, skip: bool) fails { Problem } {
+    let name = expect(mut c,"name")?
+    if spec.ids.lookup(name.text).is_some() { fail Problem { at: name.start, why: "duplicate token '${name.text}'" } }
+    if spec.tokens.len() >= 512 { fail Problem { at: name.start, why: "more than 512 token declarations" } }
+    let body = c.items[c.pos]
+    if body.tag != "pattern" && body.tag != "literal" {
+        fail Problem { at: body.start, why: "expected a /pattern/ or quoted literal" }
+    }
+    c.pos += 1
+    let _ = expect(mut c,";")?
+    spec.ids.insert(name.text,spec.tokens.len()+1)
+    spec.tokens.push(TokenDef { name: name.text.clone(), at: name.start, pattern: body.clone(), skip: skip })
+}
+
+fn specification(text: str) -> Specification fails { Problem } {
+    let cursor = Cursor { items: words(text)? }
+    let spec = Specification {}
+    while cursor.items[cursor.pos].tag != "eof" {
+        let t = expect(mut cursor,"directive")?
+        if t.text == "%skip" || t.text == "%token" {
+            lexical_decl(mut spec,mut cursor,t.text == "%skip")?
+        } else { fail Problem { at: t.start, why: "unknown directive '${t.text}'" } }
+    }
+    spec
+}

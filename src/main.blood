@@ -1,7 +1,7 @@
 namespace shuttle
 
 fn usage() -> str {
-    "usage: shuttle words GRAMMAR"
+    "usage: shuttle words|check GRAMMAR\n       shuttle lex|all GRAMMAR INPUT\n       shuttle scan GRAMMAR TEXT"
 }
 
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -13,6 +13,26 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             0u8
         } catch { Problem { at, why } => {
             std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
+            2u8
+        } }
+    }
+    if (args.len() == 2 && args[0] == "check") ||
+       (args.len() == 3 && (args[0] == "scan" || args[0] == "lex" || args[0] == "all")) {
+        let grammar = std.sys.Fs.read_text(args[1])?
+        let machine = try { lexer(grammar)? }
+                      catch { Problem { at, why } => {
+                          std.sys.Stdio.eprintln(diagnostic(args[1],grammar,Problem { at: at, why: why }))
+                          return 2u8
+                      } }
+        if args[0] == "check" { std.sys.Stdio.println(scanner_summary(machine)); return 0u8 }
+        let path = if args[0] == "scan" { "<text>" } else { args[2].clone() }
+        let input = if args[0] == "scan" { args[2].clone() } else { std.sys.Fs.read_text(path)? }
+        return try {
+            let tokens = tokenize(machine,input,args[0] == "all")?
+            std.sys.Stdio.println(describe_tokens(machine,input,tokens)?)
+            0u8
+        } catch { Problem { at, why } => {
+            std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
             2u8
         } }
     }
