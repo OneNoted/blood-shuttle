@@ -1,0 +1,62 @@
+namespace config
+
+fn string_field(program: File, id: u64, name: str) -> str fails { shuttle.Problem } {
+    let member = select_child(program,id,name)?
+    if program.labels[member] != "string" { fail shuttle.Problem { at: 0, why: "'$name' must be a string" } }
+    decode_string(program.doc,member)?
+}
+
+fn descendant(from: str, to: str) -> bool fails { shuttle.Problem } {
+    let base = pointer(from)?
+    let parts = pointer(to)?
+    if base.len() >= parts.len() { return false }
+    for i in 0..base.len() { if base[i] != parts[i] { return false } }
+    true
+}
+
+fn apply_operation(p: shuttle.Parser, current: File, program: File, id: u64) -> File fails { shuttle.Problem } {
+    if program.labels[id] != "object" { fail shuttle.Problem { at: 0, why: "expected a patch operation object" } }
+    let op = string_field(program,id,"op")?
+    let path = string_field(program,id,"path")?
+    if op == "test" {
+        let expected = select_child(program,id,"value")?
+        let actual = locate(current,path)?
+        if !equal(current,actual,program,expected)? {
+            fail shuttle.Problem { at: current.doc.tree.nodes[actual].start, why: "test failed at ${std.json.encode(path)}" }
+        }
+        return current.clone()
+    }
+    if op == "remove" { return edit(p,current,op,path,"")? }
+    if op == "add" || op == "replace" {
+        let member = select_child(program,id,"value")?
+        return edit(p,current,op,path,shuttle.node_text(program.doc,member)?)?
+    }
+    if op == "copy" || op == "move" {
+        let from = string_field(program,id,"from")?
+        let payload = get(current,from)?
+        if op == "copy" { return edit(p,current,"add",path,payload)? }
+        if path == from { return current.clone() }
+        if descendant(from,path)? { fail shuttle.Problem { at: 0, why: "cannot move into a descendant" } }
+        let removed = edit(p,current,"remove",from,"")?
+        return edit(p,removed,"add",path,payload)?
+    }
+    fail shuttle.Problem { at: 0, why: "unknown patch operation '$op'" }
+}
+
+pub fn patch(p: shuttle.Parser, file: File, program: File) -> File fails { shuttle.Problem } {
+    let root = program.doc.tree.root
+    if program.labels[root] != "array" { fail shuttle.Problem { at: 0, why: "expected an array of operations" } }
+    let size = count_items(program,root)
+    if size > 128 { fail shuttle.Problem { at: 0, why: "patch exceeds 128 operations" } }
+    let current = file.clone()
+    let bytes: u64 = 0
+    for i in 0..size {
+        let id = program.doc.tree.nodes[root].children[1+2*i]
+        let step = program.doc.tree.nodes[id]
+        bytes += current.doc.source.len()+step.end-step.start
+        if bytes > 8388608 { fail shuttle.Problem { at: step.start, why: "patch exceeds 8 MiB evaluation budget" } }
+        current = try { apply_operation(p,current,program,id)? }
+            catch { shuttle.Problem { at, why } => fail shuttle.Problem { at: step.start, why: "operation $i: $why" } }
+    }
+    current
+}

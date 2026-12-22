@@ -1,0 +1,40 @@
+namespace config
+
+test "Patch removes the source before resolving an array move target and tracks later operations" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let file = open_file(p,"{\"a\":[0,1,2],\"b\":true}")?
+        let raw = "[{\"op\":\"move\",\"from\":\"/a/0\",\"path\":\"/a/2\"},
+            {\"op\":\"test\",\"path\":\"/a\",\"value\":[1,2,0]},
+            {\"op\":\"copy\",\"from\":\"/a/0\",\"path\":\"/a/-\"},
+            {\"op\":\"replace\",\"path\":\"/b\",\"value\":null},
+            {\"op\":\"add\",\"path\":\"/c\",\"value\":1.0e2},
+            {\"op\":\"remove\",\"path\":\"/a/1\"}]"
+        let result = patch(p,file,open_file(p,raw)?)?
+        assert result.doc.source == "{\"a\":[1,0,1],\"b\":null,\"c\":1.0e2}"
+        assert get(file,"/a")? == "[0,1,2]"
+    }
+}
+
+test "A failing semantic test reports the patch index and preserves the original" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let file = open_file(p,"[1]")?
+        let program = open_file(p,"[{\"op\":\"add\",\"path\":\"/-\",\"value\":2},{\"op\":\"test\",\"path\":\"/0\",\"value\":true}]")?
+        assert try { let _ = patch(p,file,program)?; false } catch { shuttle.Problem { at, why } => at > 1 && why.contains("operation 1: test failed") }
+        assert file.doc.source == "[1]"
+    }
+}
+
+test "Root changes and escaped ancestry checks handle object keys with slashes" {
+    provide { std.sys.SystemFs } {
+        let p = shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let file = open_file(p,"{\"a/b\":{\"x\":1}}")?
+        let moved = open_file(p,"[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/a~1b/y\"}]")?
+        assert try { let _ = patch(p,file,moved)?; false } catch { shuttle.Problem { at, why } => why.contains("descendant") }
+        let same = open_file(p,"[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/a~1b\"}]")?
+        assert patch(p,file,same)?.doc.source == file.doc.source
+        let lifted = open_file(p,"[{\"op\":\"move\",\"from\":\"/a~1b/x\",\"path\":\"\"}]")?
+        assert patch(p,file,lifted)?.doc.source == "1"
+    }
+}
