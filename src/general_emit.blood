@@ -13,9 +13,19 @@ fn general_runtime() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoErro
 
 pub fn emit_general(parser: ContextFree) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let source = general_runtime()?
-    source.push("\npub fn load() -> ContextFree fails { Problem } {\n")
+    source.push("\nfn general_data() -> str {\n")
     source.push(embedded_data(pack_general(parser)?))
-    source.push("    unpack_general(data)?\n}")
+    source.push("    data\n}\n\npub fn load() -> ContextFree fails { Problem } {\n    unpack_general(general_data())?\n}")
+    source
+}
+
+pub fn emit_general_cli(parser: ContextFree) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = emit_general(parser)?
+    source.push("\n")
+    for path in ["src/general_output.blood","src/general_console.blood"] {
+        append_runtime(mut source,path,std.sys.Fs.read_text(path)?)?
+    }
+    source.push("\npub fn main() -> u8 { standalone_general(general_data()) }")
     source
 }
 

@@ -1,0 +1,43 @@
+namespace shuttle
+
+struct GeneralOptions {
+    mode: str
+    input: str
+    rank: u64 = 0
+    profile: str = ""
+}
+
+fn general_options(args: Vec<str>) -> GeneralOptions fails { Problem } {
+    let usage = "usage: parser {chart|forest|ambiguity} INPUT\n       parser derive INPUT RANK\n       parser best INPUT LIMIT [PENALTIES.json]"
+    if args.len() < 2 { fail Problem { at: 0, why: usage } }
+    let mode = args[0]
+    let options = GeneralOptions { mode: mode.clone(), input: args[1].clone() }
+    if args.len() == 2 && (mode == "chart" || mode == "forest" || mode == "ambiguity") { return options }
+    if (args.len() == 3 && (mode == "derive" || mode == "best")) || (args.len() == 4 && mode == "best") {
+        options.rank = std.text.parse_u64(args[2]) ?? fail Problem { at: 0, why: usage }
+        if args.len() == 4 { options.profile = args[3].clone() }
+        return options
+    }
+    fail Problem { at: 0, why: usage }
+}
+
+fn standalone_general(data: str) -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args: Vec<str> = []
+        for i in 0..5 { args.push(std.sys.Env.arg(i) ?? break) }
+        let options = try { general_options(args)? } catch {
+            Problem { at, why } => {
+                if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(why); return 0u8 }
+                std.sys.Stdio.eprintln(why)
+                return 2u8
+            }
+        }
+        try {
+            let parser = unpack_general(data)?
+            run_general(parser,options.mode,options.input,options.rank,options.profile)?
+        } catch {
+            Problem { at, why } => { std.sys.Stdio.eprintln("grammar data byte $at: $why"); 1u8 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
+        }
+    }
+}
