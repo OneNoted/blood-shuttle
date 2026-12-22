@@ -441,3 +441,13 @@ mise run forests
 ```
 
 The example sentence has five syntactic readings. These commands use the same scanner and grammar with an independent Earley chart parser. They accept conflicting productions and ignore LR precedence choices. A **forest** is a graph, potentially cyclic, with shared symbol and dotted-prefix nodes. **derive** extracts ordinary parse trees directly by zero-based rank from finite forests. [0.21.0](docs/releases/v0.21.0.md) explains the graph, counts and limits.
+
+## Rank competing parses
+
+```sh
+mise run run -- best examples/attachment.shuttle examples/platform.txt 5 examples/attach-to-verb.json
+mise run run -- best examples/attachment.shuttle examples/platform.txt 5 examples/attach-to-noun.json
+mise run weighted
+```
+
+**best** returns the lowest-cost trees first. Each callback label can carry a nonnegative integer penalty, charged once per occurrence. Unlisted labels cost zero. Smaller trees win ties. Read each answer's `charges` to see which rules contributed. With no profile the command returns the smallest trees, including finite readings of cyclic grammars. [0.22.0](docs/releases/v0.22.0.md) covers ranking and limits.
