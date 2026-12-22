@@ -1,0 +1,28 @@
+namespace shuttle
+
+test "Policies bind to real grammar labels and distinguish line comments from visible tokens" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let raw = std.sys.Fs.read_text("examples/jsonc.layout.json")?
+        let policy = read_layout(p,raw)?
+        let rules = layout_rules(p,policy)?
+        assert rules.groups.len() == 2 && rules.lines.lookup("Line").is_some()
+        policy.lines = ["Number"]
+        assert try { let _ = layout_rules(p,policy)?; false } catch { Problem { at, why } => why.contains("skipped") }
+        let worksheet = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
+        assert try { let _ = read_layout(worksheet,raw)?; false } catch { Problem { at, why } => why.contains("unknown group") }
+    }
+}
+
+test "Layout policy validation rejects duplicate entries and excessive width" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
+        let policy = read_layout(p,std.sys.Fs.read_text("examples/worksheet.layout.json")?)?
+        assert policy.groups[0].open == 1
+        policy.left.push(",")
+        assert try { let _ = layout_rules(p,policy)?; false } catch { Problem { at, why } => why.contains("duplicate") }
+        policy.width = 513
+        assert try { let _ = layout_rules(p,policy)?; false } catch { Problem { at, why } => why.contains("width") }
+        assert try { let _ = read_layout(p,"[]")?; false } catch { _ => true }
+    }
+}

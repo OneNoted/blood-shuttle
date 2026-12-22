@@ -1,0 +1,13 @@
+{
+  "width": 60,
+  "indent": 2,
+  "groups": [
+    {"label": "array", "open": 0, "separator": ","},
+    {"label": "object", "open": 0, "separator": ","}
+  ],
+  "lines": ["Line"],
+  "rows": [],
+  "prefixes": [],
+  "left": [",", ":", "]", "}"],
+  "right": ["[", "{"]
+}

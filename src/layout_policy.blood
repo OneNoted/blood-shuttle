@@ -1,0 +1,81 @@
+namespace shuttle
+
+pub struct LayoutGroup {
+    label: str
+    open: u64
+    separator: str
+}
+
+pub struct LayoutPolicy {
+    width: u64
+    indent: u64
+    groups: Vec<LayoutGroup>
+    lines: Vec<str>
+    rows: Vec<str>
+    prefixes: Vec<str>
+    left: Vec<str>
+    right: Vec<str>
+}
+
+struct LayoutRules {
+    width: u64
+    indent: u64
+    groups: Map<str,LayoutGroup> = Map.new<str,LayoutGroup>()
+    lines: Map<str,bool> = Map.new<str,bool>()
+    rows: Map<str,bool> = Map.new<str,bool>()
+    prefixes: Map<str,bool> = Map.new<str,bool>()
+    left: Map<str,bool> = Map.new<str,bool>()
+    right: Map<str,bool> = Map.new<str,bool>()
+}
+
+fn layout_terms(names: Vec<str>, role: str) -> Map<str,bool> fails { Problem } {
+    let seen = Map.new<str,bool>()
+    for name in names {
+        if name == "" || name.len() > 1024 { fail Problem { at: 0, why: "invalid $role name" } }
+        if seen.lookup(name).is_some() { fail Problem { at: 0, why: "duplicate $role '$name'" } }
+        seen.insert(name.clone(),true)
+    }
+    seen
+}
+
+fn layout_rules(p: Parser, policy: LayoutPolicy) -> LayoutRules fails { Problem } {
+    if policy.width < 8 || policy.width > 512 { fail Problem { at: 0, why: "width must be 8 through 512" } }
+    if policy.indent < 1 || policy.indent > 8 { fail Problem { at: 0, why: "indent must be 1 through 8" } }
+    let rules = LayoutRules { width: policy.width, indent: policy.indent }
+    let labels = Map.new<str,bool>()
+    for rule in p.grammar.rules {
+        if rule.label != "" { labels.insert(rule.label.clone(),true) }
+    }
+    for group in policy.groups {
+        if !labels.lookup(group.label).is_some() { fail Problem { at: 0, why: "unknown group label @${group.label}" } }
+        if rules.groups.lookup(group.label).is_some() { fail Problem { at: 0, why: "duplicate group label @${group.label}" } }
+        if group.open >= 256 || group.separator.len() > 1024 { fail Problem { at: 0, why: "invalid group @${group.label}" } }
+        rules.groups.insert(group.label.clone(),group.clone())
+    }
+    let skipped = Map.new<str,bool>()
+    for i in 1..p.lexer.names.len() {
+        if p.lexer.skipped[i] { skipped.insert(p.lexer.names[i].clone(),true) }
+    }
+    for name in policy.lines {
+        if !skipped.lookup(name).is_some() { fail Problem { at: 0, why: "line token '$name' must be skipped" } }
+    }
+    for name in policy.rows {
+        if !labels.lookup(name).is_some() { fail Problem { at: 0, why: "unknown row label @$name" } }
+    }
+    for name in policy.prefixes {
+        if !labels.lookup(name).is_some() { fail Problem { at: 0, why: "unknown prefix label @$name" } }
+    }
+    rules.lines = layout_terms(policy.lines,"line token")?
+    rules.rows = layout_terms(policy.rows,"row")?
+    rules.prefixes = layout_terms(policy.prefixes,"prefix")?
+    rules.left = layout_terms(policy.left,"left join")?
+    rules.right = layout_terms(policy.right,"right join")?
+    rules
+}
+
+pub fn read_layout(p: Parser, raw: str) -> LayoutPolicy fails { Problem } {
+    if raw.len() > 65536 { fail Problem { at: 0, why: "layout policy exceeds 64 KiB" } }
+    let policy = std.json.decode<LayoutPolicy>(raw) ?? fail Problem { at: 0, why: "expected JSON layout policy with width, indent, groups, lines, rows, prefixes, left and right" }
+    let _ = layout_rules(p,policy)?
+    policy
+}

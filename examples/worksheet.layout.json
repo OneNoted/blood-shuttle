@@ -1,0 +1,13 @@
+{
+  "width": 64,
+  "indent": 4,
+  "groups": [
+    {"label": "call", "open": 1, "separator": ","},
+    {"label": "parentheses", "open": 0, "separator": ""}
+  ],
+  "lines": [],
+  "rows": ["assign", "define", "show"],
+  "prefixes": ["negative", "negativePower", "call"],
+  "left": [",", ";", ")", "]", "^"],
+  "right": ["(", "[", "^"]
+}
