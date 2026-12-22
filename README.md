@@ -486,3 +486,14 @@ mise run concrete
 ```
 
 Every deterministic library provides `concrete`, `syntax_cursor`, `select_nodes` and `rewrite`. Use a slash for a direct child and two for a descendant. A single leading slash anchors the root. Match names, `@labels`, `*`, `:leaf` or `:branch`. Append a zero-based child ordinal like `*[2]` to filter by position. Add a `replacement` string to each desired result and send the JSON array to `rewrite GRAMMAR INPUT EDITS.json` for validated output. See the [walkthrough](docs/releases/v0.25.0.md).
+
+## Edit commented JSON
+
+```sh
+mise run config -- paths examples/board.jsonc
+mise run config -- get examples/board.jsonc /defaults~1v1/banner
+mise run config -- patch examples/board.jsonc examples/weekend.patch.json
+mise run configuration
+```
+
+This [standalone consumer](examples/config.blood.in) uses the [JSONC grammar](examples/jsonc.shuttle) with concrete syntax and checked patches. Read the [migration example](docs/releases/v0.26.0.md) for pointer addressing, editing commands and transaction limits. Files stay untouched. Successful commands write to stdout.
