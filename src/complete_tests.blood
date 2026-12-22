@@ -1,0 +1,29 @@
+namespace shuttle
+
+test "Completion filters invalid contexts and offers verified append text" {
+    let p = compile("%skip S / +/; %token N /[a-z]+/; s: \"1\" a N | \"2\" a \"!\"; a: N;")?
+    let answer = complete(p,"1word")?
+    assert answer.candidates.len() == 1 && !answer.may_end && !answer.limited
+    assert answer.candidates[0].name == "N" && answer.candidates[0].insert == " a"
+    let done = complete(p,"1word a")?
+    assert done.may_end && done.candidates.len() == 0
+}
+
+test "Verification observes skip comments and cannot drop prior visible tokens" {
+    let p = compile("%skip S /\\s+/; %skip C /#[^\\n]*/; s: \"x\"*;")?
+    let info = complete(p,"x # comment")?
+    assert info.may_end && info.candidates[0].verified
+    assert info.candidates[0].insert == "\nx"
+    let q = compile("%token N /[a-z]+/; s: N N;")?
+    let blocked = complete(q,"abc")?
+    assert !blocked.limited && !blocked.candidates[0].verified
+}
+
+test "Search reports unavailable samples and exhausted spelling budgets" {
+    let p = compile("%token A \"x\"; %token B \"x\"; s: B;")?
+    let c = complete(p,"")?
+    assert c.candidates.len() == 1 && c.candidates[0].sample == "" && !c.candidates[0].verified
+    let proposal = Suggestion { symbol: 1, name: "A", sample: "x" }
+    let work: u64 = 0
+    assert !verify_insert(mut proposal,p.lexer,"",[],mut work) && !proposal.verified
+}

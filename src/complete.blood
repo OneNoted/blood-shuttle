@@ -1,0 +1,63 @@
+namespace shuttle
+
+pub struct Suggestion {
+    symbol: u64
+    name: str
+    sample: str
+    verified: bool = false
+    insert: str = ""
+}
+
+pub struct Completion {
+    offset: u64
+    state: u64
+    tokens: u64
+    may_end: bool = false
+    limited: bool = false
+    candidates: Vec<Suggestion> = []
+}
+
+fn preserves_prefix(machine: Lexer, text: str, original: Vec<Token>, id: u64) -> bool {
+    let tokens = try { tokenize(machine,text,false)? } catch { _ => return false }
+    if tokens.len() != original.len()+1 || tokens[original.len()].symbol != id { return false }
+    for i in 0..original.len() {
+        let a = original[i]
+        let b = tokens[i]
+        if a.symbol != b.symbol || a.start != b.start || a.end != b.end { return false }
+    }
+    true
+}
+
+fn verify_insert(mut proposal: Suggestion, machine: Lexer, input: str, tokens: Vec<Token>, mut work: u64) -> bool {
+    if proposal.sample == "" { return true }
+    for gap in [""," ","\n","\t"] {
+        let insert = "$gap${proposal.sample}"
+        let cost = input.len()+insert.len()
+        if cost > work { return false }
+        work -= cost
+        if preserves_prefix(machine,"$input$insert",tokens,proposal.symbol) {
+            proposal.verified = true
+            proposal.insert = insert
+            break
+        }
+    }
+    true
+}
+
+pub fn complete(p: Parser, input: str) -> Completion fails { Problem } {
+    let tokens = tokenize(p.lexer,input,false)?
+    let s = begin(p)
+    for token in tokens { feed(mut s,input,token)? }
+    let ids = expected(s)?
+    let state = s.stack.states[s.stack.states.len()-1]
+    let result = Completion { offset: input.len(), state: state, tokens: tokens.len() }
+    let samples = spellings(p.lexer)
+    let work: u64 = 1048576
+    for id in ids {
+        if id == 0 { result.may_end = true; continue }
+        let proposal = Suggestion { symbol: id, name: p.grammar.names[id], sample: samples[id] }
+        if !result.limited && !verify_insert(mut proposal,p.lexer,input,tokens,mut work) { result.limited = true }
+        result.candidates.push(move proposal)
+    }
+    result
+}
