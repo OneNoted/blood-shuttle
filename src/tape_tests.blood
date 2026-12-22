@@ -1,0 +1,28 @@
+namespace shuttle
+
+test "A short accepting prefix records dependencies beyond the matched token" {
+    let l = lexer("%token A /a|ab+z/; %token B /b/; %skip Other /./;")?
+    let tape = scan_tape(l,"abbb🍂a")?
+    assert !tape.error.is_some()
+    let record = tape.entries[0]
+    assert record.token.end == 1 && record.through == 8 && record.cost == 5
+    assert tape.entries.len() == 6 && tape.entries[5].through == tape.input.len()+1
+    assert std.json.encode(visible_tokens(l,tape)) == std.json.encode(tokenize(l,tape.input,false)?)
+}
+
+test "Partial tapes keep successful spans before a lexical or mode error" {
+    let l = lexer("%token T /x+/;")?
+    let tape = scan_tape(l,"xxx👀")?
+    let error = tape.error ?? fail Problem { at: 0, why: "expected a lexical failure" }
+    assert tape.entries.len() == 1 && error.at == 3 && error.why.contains("👀")
+    let quoted = scan_tape(two_modes(),"aaa")?
+    let open = quoted.error ?? fail Problem { at: 0, why: "expected an open frame" }
+    assert quoted.entries.len() == 3 && open.at == 2 && open.why.contains("inner")
+}
+
+test "Tape costs account for rejected probes and no virtual EOF step" {
+    let l = lexer("%token T /a|ab+z/; %token B /b+/;")?
+    let tape = scan_tape(l,"abbb")?
+    assert tape.entries[0].cost == 4 && tape.entries[1].cost == 3
+    assert tape.entries[0].through == 5 && tape.entries[1].through == 5
+}

@@ -1,0 +1,46 @@
+namespace shuttle
+
+pub struct Tape {
+    input: str
+    entries: Vec<MatchRecord> = []
+    error: Option<Problem> = .None
+}
+
+struct Head {
+    modes: Modes = Modes {}
+    offset: u64 = 0
+    budget: u64
+}
+
+fn append_match(lexer: Lexer, mut tape: Tape, mut head: Head, record: MatchRecord) fails { Problem } {
+    let token = record.token
+    if lexer.effects.len() > 0 { enter_mode(mut head.modes,lexer.effects[token.symbol],token.start)? }
+    if tape.entries.len() >= 262144 { fail Problem { at: token.start, why: "input exceeds 262144 tokens" } }
+    tape.entries.push(record)
+    head.offset = token.end
+}
+
+fn fill_tape(lexer: Lexer, mut tape: Tape) fails { Problem } {
+    let head = Head { budget: 8192+tape.input.len()*32 }
+    while head.offset < tape.input.len() {
+        let record = scan_match(lexer,tape.input,head.offset,active_mode(head.modes),mut head.budget)?
+        append_match(lexer,mut tape,mut head,record)?
+    }
+    if !balanced(head.modes) { fail mode_error(lexer,head.modes) }
+}
+
+pub fn scan_tape(lexer: Lexer, input: str) -> Tape fails { Problem } {
+    if input.len() > 4194304 { fail Problem { at: 0, why: "input exceeds 4 MiB" } }
+    let tape = Tape { input: input.clone() }
+    try { fill_tape(lexer,mut tape)? }
+    catch { Problem { at, why } => { tape.error = .Some(Problem { at: at, why: why }) } }
+    tape
+}
+
+pub fn visible_tokens(lexer: Lexer, tape: Tape) -> Vec<Token> {
+    let result: Vec<Token> = []
+    for entry in tape.entries {
+        if !lexer.skipped[entry.token.symbol] { result.push(entry.token) }
+    }
+    result
+}

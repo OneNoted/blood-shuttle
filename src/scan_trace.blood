@@ -28,6 +28,7 @@ pub struct ScanTrace {
 
 struct Walk {
     initial: u64 = 0
+    through: u64 = 0
     recording: bool = false
     furthest: u64 = 0
     remaining: u64 = 65536
