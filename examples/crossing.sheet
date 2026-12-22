@@ -1,0 +1,15 @@
+unit pack = 48 [V] * 120 [Ah];
+let storage = 4 [pack];
+let reserve = 25 [pct];
+let speed = 8 [kn];
+let route = 4.5 [nmi];
+let motor = 12 [kW];
+let auxiliaries = 350 [W];
+
+show duration = route / speed as [min];
+show perTrip = (motor + auxiliaries) * duration as [kWh];
+show usable = storage * (1 - reserve) as [kWh];
+show trips = usable / perTrip;
+show charging = perTrip / (11 [kW] * 90 [pct]) as [min];
+show intensity = perTrip / route as [Wh/km];
+show rmsLoad = sqrt(mean(motor^2, (motor * 0.8)^2)) as [kW];

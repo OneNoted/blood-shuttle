@@ -1,0 +1,34 @@
+%parser lalr;
+%skip Space /\s+/;
+%token Number /(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/;
+%token Name /[a-zA-Z_]\w*/;
+
+worksheet: statement+ @book;
+statement: "let" Name "=" expression ";" @assign
+    | "unit" Name "=" expression ";" @define
+    | "show" Name "=" expression ("as" "[" units "]")? ";" @show;
+
+expression: expression "+" product @binary
+    | expression "-" product @binary
+    | product;
+product: product "*" unary @binary
+    | product "/" unary @binary
+    | unary;
+unary: "-" unary @negative
+    | atom "^" exponent @raised
+    | atom;
+atom: Number @number
+    | Number "[" units "]" @quantity
+    | Name @reference
+    | Name "(" %list1(expression, ",") ")" @call
+    | "(" expression ")" @parentheses;
+exponent: Number @number
+    | "-" Number @negativePower;
+
+units: units "*" factor @binary
+    | units "/" factor @binary
+    | factor;
+factor: base "^" exponent @raised
+    | base;
+base: Name @symbol
+    | "(" units ")" @parentheses;
