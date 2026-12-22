@@ -42,6 +42,29 @@ function exercise(name,examples) {
             if (expected.may_end) ids.unshift(0)
             assert.deepEqual(result.expected,ids)
         }
+        const stack = []
+        for (const [k,step] of result.steps.entries()) {
+            if (step.operation==="reduce") stack.length -= grammar.rules[step.rule].body.length
+            if (step.operation!=="accept") stack.push(k)
+            if (k%9===0 || k===result.steps.length-1) {
+                const f = machine.forest(k+1)
+                assert.deepEqual(f.roots,stack)
+                assert.equal(f.roots.length,step.depth)
+            }
+        }
+        if (result.accepted) {
+            const f = machine.forest(result.steps.length)
+            const widths = f.nodes.map(n => grammar.visible[n.rule] ? 40+Math.min(400,n.symbol.length*8) : 0)
+            const chart = machine.layout(f.parents,widths)
+            const right = new Map()
+            for (const [id,n] of chart.nodes.entries()) {
+                if (!widths[id]) continue
+                assert.ok(n.x+widths[id]<=chart.width)
+                assert.ok(n.x>=(right.get(n.level) ?? 0))
+                right.set(n.level,n.x+widths[id]+16)
+                if (n.parent!==chart.nodes.length) assert.equal(chart.nodes[n.parent].level,n.level-1)
+            }
+        }
         decisions += result.steps.length
         matches += result.tokens.length
     }
