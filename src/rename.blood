@@ -1,0 +1,89 @@
+namespace shuttle
+
+pub struct Rename {
+    patches: Vec<Patch> = []
+    text: str = ""
+}
+
+fn identifier(name: str) -> bool {
+    if name.len() == 0 || !letter(name.byte(0)) { return false }
+    for i in 1..name.len() {
+        if !letter(name.byte(i)) && !digit(name.byte(i)) { return false }
+    }
+    true
+}
+
+fn check_target(catalog: Catalog, id: u64, replacement: str) fails { Problem } {
+    let entry = catalog.entries[id]
+    let at = entry.sites[0].start
+    let ns = domain(entry.kind)
+    if ns == "literal" { fail Problem { at: at, why: "literal spellings are not identifiers" } }
+    if !identifier(replacement) { fail Problem { at: at, why: "expected an ASCII identifier" } }
+    if ns == "label" && replacement.len() > 128 {
+        fail Problem { at: at, why: "callback label exceeds 128 bytes" }
+    }
+    if ns == "mode" && (entry.name == "INITIAL" || replacement == "INITIAL") {
+        fail Problem { at: at, why: "INITIAL is a built-in lexer mode" }
+    }
+    if catalog.ids.lookup("$ns:$replacement") is .Some(other) {
+        if id != other {
+            let conflict = catalog.entries[other]
+            fail Problem { at: conflict.sites[0].start, why: "'$replacement' is already used in the $ns namespace" }
+        }
+    }
+    for site in entry.sites { if site.role == "definition" && site.editable { return } }
+    fail Problem { at: at, why: "cannot rename a name with no definition" }
+}
+
+fn check_rename(catalog: Catalog, id: u64, replacement: str, result: str) fails { Problem } {
+    let after = bindings(result)?
+    let at = catalog.entries[id].sites[0].start
+    if after.len() != catalog.entries.len() { fail Problem { at: at, why: "rename would change binding count" } }
+    for i in 0..after.len() {
+        let old = catalog.entries[i]
+        let current = after[i]
+        let name = if i == id { replacement.clone() } else { old.name.clone() }
+        if current.name != name || current.kind != old.kind || current.sites.len() != old.sites.len() {
+            fail Problem { at: at, why: "rename would change binding structure" }
+        }
+        for j in 0..old.sites.len() {
+            let a = old.sites[j]
+            let b = current.sites[j]
+            if a.role != b.role || a.editable != b.editable {
+                fail Problem { at: a.start, why: "rename would change a reference" }
+            }
+        }
+    }
+}
+
+fn rename_entry(source: str, catalog: Catalog, id: u64, replacement: str) -> Rename fails { Problem } {
+    check_target(catalog,id,replacement)?
+    let entry = catalog.entries[id]
+    if entry.name == replacement { return Rename { text: source.clone() } }
+    let result = Rename {}
+    let pos: u64 = 0
+    for use in entry.sites {
+        if !use.editable { continue }
+        if use.start < pos || source[use.start..use.end] != entry.name {
+            fail Problem { at: use.start, why: "stale or overlapping rename location" }
+        }
+        result.text.push(source[pos..use.start])
+        result.text.push(replacement)
+        if result.text.len() > 1048576 { fail Problem { at: use.start, why: "renamed grammar exceeds 1 MiB" } }
+        result.patches.push(Patch { start: use.start, end: use.end, text: replacement.clone() })
+        pos = use.end
+    }
+    result.text.push(source[pos..source.len()])
+    check_rename(catalog,id,replacement,result.text)?
+    result
+}
+
+pub fn rename(source: str, kind: str, name: str, replacement: str) -> Rename fails { Problem } {
+    let catalog = catalog_for(syntax_tree(embedded_reader()?,source)?)?
+    let key = "${domain(kind)}:$name"
+    let id = catalog.ids.lookup(key) ?? fail Problem { at: 0, why: "unknown $kind '$name'" }
+    if kind != catalog.entries[id].kind && kind != domain(catalog.entries[id].kind) {
+        fail Problem { at: 0, why: "'$name' is not a $kind" }
+    }
+    rename_entry(source,catalog,id,replacement)?
+}

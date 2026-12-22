@@ -40,6 +40,7 @@ fn usage() -> str {
     let output = "usage: shuttle COMMAND GRAMMAR [INPUT|TEXT]"
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
+    output.push("\n       shuttle rename GRAMMAR KIND NAME NEW_NAME")
     output.push("\n\nGrammar commands")
     output.push(command_help(grammar_commands()))
     output.push("\n\nFile commands taking INPUT")
