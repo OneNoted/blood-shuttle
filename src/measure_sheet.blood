@@ -1,0 +1,44 @@
+namespace measure
+
+pub struct Output {
+    name: str
+    value: f64
+    unit: str
+    start: u64
+    end: u64
+}
+
+pub struct Sheet {
+    registry: Registry
+    variables: Map<str,Quantity> = Map.new<str,Quantity>()
+    count: u64 = 0
+    rows: Vec<Output> = []
+}
+
+pub fn sheet() -> Sheet {
+    let book = Sheet { registry: registry() }
+    book.variables.insert("pi",Quantity { value: 3.141592653589793 })
+    book.variables.insert("tau",Quantity { value: 6.283185307179586 })
+    book
+}
+
+pub fn reference(book: Sheet, name: str) -> Quantity fails { Invalid } {
+    book.variables.lookup(name) ?? fail Invalid { why: "undefined variable '$name'" }
+}
+
+pub fn assign(mut book: Sheet, name: str, q: Quantity) fails { Invalid } {
+    if book.count >= 4096 { fail Invalid { why: "worksheet exceeds 4096 named quantities" } }
+    if book.variables.lookup(name).is_some() { fail Invalid { why: "duplicate variable '$name'" } }
+    book.variables.insert(name,checked(q)?)
+    book.count += 1
+}
+
+pub fn show(mut book: Sheet, name: str, q: Quantity, target: Option<Quantity>, label: str, start: u64, end: u64) fails { Invalid } {
+    let row = Output { name: name.clone(), value: q.value, unit: dimension(q), start: start, end: end }
+    if target is .Some(unit) {
+        row.value = convert(q,unit)?
+        row.unit = label.clone()
+    }
+    assign(mut book,name,q)?
+    book.rows.push(move row)
+}
