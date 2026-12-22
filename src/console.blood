@@ -8,6 +8,7 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
     if mode == "repair" || mode == "repair-text" { return std.json.encode(repair(p,input,3)?) }
     if mode == "trace" { return std.json.encode(trace(p,input)?) }
     if mode == "coverage" { return std.json.encode(coverage(p,input)?) }
+    if mode == "replay" || mode == "replay-trees" { return replay_transcript(p,input,mode == "replay-trees")? }
     if mode == "events" { return event_json(p,input)? }
     if mode == "validate" { validate(p,input)?; return "ok" }
     let tree = parse(p,input)?
@@ -46,6 +47,8 @@ fn file_commands() -> Vec<Command> {
         command("events","Fold flat nodes as postorder JSON records"),
         command("trace","Record committed actions and accept or error"),
         command("coverage","Count tokens, rules, LR states and actions"),
+        command("replay","Apply an editor transcript and return a final snapshot"),
+        command("replay-trees","Include all accepted revision trees"),
         command("repair","Suggest up to three token edits as JSON"),
         command("validate","Check input without allocating tree nodes"),
         command("complete","Suggest next tokens at the file end")
