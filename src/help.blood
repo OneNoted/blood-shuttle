@@ -43,6 +43,7 @@ fn inline_commands() -> Vec<Command> {
 
 fn usage() -> str {
     let output = "usage: shuttle COMMAND GRAMMAR [INPUT|TEXT]"
+    output.push("\n       shuttle serve GRAMMAR [STYLE.json]")
     output.push("\n       shuttle corpus GRAMMAR INPUT...")
     output.push("\n       shuttle misses GRAMMAR INPUT...")
     output.push("\n       shuttle select GRAMMAR INPUT PATH")

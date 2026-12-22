@@ -58,16 +58,10 @@ fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let f = Framer {}
     try {
         loop {
-            if std.sys.Stdio.read_in(mut f.bytes)? == 0 {
-                finish_messages(f)?
-                return 1u8
-            }
-            loop {
-                let body = next_message(mut f)? ?? break
-                let output = rpc(mut server,body)
-                if output != "" { std.sys.Stdio.write_out(message_frame(output).bytes())? }
-                if server.exited { return if server.shutdown { 0u8 } else { 1u8 } }
-            }
+            let body = receive_message(mut f)? ?? return 1u8
+            let output = rpc(mut server,body)
+            if output != "" { std.sys.Stdio.write_out(message_frame(output).bytes())? }
+            if server.exited { return if server.shutdown { 0u8 } else { 1u8 } }
         }
     } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln("editor stream at $at: $why"); 2u8 }

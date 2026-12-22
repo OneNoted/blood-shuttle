@@ -1,0 +1,57 @@
+namespace shuttle
+
+fn target_request(mut server: TargetServer, id: str, method: str, params: str) -> str {
+    if server.shutdown { return rpc_error(id,-32600,"server shut down") }
+    if method == "initialize" {
+        if server.initialized { return rpc_error(id,-32600,"server already initialized") }
+        server.initialized = true
+        server.versioned = supports_versions(params)
+        return response(id,target_capabilities(server))
+    }
+    if !server.initialized { return rpc_error(id,-32002,"server not initialized") }
+    if method == "shutdown" {
+        server.shutdown = true
+        return response(id,"null")
+    }
+    if !target_method(method) { return rpc_error(id,-32601,"unknown method $method") }
+    try { response(id,target_query(server,method,params)?) } catch {
+        Problem { at, why } => rpc_error(id,-32602,why)
+    }
+}
+
+fn target_rpc(mut server: TargetServer, body: str) -> str {
+    let packet = try { wire_packet(body)? } catch {
+        WireFailure { code, message } => return rpc_error("null",code,message)
+    }
+    if packet.id is .Some(id) { return target_request(mut server,id,packet.method,packet.params) }
+    if packet.method == "exit" { server.exited = true; return "" }
+    if !server.initialized || server.shutdown { return "" }
+    try { target_event(mut server,packet.method,packet.params)? } catch {
+        Problem { at, why } => log_event(why)
+    }
+}
+
+pub fn serve_input(p: Parser, style: Option<LayoutPolicy>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let server = TargetServer { parser: p.clone(), style: style.clone() }
+    let f = Framer {}
+    try {
+        loop {
+            let input = receive_message(mut f)? ?? return 1u8
+            let output = target_rpc(mut server,input)
+            if output != "" { std.sys.Stdio.write_out(message_frame(output).bytes())? }
+            if server.exited { return if server.shutdown { 0u8 } else { 1u8 } }
+        }
+    } catch {
+        Problem { at, why } => { std.sys.Stdio.eprintln("editor stream at $at: $why"); 2u8 }
+    }
+}
+
+fn target_start(p: Parser, file: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let policy: Option<LayoutPolicy> = .None
+    if file != "" {
+        policy = try { .Some(read_layout(p,std.sys.Fs.read_text(file)?)?) } catch {
+            Problem { at, why } => { std.sys.Stdio.eprintln("$file: $why"); return 2u8 }
+        }
+    }
+    serve_input(p,policy)?
+}

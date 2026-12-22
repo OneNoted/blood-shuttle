@@ -1,0 +1,34 @@
+namespace shuttle
+
+test "Target sessions advertise only configured features and release documents on close" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let server = TargetServer { parser: p }
+        assert target_request(mut server,"1","textDocument/hover","{}").contains("-32002")
+        let features = target_request(mut server,"2","initialize","{}")
+        assert !features.contains("documentFormatting") && !features.contains("codeAction")
+        let opened = target_rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:test\",\"version\":1,\"text\":\"[1]\"}}}")
+        assert opened.contains("publishDiagnostics")
+        let query = "{\"textDocument\":{\"uri\":\"file:test\"},\"position\":{\"line\":0,\"character\":1}}"
+        assert target_request(mut server,"3","textDocument/hover",query).contains("@number")
+        assert target_event(mut server,"textDocument/didClose",query)?.contains("\"diagnostics\":[]")
+        assert target_request(mut server,"4","textDocument/hover",query).contains("document not open")
+        assert target_request(mut server,"5","shutdown","{}").contains("\"result\":null")
+        assert target_rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}") == ""
+        assert server.shutdown && server.exited
+    }
+}
+
+test "Target server advertises optional actions, enforces initialization and rejects bad IDs" {
+    provide { std.sys.SystemFs } {
+        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let style = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let server = TargetServer { parser: p, style: .Some(style) }
+        let features = target_request(mut server,"1","initialize","{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}}}")
+        assert features.contains("documentFormattingProvider") && features.contains("quickfix")
+        assert target_request(mut server,"2","initialize","{}").contains("-32600")
+        assert target_rpc(mut server,"{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"id\":false}").contains("-32600")
+        assert !server.shutdown
+        assert target_rpc(mut server,"{").contains("-32700")
+    }
+}

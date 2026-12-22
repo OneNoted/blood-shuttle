@@ -71,3 +71,13 @@ fn finish_messages(f: Framer) fails { Problem } {
 fn message_frame(body: str) -> str {
     "Content-Length: ${body.len()}\r\n\r\n$body"
 }
+
+fn receive_message(mut f: Framer) -> Option<str> needs { std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    loop {
+        if next_message(mut f)? is .Some(body) { return .Some(body) }
+        if std.sys.Stdio.read_in(mut f.bytes)? == 0 {
+            finish_messages(f)?
+            return .None
+        }
+    }
+}
