@@ -1,0 +1,39 @@
+namespace shuttle
+
+fn grammar_commands() -> Vec<Command> {
+    [
+        command("check","Validate definitions, analyze conflicts and count states"),
+        command("outline","List declarations and source ranges as JSON"),
+        command("words","Tokenize the grammar source itself"),
+        command("syntax","Inspect the self-hosted grammar tree"),
+        command("expand","Lower groups and lists to plain grammar text"),
+        command("sets","Compute nullable, FIRST and FOLLOW"),
+        command("states","Inspect LR items, decisions and conflicts"),
+        command("compare","Compare SLR, LALR and canonical LR(1)"),
+        command("examples","Find input prefixes that reach conflicts"),
+        command("automaton","Export indexed parser tables as JSON"),
+        command("emit","Write a standalone Blood library to stdout"),
+        command("emit-cli","Include parser.main for file processing"),
+        command("bootstrap-check","Verify two grammar reader generations"),
+        command("bootstrap","Rebuild the embedded grammar reader source")
+    ]
+}
+
+fn inline_commands() -> Vec<Command> {
+    [
+        command("scan","Tokenize a string"),
+        command("parse-text","Parse a string into a JSON tree"),
+        command("suggest","Suggest next tokens for a string prefix")
+    ]
+}
+
+fn usage() -> str {
+    let output = "usage: shuttle COMMAND GRAMMAR [INPUT|TEXT]"
+    output.push("\n\nGrammar commands")
+    output.push(command_help(grammar_commands()))
+    output.push("\n\nFile commands taking INPUT")
+    output.push(command_help(file_commands()))
+    output.push("\n\nInline commands taking TEXT")
+    output.push(command_help(inline_commands()))
+    output
+}

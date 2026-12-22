@@ -1,0 +1,16 @@
+namespace shuttle
+
+test "Commands have a single input category and an explanation" {
+    let seen = Map.new<str,bool>()
+    let text = usage()
+    for group in [grammar_commands(),file_commands(),inline_commands()] {
+        for entry in group {
+            assert !seen.lookup(entry.name).is_some()
+            seen.insert(entry.name,true)
+            assert accepts_command(group,entry.name)
+            assert entry.description != "" && text.contains(entry.description)
+        }
+    }
+    assert !accepts_command(file_commands(),"suggest") && accepts_command(inline_commands(),"suggest")
+    assert !accepts_command(grammar_commands(),"parse")
+}

@@ -23,13 +23,53 @@ fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.
     } }
 }
 
+struct Command {
+    name: str
+    description: str
+}
+
+fn command(name: str, description: str) -> Command {
+    Command { name: name, description: description }
+}
+
+fn file_commands() -> Vec<Command> {
+    [
+        command("lex","Scan visible tokens into JSON"),
+        command("all","Include skipped tokens"),
+        command("parse","Return the postorder tree as JSON"),
+        command("tree","Print an indented tree with source spans"),
+        command("flat","Splice EBNF helpers out of the JSON tree"),
+        command("trace","Record committed actions and accept or error"),
+        command("validate","Check input without allocating tree nodes"),
+        command("complete","Suggest next tokens at the file end")
+    ]
+}
+
+fn accepts_command(commands: Vec<Command>, name: str) -> bool {
+    for entry in commands {
+        if entry.name == name { return true }
+    }
+    false
+}
+
+fn command_help(commands: Vec<Command>) -> str {
+    let lines = ""
+    for entry in commands {
+        lines.push("\n  ${entry.name}")
+        for _ in entry.name.len()..18 { lines.push(" ") }
+        lines.push(entry.description)
+    }
+    lines
+}
+
 fn standalone(data: str) -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
-        let usage = "usage: parser lex|all|parse|tree|flat|trace|validate|complete INPUT"
+        let commands = file_commands()
+        let usage = "usage: parser COMMAND INPUT${command_help(commands)}"
         let mode = std.sys.Env.arg(0) ?? ""
         if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
         let path = std.sys.Env.arg(1) ?? ""
-        let valid = mode == "lex" || mode == "all" || mode == "parse" || mode == "tree" || mode == "flat" || mode == "trace" || mode == "validate" || mode == "complete"
+        let valid = accepts_command(commands,mode)
         if !valid || path == "" || std.sys.Env.arg(2).is_some() {
             std.sys.Stdio.eprintln(usage)
             return 2u8

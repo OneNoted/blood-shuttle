@@ -1,16 +1,9 @@
 namespace shuttle
 
-fn usage() -> str {
-    "usage: shuttle words|syntax|outline|check|sets|states|compare|expand|examples|automaton|emit|emit-cli GRAMMAR\n       shuttle bootstrap|bootstrap-check GRAMMAR\n       shuttle lex|all|parse|tree|flat|trace|validate|complete GRAMMAR INPUT\n       shuttle scan|parse-text|suggest GRAMMAR TEXT"
-}
-
 fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0u8 }
     let mode = if args.len() > 0 { args[0].clone() } else { "" }
-    if args.len() == 2 && (mode == "syntax" || mode == "outline" ||
-                           mode == "sets" || mode == "check" || mode == "words" || mode == "states" ||
-                           mode == "compare" || mode == "expand" || mode == "examples" || mode == "automaton" ||
-                           mode == "emit" || mode == "emit-cli" || mode == "bootstrap" || mode == "bootstrap-check") {
+    if args.len() == 2 && accepts_command(grammar_commands(),mode) {
         let text = std.sys.Fs.read_text(args[1])?
         return try {
             if mode == "emit" { std.sys.Stdio.println(emit(compile(text)?)?) }
@@ -25,20 +18,20 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
             2u8
         } }
     }
-    if args.len() == 3 && (mode == "parse" || mode == "parse-text" || mode == "tree" || mode == "flat" ||
-                           mode == "trace" || mode == "validate" || mode == "complete" || mode == "suggest") {
+    let scanner = mode == "scan" || mode == "lex" || mode == "all"
+    let inline = accepts_command(inline_commands(),mode)
+    if args.len() == 3 && !scanner && (inline || accepts_command(file_commands(),mode)) {
         let text = std.sys.Fs.read_text(args[1])?
         let p = try { compile(text)? }
                  catch { Problem { at, why } => {
                      std.sys.Stdio.eprintln(diagnostic(args[1],text,Problem { at: at, why: why }))
                      return 2u8
                  } }
-        let inline = mode == "parse-text" || mode == "suggest"
         let path = if inline { "<text>" } else { args[2].clone() }
         let input = if inline { args[2].clone() } else { std.sys.Fs.read_text(path)? }
         return process_input(p,mode,path,input)
     }
-    if args.len() == 3 && (mode == "scan" || mode == "lex" || mode == "all") {
+    if args.len() == 3 && scanner {
         let grammar = std.sys.Fs.read_text(args[1])?
         let machine = try { lexer(grammar)? }
                       catch { Problem { at, why } => {
