@@ -22,10 +22,10 @@ pub fn emit_general(parser: ContextFree) -> str needs { std.sys.Fs } fails { Pro
 pub fn emit_general_cli(parser: ContextFree) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let source = emit_general(parser)?
     source.push("\n")
-    for path in ["src/general_output.blood","src/general_console.blood"] {
+    for path in ["src/host.blood","src/general_output.blood","src/general_console.blood"] {
         append_runtime(mut source,path,read_source(path)?)?
     }
-    source.push("\npub fn main() -> u8 { standalone_general(general_data()) }")
+    source.push("\npub fn main() -> u8 { provide { std.sys.Host } { standalone_general(general_data()) } }")
     source
 }
 

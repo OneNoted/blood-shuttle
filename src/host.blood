@@ -1,0 +1,14 @@
+namespace shuttle
+
+fn out_text(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => () }
+}
+
+fn out_line(text: str) needs { std.sys.Stdio } { out_text("$text\n") }
+
+fn read_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_text(path) catch {
+        std.Malformed { .. } => fail std.sys.IoError { path: path.clone(), kind: .Invalid }
+        _ => ?
+    }
+}
