@@ -1,10 +1,12 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Legend {
     tokenTypes: Vec<str>
     tokenModifiers: Vec<str>
 }
 
+@derive(Eq, std.Json)
 struct Highlights {
     data: Vec<u64> = []
     previous: Point16 = Point16 { line: 0, character: 0 }

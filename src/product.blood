@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Pair {
     left: u64
     right: u64
@@ -40,7 +40,7 @@ fn expand_pair(mut pool: Product, at: u64, left: Dfa, right: Dfa) fails { Proble
     let b = row_for(right,pair.right)
     pool.work += 4+2*(a.edges.len()+b.edges.len())
     if pool.work > 2097152 { fail Problem { at: 0, why: "scanner comparison interval budget exceeded" } }
-    let cuts = [0u64,55296u64,57344u64,LAST_SCALAR+1]
+    let cuts: Vec<u64> = [0u64,55296u64,57344u64,LAST_SCALAR+1]
     for e in a.edges { cuts.push(e.low); cuts.push(e.high+1) }
     for e in b.edges { cuts.push(e.low); cuts.push(e.high+1) }
     cuts.sort_by_key(|x: u64| -> u64 { x })

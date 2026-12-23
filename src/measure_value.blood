@@ -1,10 +1,11 @@
 namespace measure
 
+@derive(Eq, std.Json)
 pub struct Invalid {
     why: str
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Quantity {
     value: f64 = 0.0
     powers: [i64;7] = [0;7]

@@ -13,7 +13,7 @@ test "An event stack evaluates a left-associative expression without recursion" 
             values.push(if e.name == "N" { e.text.byte(0).to_u64()-48 } else { 0u64 })
         } else if e.label == "minus" {
             let b = values.pop() ?? 0u64
-            let _ = values.pop()
+            let _ = try values.pop()
             let a = values.pop() ?? 0u64
             values.push(a-b)
         } else { assert e.label == "first" && e.width == 1 }
@@ -29,7 +29,7 @@ test "Event widths count labeled groups but splice out hidden list nodes" {
     loop {
         let e = next_event(p,mut cursor)? ?? break
         if e.rule == 0 { continue }
-        labels.push(e.label)
+        labels.push(e.label.clone())
         if e.label == "absent" { assert e.start == e.end && e.width == 0 }
         if e.label == "shell" { assert e.width == 1 && e.end-e.start == 4 }
         if e.label == "list" { assert e.width == 5 && e.base == 0 }

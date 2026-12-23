@@ -1,10 +1,12 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct SyntaxPiece {
     token: Token
     node: Option<u64> = .None
 }
 
+@derive(Eq, std.Json)
 pub struct SyntaxLink {
     parent: Option<u64> = .None
     ordinal: u64 = 0
@@ -13,6 +15,7 @@ pub struct SyntaxLink {
     last: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Concrete {
     source: str
     pieces: Vec<SyntaxPiece> = []
@@ -69,7 +72,7 @@ fn indexed_tree(g: Grammar, tape: Tape, raw: Tree, flat: bool) -> Concrete fails
 
 pub fn concrete(p: Parser, source: str, flat: bool) -> Concrete fails { Problem } {
     let tape = scan_tape(p.lexer,source)?
-    if tape.error is .Some(issue) { fail issue }
+    if tape.error is .Some(issue) { fail issue.clone() }
     let s = begin(p)
     for entry in tape.entries {
         if p.lexer.skipped[entry.token.symbol] { continue }

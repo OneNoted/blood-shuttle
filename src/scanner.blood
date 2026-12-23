@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Claims {
     enabled: bool = false
     accepting: Vec<Vec<u64>> = []
@@ -16,6 +17,7 @@ fn claimants(nfa: Nfa, ids: Vec<u64>) -> Vec<u64> {
     winners
 }
 
+@derive(Eq, std.Json)
 struct TokenInfo {
     mode: u64
     action: str
@@ -28,6 +30,7 @@ struct TokenInfo {
     sample: str
 }
 
+@derive(Eq, std.Json)
 struct ScannerRow {
     mode: u64
     accept: u64
@@ -36,6 +39,7 @@ struct ScannerRow {
     edges: Vec<Edge>
 }
 
+@derive(Eq, std.Json)
 struct ScannerReport {
     modes: Vec<str>
     warnings: Vec<str>
@@ -69,7 +73,7 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
             mode: owners[i]
             accept: state.accept
             contenders: all.clone()
-            sample: samples.paths[i]
+            sample: samples.paths[i].clone()
             edges: state.edges.clone()
         })
     }
@@ -80,11 +84,11 @@ fn scanner_report(spec: Specification) -> ScannerReport fails { Problem } {
             action: mode_label(effect)
             target: effect.target
             id: i
-            name: machine.names[i]
+            name: machine.names[i].clone()
             at: spec.tokens[i-1].at
             skipped: machine.skipped[i]
             shadowed: !reachable.lookup(i).is_some()
-            sample: samples.words[i]
+            sample: samples.words[i].clone()
         })
     }
     report

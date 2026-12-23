@@ -1,17 +1,19 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Backlink {
     item: ChartItem
     split: u64
     end: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Family {
     rule: u64
     children: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 pub struct PackedNode {
     symbol: u64
     first: u64
@@ -23,6 +25,7 @@ pub struct PackedNode {
     choices: Vec<Family> = []
 }
 
+@derive(Eq, std.Json)
 pub struct Forest {
     root: u64 = 0
     symbols: Vec<str>
@@ -81,7 +84,7 @@ fn pack_link(mut arena: ForestArena, g: Grammar, link: Backlink) fails { Problem
 
 fn trim_forest(g: Grammar, arena: ForestArena, root: u64) -> Forest {
     let forest = Forest { symbols: g.names.clone(), rules: g.rules.clone() }
-    let queue = [root]
+    let queue: Vec<u64> = [root]
     let ids = Map.new<u64,u64>()
     ids.insert(root,0)
     let i: u64 = 0

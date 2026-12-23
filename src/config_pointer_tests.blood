@@ -4,7 +4,9 @@ test "Pointers decode escaped delimiters once and retain empty segments" {
     assert pointer("")? == []
     assert pointer("/")? == [""]
     assert pointer("/~01/a~1b//")? == ["~1","a/b","",""]
-    for raw in ["🍎","~/","a/b","百分",""] { assert pointer("/${escape(raw)}")? == [raw] }
+    for raw in ["🍎","~/","a/b","百分",""] {
+        assert pointer("/${escape(raw)}")? == [raw.clone()]
+    }
     for bad in ["#fragment","/~/","/~3","/a~"] {
         assert try { let _ = pointer(bad)?; false } catch { _ => true }
     }

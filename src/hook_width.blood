@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Width {
     low: u64 = 0
     high: u64 = 0

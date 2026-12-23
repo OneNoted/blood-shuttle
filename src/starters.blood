@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Starter {
     title: str
     text: str
@@ -7,6 +8,7 @@ struct Starter {
     covers: Vec<u64>
 }
 
+@derive(Eq, std.Json)
 struct Starters {
     examples: Vec<Starter> = []
     covered: u64 = 0
@@ -15,7 +17,7 @@ struct Starters {
 
 fn starter_title(g: Grammar, id: u64) -> str {
     let rule = g.rules[id]
-    let name = if rule.label == "" { g.names[rule.head] } else { rule.label.clone() }
+    let name = if rule.label == "" { g.names[rule.head].clone() } else { rule.label.clone() }
     if name.len() > 40 || !visible_rule(g,id) { return "Rule $id" }
     "Rule $id · $name"
 }

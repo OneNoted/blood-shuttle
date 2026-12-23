@@ -2,7 +2,7 @@ namespace shuttle
 
 test "A verified missing delimiter repair is bound to the exact open version" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let source = "[42"
         let buffer = TargetBuffer { uri: "file:board", version: 7, doc: document(p,source)? }
         let point = Point16 { line: 0, character: 3 }
@@ -18,7 +18,7 @@ test "A verified missing delimiter repair is bound to the exact open version" {
 
 test "No quick fix is returned for lexical errors or selections outside the error" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let point = Point16 { line: 0, character: 0 }
         let params = std.json.encode(FixQuery { range: Range16 { start: point, end: point }, context: FixContext { diagnostics: [] } })
         for source in ["!","[42","[]"] {

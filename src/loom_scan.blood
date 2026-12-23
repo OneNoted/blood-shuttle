@@ -16,6 +16,8 @@ fn transition_to(a: [u32], state: u64, code: u32) -> u64 {
 }
 
 @export("scan")
+fn export_scan(a: [u32], input: [u8], mut tape: [u32]) -> u32 { scan(a,input,mut tape) }
+
 pub fn scan(a: [u32], input: [u8], mut tape: [u32]) -> u32 {
     let check = verify(a)
     if check != 0u32 { return check }

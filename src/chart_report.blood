@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct ChartPoint {
     offset: u64
     items: u64
     expected: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 pub struct ChartReport {
     symbols: Vec<str>
     tokens: Vec<Token>

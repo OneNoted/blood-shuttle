@@ -11,7 +11,7 @@ test "Changes are sequential and syntax errors retain the current text" {
     let ws = Workspace {}
     let i = open_buffer(mut ws,"untitled:fruit",1,"# 🍋\r\ns:x;")?
     assert ws.buffers[i].source.is_some()
-    let changes = [replacement(0,2,4,"a"),replacement(0,3,3,"pple"),replacement(1,3,4,"")]
+    let changes: Vec<ContentChange> = [replacement(0,2,4,"a"),replacement(0,3,3,"pple"),replacement(1,3,4,"")]
     assert update_buffer(mut ws,"untitled:fruit",4,changes)?.is_some()
     assert ws.buffers[i].problem.is_some() && ws.buffers[i].text == "# apple\r\ns:x"
     assert !update_buffer(mut ws,"untitled:fruit",3,changes)?.is_some()
@@ -22,10 +22,10 @@ test "Changes are sequential and syntax errors retain the current text" {
 test "Failed batches suspend ranged edits until full replacement" {
     let ws = Workspace {}
     let i = open_buffer(mut ws,"u",1,"s:x;")?
-    let invalid = [replacement(0,0,1,"q"),replacement(1,2,3,"")]
+    let invalid: Vec<ContentChange> = [replacement(0,0,1,"q"),replacement(1,2,3,"")]
     assert try { let _ = update_buffer(mut ws,"u",2,invalid)?; false } catch { _ => true }
     assert !ws.buffers[i].synchronized && ws.buffers[i].text == "s:x;"
-    assert try { let _ = update_buffer(mut ws,"u",3,[invalid[0]])?; false } catch { _ => true }
+    assert try { let _ = update_buffer(mut ws,"u",3,[invalid[0].clone()])?; false } catch { _ => true }
     assert update_buffer(mut ws,"u",4,[ContentChange { text: "t:x;" }])?.is_some()
     assert ws.buffers[i].synchronized && ws.buffers[i].text == "t:x;"
 }

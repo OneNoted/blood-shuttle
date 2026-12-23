@@ -31,6 +31,7 @@ fn construct(g: Grammar, a: Analysis, mode: str) -> Construction fails { Problem
     Construction { pool: move pool, table: move table }
 }
 
+@derive(Eq, std.Json)
 struct Metrics {
     algorithm: str
     states: u64 = 0
@@ -54,8 +55,8 @@ fn rejection_count(table: Table) -> u64 {
 
 fn measure(g: Grammar, a: Analysis, mode: str) -> Metrics {
     let build = try { construct(g,a,mode)? }
-                catch { Problem { at, why } => return Metrics { algorithm: mode, error: why } }
-    let result = Metrics { algorithm: mode, states: build.pool.states.len(), items: build.pool.total, entries: build.table.entries }
+                catch { Problem { at, why } => return Metrics { algorithm: mode.clone(), error: why } }
+    let result = Metrics { algorithm: mode.clone(), states: build.pool.states.len(), items: build.pool.total, entries: build.table.entries }
     result.resolved = build.table.resolutions.len()
     result.rejected = rejection_count(build.table)
     for conflict in build.table.conflicts {

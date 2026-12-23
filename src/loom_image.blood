@@ -87,6 +87,8 @@ fn valid_rows(a: [u32]) -> bool {
 }
 
 @export("verify")
+fn export_verify(a: [u32]) -> u32 { verify(a) }
+
 pub fn verify(a: [u32]) -> u32 {
     if !valid_header(a) { return 1u32 }
     if !valid_symbols(a) { return 2u32 }

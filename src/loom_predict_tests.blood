@@ -32,7 +32,7 @@ test "Numeric predictions for all finite prefixes include EOF only after complet
 
 test "Precedence exclusions and trivia agree with native lookahead simulation" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/operators.shuttle")?)?
+        let p = compile(read_source("examples/operators.shuttle")?)?
         for text in ["1 < 2","1 < 2 <","(1+2","2**3","1+-","   "] { numeric_prefix(p,text)? }
     }
 }

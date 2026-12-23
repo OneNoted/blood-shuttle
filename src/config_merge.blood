@@ -1,5 +1,6 @@
 namespace config
 
+@derive(Eq, std.Json)
 struct MergeFrame {
     path: str
     existing: Option<u64>
@@ -32,7 +33,7 @@ fn merge_member(a: File, changes: File, step: MergeFrame) -> MergeFrame fails { 
 }
 
 pub fn merge(p: shuttle.Parser, a: File, changes: File) -> File fails { shuttle.Problem } {
-    let stack = [MergeFrame { path: "", existing: .Some(a.doc.tree.root), update: changes.doc.tree.root }]
+    let stack: Vec<MergeFrame> = [MergeFrame { path: "", existing: .Some(a.doc.tree.root), update: changes.doc.tree.root }]
     let batch = Batch {}
     loop {
         let step = stack.pop() ?? break

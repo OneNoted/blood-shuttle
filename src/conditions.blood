@@ -17,7 +17,7 @@ fn register_mode(mut spec: Specification, name: Word) fails { Problem } {
 
 fn mode_actions(spec: Specification) -> Vec<ModeAction> fails { Problem } {
     let active = spec.modes.len() > 1
-    let actions = [ModeAction {}]
+    let actions: Vec<ModeAction> = [ModeAction {}]
     let used = Map.new<u64,bool>()
     for token in spec.tokens {
         let target: u64 = 0

@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Callback {
     label: str
     callback: str
@@ -38,7 +39,7 @@ fn callback_dispatch(g: Grammar) -> str fails { Problem } {
     let branches: Vec<Callback> = []
     for hook in callback_bindings(g)? {
         for reduction in hook.reductions {
-            branches.push(Callback { label: hook.label, callback: hook.callback, reduction: reduction })
+            branches.push(Callback { label: hook.label.clone(), callback: hook.callback.clone(), reduction: reduction.clone() })
         }
     }
     branches.sort_by_key(|c: Callback| -> u64 { c.reduction.rule })

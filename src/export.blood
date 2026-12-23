@@ -1,23 +1,27 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Dotted {
     rule: u64
     dot: u64
     lookahead: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 struct Decision {
     symbol: u64
     operation: str
     target: u64
 }
 
+@derive(Eq, std.Json)
 struct Dispute {
     symbol: u64
     kind: str
     choices: Vec<Decision>
 }
 
+@derive(Eq, std.Json)
 struct StateExport {
     items: Vec<Dotted> = []
     actions: Vec<Decision> = []

@@ -16,7 +16,7 @@ test "Absent helpers contribute no children while explicit empty nodes survive" 
     let t = flatten(p.grammar,parse(p,"")?)
     assert t.nodes.len() == 2 && t.nodes[t.root].children == [0u64]
     assert p.grammar.rules[t.nodes[0].rule].label == "absent"
-    assert !execute(p,"flat","")?.contains("\$star")
+    assert !execute(p,"flat","")?.contains("$$star")
 }
 
 test "Long EBNF runs flatten directly into one ordered child list" {

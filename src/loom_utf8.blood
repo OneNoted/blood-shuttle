@@ -1,6 +1,6 @@
 namespace loom
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Point {
     value: u32 = 0
     size: u64 = 0

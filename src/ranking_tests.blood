@@ -10,7 +10,7 @@ fn ordered_costs(source: str, text: str, weights: Vec<Penalty>, k: u64) -> Vec<u
 
 test "Every independent occurrence of a shared nullable node has its own cost choice" {
     let source = "s: t t; t: a @one | b @two | c @three; a: %empty; b: %empty; c: %empty;"
-    let weights = [Penalty { label: "one", cost: 9 },Penalty { label: "two", cost: 2 }]
+    let weights: Vec<Penalty> = [Penalty { label: "one", cost: 9 },Penalty { label: "two", cost: 2 }]
     assert ordered_costs(source,"",weights,12)? == [0u64,2u64,2u64,4u64,9u64,9u64,11u64,11u64,18u64]
 }
 

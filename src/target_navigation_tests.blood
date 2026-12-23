@@ -2,7 +2,7 @@ namespace shuttle
 
 test "Target hover shows the grammar path and selection skips equal-width wrappers" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let input = "{\"🌳\": [1,2]}"
         let map = coordinates(input)
         let tree = concrete(p,input,true)?
@@ -19,7 +19,7 @@ test "Target hover shows the grammar path and selection skips equal-width wrappe
 
 test "Target folds leave closing lines visible and hover can identify skipped comments" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let input = "[ // notice\n  [\n1,\n2\n],\n3\n]"
         let map = coordinates(input)
         let tree = concrete(p,input,true)?

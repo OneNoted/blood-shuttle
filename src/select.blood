@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Selection {
     targets: Vec<u64> = []
     missing: Vec<u64> = []
     bytes: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Pool {
     hits: Vec<u64> = []
     users: Vec<Vec<u64>> = []

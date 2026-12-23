@@ -1,22 +1,25 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Edge {
     low: u64
     high: u64
     target: u64
 }
 
+@derive(Eq, std.Json)
 struct DfaState {
     edges: Vec<Edge> = []
     accept: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Dfa {
     states: Vec<DfaState> = []
     edges: u64 = 0
 }
 
+@derive(Eq, std.Json)
 pub struct Word {
     tag: str
     text: str
@@ -24,6 +27,7 @@ pub struct Word {
     end: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Lexer {
     modes: Vec<str> = ["INITIAL"]
     effects: Vec<ModeAction> = []
@@ -34,7 +38,7 @@ pub struct Lexer {
     shadowed: Vec<str>
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Token {
     symbol: u64
     start: u64
@@ -48,7 +52,7 @@ pub fn tokenize(machine: Lexer, text: str, include_skipped: bool) -> Vec<Token> 
     tokens
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct MatchRecord {
     token: Token
     through: u64
@@ -90,7 +94,7 @@ pub fn describe_tokens(machine: Lexer, input: str, tokens: Vec<Token>) -> str fa
     for token in tokens {
         if out.len() > 1 { out.push(",") }
         let name = machine.names[token.symbol]
-        let word = Word { tag: name, text: input[token.start..token.end], start: token.start, end: token.end }
+        let word = Word { tag: name.clone(), text: input[token.start..token.end].clone(), start: token.start, end: token.end }
         out.push(std.json.encode(word))
         if out.len() > 33554432 { fail Problem { at: token.start, why: "token output exceeds 32 MiB" } }
     }

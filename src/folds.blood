@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct FoldRange {
     startLine: u64
     endLine: u64
@@ -51,10 +52,10 @@ fn fold_ranges(index: SourceIndex) -> Vec<FoldRange> fails { Problem } {
     let ends: Vec<u64> = []
     for fold in out {
         if result.len() > 0 && result[result.len()-1].startLine == fold.startLine { continue }
-        while ends.len() > 0 && ends[ends.len()-1] < fold.startLine { let _ = ends.pop() }
+        while ends.len() > 0 && ends[ends.len()-1] < fold.startLine { let _ = try ends.pop() }
         if ends.len() > 0 && ends[ends.len()-1] < fold.endLine { continue }
         ends.push(fold.endLine)
-        result.push(fold)
+        result.push(fold.clone())
     }
     result
 }

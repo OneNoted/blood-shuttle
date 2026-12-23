@@ -8,7 +8,7 @@ fn register_fragment(mut spec: Specification, name: Word, body: Word) fails { Pr
     if body.tag != "pattern" && body.tag != "literal" {
         fail Problem { at: body.start, why: "expected a /pattern/ or quoted literal" }
     }
-    spec.fragments.insert(name.text,body.clone())
+    spec.fragments.insert(name.text.clone(),body.clone())
     spec.fragment_names.push(name.text.clone())
 }
 
@@ -27,9 +27,9 @@ fn instantiate(mut nfa: Nfa, name: str, depth: u64, at: u64) -> Fragment fails {
     }
     if depth >= 64 { fail Problem { at: at, why: "fragment and pattern nesting exceeds 64" } }
     nfa.active.push(name.clone())
-    nfa.used.insert(name,true)
+    nfa.used.insert(name.clone(),true)
     let f = pattern_body(mut nfa,body,depth+1)?
-    let _ = nfa.active.pop()
+    let _ = try nfa.active.pop()
     f
 }
 
@@ -39,7 +39,7 @@ fn reference(mut p: Pattern, mut nfa: Nfa, depth: u64) -> Fragment fails { Probl
     let start = p.pos
     if start >= p.body.len() || !letter(p.body.byte(start)) { fail bad_pattern(p,"expected a fragment name") }
     while p.pos < p.body.len() && (letter(p.body.byte(p.pos)) || digit(p.body.byte(p.pos))) { p.pos += 1 }
-    let name = p.body[start..p.pos]
+    let name = p.body[start..p.pos].clone()
     if !take(mut p,'}') { fail bad_pattern(p,"expected } after fragment name") }
     instantiate(mut nfa,name,depth,at)?
 }

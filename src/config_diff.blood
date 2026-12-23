@@ -1,11 +1,13 @@
 namespace config
 
+@derive(Eq, std.Json)
 struct Difference {
     path: str
     left: Option<u64> = .None
     right: Option<u64> = .None
 }
 
+@derive(Eq, std.Json)
 struct Planner {
     left: Vec<u64>
     right: Vec<u64>
@@ -14,6 +16,7 @@ struct Planner {
     batch: Batch = Batch {}
 }
 
+@derive(Eq, std.Json)
 struct Batch {
     count: u64 = 0
     output: str = "["
@@ -40,7 +43,7 @@ fn emit_change(mut plan: Batch, op: str, path: str, raw: str) fails { shuttle.Pr
 
 fn complete_batch(mut plan: Batch) -> str {
     plan.output.push(if plan.count == 0 { "]\n" } else { "\n]\n" })
-    plan.output
+    plan.output.clone()
 }
 
 fn compare_fields(mut plan: Planner, a: File, i: u64, b: File, j: u64, path: str) fails { shuttle.Problem } {

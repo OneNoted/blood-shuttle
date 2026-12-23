@@ -62,6 +62,7 @@ fn verified_quotient(machine: Lexer) -> Quotient fails { Problem } {
     result
 }
 
+@derive(Eq, std.Json)
 struct CompactReport {
     modes: Vec<str>
     tokens: Vec<str>

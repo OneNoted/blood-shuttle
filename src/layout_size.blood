@@ -1,13 +1,13 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct FlatSize {
     columns: u64 = 0
     tokens: u64 = 0
     barriers: u64 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct LayoutSize {
     total: FlatSize
     space: bool = false

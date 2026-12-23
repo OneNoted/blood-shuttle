@@ -2,7 +2,7 @@ namespace shuttle
 
 test "Target completion verifies insertions and replaces an unfinished literal" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let source = "[\"🎟\", tr"
         let list = target_candidates(p,coordinates(source),source.len())?
         assert list.items.len() == 1
@@ -18,8 +18,8 @@ test "Target completion verifies insertions and replaces an unfinished literal" 
 
 test "Editor formatting handles mixed line endings without splitting CRLF" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let style = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let style = read_layout(p,read_source("examples/jsonc.layout.json")?)?
         let input = "[\n1, // line\r\n2\r\n]\r\n"
         let map = coordinates(input)
         let edits = target_format(p,style,map)?

@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq)
 struct Analysis {
     nullable: Vec<bool>
     first: Vec<TermSet> = []
@@ -65,6 +66,7 @@ fn first_follow(g: Grammar) -> Analysis {
     a
 }
 
+@derive(Eq, std.Json)
 pub struct SymbolSets {
     symbol: str
     nullable: bool

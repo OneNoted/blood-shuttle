@@ -2,6 +2,7 @@ namespace shuttle
 
 const BUFFER_LIMIT: u64 = 65536
 
+@derive(Eq, std.Json)
 struct Buffer {
     uri: str
     version: i64
@@ -11,6 +12,7 @@ struct Buffer {
     synchronized: bool = true
 }
 
+@derive(Eq, std.Json)
 struct Workspace {
     versioned: bool = false
     buffers: Vec<Buffer> = []

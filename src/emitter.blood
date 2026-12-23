@@ -14,7 +14,7 @@ fn runtime_source() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError
                    "layout_policy","layout_marks","layout_size","layout_render","layout_edits",
                    "edits","search","repair","nodes","parser","project","reduction_event","events","render","unpack","image_modes","scanner_image","load"] {
         let path = "src/${module}.blood"
-        append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
+        append_runtime(mut result,path,read_source(path)?)?
     }
     result
 }
@@ -48,8 +48,8 @@ pub fn emit_cli(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.sys.
     let result = emit(p)?
     result.push("\n")
     let path = "src/console.blood"
-    append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
-    result.push("\npub fn main() -> u8 { standalone(parser_data()) }")
+    append_runtime(mut result,path,read_source(path)?)?
+    result.push("\npub fn main() -> u8 { provide { std.sys.Host } { standalone(parser_data()) } }")
     result
 }
 
@@ -65,8 +65,8 @@ pub fn emit_server(p: Parser) -> str needs { std.sys.Fs } fails { Problem, std.s
     for module in ["coordinates","framing","wire","workspace_wire","target_buffers","target_navigation",
                    "target_edits","target_fixes","target_queries","target_rpc"] {
         let path = "src/${module}.blood"
-        append_runtime(mut result,path,std.sys.Fs.read_text(path)?)?
+        append_runtime(mut result,path,read_source(path)?)?
     }
-    result.push("\npub fn main() -> u8 { standalone_target(parser_data()) }")
+    result.push("\npub fn main() -> u8 { provide { std.sys.Host } { standalone_target(parser_data()) } }")
     result
 }

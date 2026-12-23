@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Tape {
     input: str
     entries: Vec<MatchRecord> = []
     error: Option<Problem> = .None
 }
 
+@derive(Eq, std.Json)
 struct Head {
     modes: Modes = Modes {}
     offset: u64 = 0

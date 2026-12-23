@@ -4,19 +4,20 @@ const MODE_PUSH: u64 = 1
 const MODE_POP: u64 = 2
 const MODE_SWITCH: u64 = 3
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct ModeAction {
     source: u64 = 0
     kind: u64 = 0
     target: u64 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct ModeFrame {
     id: u64 = 0
     at: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Modes {
     frames: Vec<ModeFrame> = [ModeFrame {}]
 }
@@ -43,7 +44,7 @@ fn enter_mode(mut modes: Modes, action: ModeAction, at: u64) fails { Problem } {
         modes.frames.push(frame)
     } else if action.kind == MODE_POP {
         if modes.frames.len() == 1 { fail Problem { at: at, why: "cannot pop the root lexer mode" } }
-        let _ = modes.frames.pop()
+        let _ = try modes.frames.pop()
     } else if action.kind == MODE_SWITCH {
         modes.frames[modes.frames.len()-1] = frame
     }

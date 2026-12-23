@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct ListPattern {
     origin: Word
     item: Word
@@ -30,7 +31,7 @@ fn list_pattern(mut spec: Specification, mut c: Cursor, depth: u64) -> ListPatte
 }
 
 fn list_alternative(mut spec: Specification, head: Word, label: str, body: Vec<Word>) fails { Problem } {
-    let rule = Alternative { head: head.clone(), at: head.start, label: label, body: body.clone() }
+    let rule = Alternative { head: head.clone(), at: head.start, label: label.clone(), body: body.clone() }
     add_alternative(mut spec,rule,true)?
 }
 
@@ -41,12 +42,12 @@ fn lower_list(mut spec: Specification, pattern: ListPattern) -> Word fails { Pro
     spec.quantifiers.push(Quantifier { operand: item.clone(), op: op.clone() })
     spec.quantifiers.push(Quantifier { operand: sep.clone(), op: op.clone() })
     let members = helper(mut spec,"members",op)?
-    list_alternative(mut spec,members,"first",[item])?
-    list_alternative(mut spec,members,"append",[members,sep,item])?
+    list_alternative(mut spec,members,"first",[item.clone()])?
+    list_alternative(mut spec,members,"append",[members.clone(),sep.clone(),item.clone()])?
     if op.text == "%list1" && !pattern.trailing { return members }
     let head = helper(mut spec,"list",op)?
     if op.text == "%list" { list_alternative(mut spec,head,"empty",[])? }
-    list_alternative(mut spec,head,"list",[members])?
-    if pattern.trailing { list_alternative(mut spec,head,"trailing",[members,sep])? }
+    list_alternative(mut spec,head,"list",[members.clone()])?
+    if pattern.trailing { list_alternative(mut spec,head,"trailing",[members.clone(),sep.clone()])? }
     head
 }

@@ -8,8 +8,8 @@ fn as_bytes(text: str) -> Vec<u8> {
 
 test "Numeric scanner agrees on every nested mode and UTF-8 token span" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/postcard.shuttle")?)?
-        let input = std.sys.Fs.read_text("examples/greeting.card")?
+        let p = compile(read_source("examples/postcard.shuttle")?)?
+        let input = read_source("examples/greeting.card")?
         let expected = scan_trace(p.lexer,input)?
         let image = web_image(p)
         let bytes = as_bytes(input)

@@ -1,6 +1,6 @@
 namespace config
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Gap {
     old_start: u64
     old_end: u64

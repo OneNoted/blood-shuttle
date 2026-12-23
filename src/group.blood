@@ -3,7 +3,7 @@ namespace shuttle
 fn helper(mut spec: Specification, kind: str, origin: Word) -> Word fails { Problem } {
     if spec.generated == 512 { fail Problem { at: origin.start, why: "too many generated symbols" } }
     spec.generated += 1
-    Word { tag: "name", text: "\$$kind${spec.generated}", start: origin.start, end: origin.end }
+    Word { tag: "name", text: "$$$kind${spec.generated}", start: origin.start, end: origin.end }
 }
 
 fn add_alternative(mut spec: Specification, rule: Alternative, generated: bool) fails { Problem } {

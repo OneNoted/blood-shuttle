@@ -2,6 +2,7 @@ namespace shuttle
 
 const HALTED: u64 = 5
 
+@derive(Eq, std.Json)
 struct Trial {
     keep: u64
     added: Vec<u64> = []
@@ -19,7 +20,7 @@ fn trial_pop(mut trial: Trial, width: u64) {
         trial.keep -= width-trial.added.len()
         trial.added = []
     } else {
-        for _ in 0..width { let _ = trial.added.pop() }
+        for _ in 0..width { let _ = try trial.added.pop() }
     }
 }
 
@@ -42,7 +43,7 @@ fn probe(g: Grammar, table: Table, states: Vec<u64>, token: u64, mut budget: u64
 }
 
 fn apply_trial(mut states: Vec<u64>, trial: Trial) {
-    while states.len() > trial.keep { let _ = states.pop() }
+    while states.len() > trial.keep { let _ = try states.pop() }
     for id in trial.added { states.push(id) }
     if trial.action.kind == SHIFT { states.push(trial.action.target) }
 }

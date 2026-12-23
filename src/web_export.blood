@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct WebGrammar {
     version: u64 = 1
     source: str
@@ -34,12 +35,12 @@ fn web_metadata(source: str, spec: Specification, p: Parser) -> WebGrammar {
         source: source.clone()
         algorithm: algorithm(spec)
         image: web_image(p)
-        symbols: p.grammar.names
+        symbols: p.grammar.names.clone()
         visible: move visible
-        rules: p.grammar.rules
-        modes: p.lexer.modes
+        rules: p.grammar.rules.clone()
+        modes: p.lexer.modes.clone()
         token_offsets: move offsets
         spellings: spellings(p.lexer)
-        resolutions: p.table.resolutions
+        resolutions: p.table.resolutions.clone()
     }
 }

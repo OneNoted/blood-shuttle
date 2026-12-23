@@ -6,10 +6,10 @@ fn unit_text(raw: str) -> str {
     for i in 0..raw.len() {
         let c = raw.byte(i)
         if c != 9 && c != 32 && c != 10 && c != 13 { continue }
-        if i > start { parts.push(raw[start..i]) }
+        if i > start { parts.push(raw[start..i].clone()) }
         start = i+1
     }
-    if start < raw.len() { parts.push(raw[start..raw.len()]) }
+    if start < raw.len() { parts.push(raw[start..raw.len()].clone()) }
     std.text.join(parts,"")
 }
 
@@ -18,7 +18,7 @@ fn display_number(value: f64) -> str {
     if value == 0.0 { return "0" }
     let magnitude = value.abs()
     if magnitude >= 1e-4 && magnitude < 1e8 {
-        return ((value*1000000.0).round()/1000000.0).to_string()
+        return "${(value*1000000.0).round()/1000000.0}"
     }
     let v = value
     let n: i64 = 0

@@ -1,7 +1,7 @@
 namespace shuttle
 
 fn initial_context(g: Grammar, id: u64) -> Vec<str> fails { Problem } {
-    let kernel = [Item { rule: 0 }]
+    let kernel: Vec<Item> = [Item { rule: 0 }]
     let items = lr_closure(g,kernel)
     let sets = lr1_closure(g,first_follow(g),items,kernel,[singleton(0)])?
     terminals_in(g,sets[item_index(items,Item { rule: id })?])

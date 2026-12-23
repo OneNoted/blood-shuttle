@@ -1,12 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct ContextFree {
     grammar: Grammar
     lexer: Lexer
 }
 
 pub fn unpack_general(data: str) -> ContextFree fails { Problem } {
-    let r = Reader { data: data }
+    let r = Reader { data: data.clone() }
     if data.len() > 16777216 { fail malformed(r,"exceeds 16 MiB") }
     let modes = data.starts_with("SG2")
     if !modes && !data.starts_with("SG1") { fail malformed(r,"missing SG1 or SG2 header") }

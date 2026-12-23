@@ -28,7 +28,7 @@ fn check_numeric_trace(p: Parser, input: str) fails { Problem } {
 
 test "Numeric and tree runtimes agree on precedence and speculative errors" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/operators.shuttle")?)?
+        let p = compile(read_source("examples/operators.shuttle")?)?
         for text in ["1+2*3","(1+2)*3","1**2**3","1+","2<3<4","(4+3))","1 2",""] {
             check_numeric_trace(p,text)?
         }

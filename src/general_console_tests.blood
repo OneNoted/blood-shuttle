@@ -5,7 +5,8 @@ test "Standalone Earley options distinguish k-best limits, ranking and ordinary 
     assert opts.rank == 7 && opts.profile == "cost.json"
     assert general_options(["derive","input","0"])?.rank == 0
     assert general_options(["ambiguity","input"])?.mode == "ambiguity"
-    for args in [["best","file"],["derive","file","x"],["chart","file","extra"],["unknown","file"]] {
+    let cases: Vec<Vec<str>> = [["best","file"],["derive","file","x"],["chart","file","extra"],["unknown","file"]]
+    for args in cases {
         assert try { let _ = general_options(args)?; false } catch { _ => true }
     }
 }

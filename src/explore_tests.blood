@@ -3,7 +3,7 @@ namespace shuttle
 test "Explorer rows, projected grammar and analysis sets agree with separate commands" {
     provide { std.sys.SystemFs } {
         for name in ["operators","postcard","shuttle"] {
-            let source = std.sys.Fs.read_text("examples/$name.shuttle")?
+            let source = read_source("examples/$name.shuttle")?
             let report = explorer(source)?
             let p = compile(source)?
             assert std.json.encode(report.grammar) == std.json.encode(web_grammar(source)?)
@@ -21,7 +21,7 @@ test "Explorer rows, projected grammar and analysis sets agree with separate com
             for i in 0..expected.len() {
                 let rel = report.relations[i]
                 let first: Vec<str> = []
-                for id in rel.first { first.push(p.grammar.names[id]) }
+                for id in rel.first { first.push(p.grammar.names[id].clone()) }
                 assert first == expected[i].first && rel.nullable == expected[i].nullable
             }
         }

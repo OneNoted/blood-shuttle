@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Charge {
     rule: u64
     label: str
@@ -9,6 +10,7 @@ pub struct Charge {
     subtotal: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Score {
     weight: Weight
     charges: Vec<Charge> = []
@@ -26,7 +28,7 @@ fn verify_children(tree: Tree, node: Node, rule: Rule, mut stack: Vec<u64>) fail
             fail Problem { at: node.start, why: "invalid postorder children for rule ${node.rule}" }
         }
     }
-    while stack.len() > base { let _ = stack.pop() }
+    while stack.len() > base { let _ = try stack.pop() }
 }
 
 fn explain_score(tree: Tree, rules: Vec<Rule>, costs: Vec<u64>) -> Score fails { Problem } {

@@ -1,16 +1,19 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct SelectorStep {
     key: str
     below: bool
     ordinal: Option<u64> = .None
 }
 
+@derive(Eq, std.Json)
 struct Selector {
     rooted: bool
     steps: Vec<SelectorStep> = []
 }
 
+@derive(Eq, std.Json)
 pub struct SelectedNode {
     node: u64
     start: u64
@@ -59,7 +62,7 @@ fn selector(path: str) -> Selector fails { Problem } {
         while i < path.len() && path.byte(i) != '/' { i += scalar_width(path.byte(i)) }
         if first == i { fail Problem { at: first, why: "missing selector step" } }
         if sel.steps.len() >= 64 { fail Problem { at: first, why: "selector exceeds 64 steps" } }
-        sel.steps.push(selector_step(path[first..i],first,below)?)
+        sel.steps.push(selector_step(path[first..i].clone(),first,below)?)
         if i == path.len() { break }
     }
     sel
@@ -74,7 +77,7 @@ fn satisfies(step: SelectorStep, name: str, label: str, leaf: bool, ordinal: u64
     step.key == name
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct SearchFrame {
     id: u64
     parent: u64 = 0
@@ -85,7 +88,7 @@ pub fn select_nodes(g: Grammar, doc: Concrete, path: str) -> Vec<SelectedNode> f
     let sel = selector(path)?
     let width = sel.steps.len()
     if width*doc.tree.nodes.len() > 4194304 { fail Problem { at: 0, why: "selector traversal budget exceeded" } }
-    let stack = [SearchFrame { id: doc.tree.root }]
+    let stack: Vec<SearchFrame> = [SearchFrame { id: doc.tree.root }]
     let output: Vec<SelectedNode> = []
     let size: u64 = 0
     loop {
@@ -109,7 +112,7 @@ pub fn select_nodes(g: Grammar, doc: Concrete, path: str) -> Vec<SelectedNode> f
             size += node.end-node.start+name.len()+label.len()
             if output.len() >= 4096 || size > 4194304 { fail Problem { at: node.start, why: "too many selector results" } }
             output.push(SelectedNode {
-                node: frame.id, symbol: name.clone(), label: label.clone(), expected: node_text(doc,frame.id)?
+                node: frame.id, symbol: name.clone(), label: label.clone(), expected: node_text(doc,frame.id)?.clone()
                 start: node.start, end: node.end, depth: link.depth, ordinal: link.ordinal
             })
         }

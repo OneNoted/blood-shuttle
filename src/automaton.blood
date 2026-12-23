@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct State {
     epsilon: Vec<u64> = []
     edges: Vec<Edge> = []
     accept: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Nfa {
     fragments: Map<str,Word> = Map.new<str,Word>()
     active: Vec<str> = []
@@ -14,7 +16,7 @@ struct Nfa {
     edge_count: u64 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Fragment {
     first: u64
     last: u64

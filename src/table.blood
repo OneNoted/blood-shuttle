@@ -3,12 +3,12 @@ namespace shuttle
 fn action_key(a: Action) -> u64 { (a.symbol*8+a.kind)*4096+a.target }
 
 fn conflict_kind(candidates: Vec<Action>) -> str {
-    let move = false
+    let shift_ = false
     for a in candidates {
         if a.kind == ACCEPT { return "accept/reduce" }
-        if a.kind == SHIFT { move = true }
+        if a.kind == SHIFT { shift_ = true }
     }
-    if move { "shift/reduce" } else { "reduce/reduce" }
+    if shift_ { "shift/reduce" } else { "reduce/reduce" }
 }
 
 fn table_row(g: Grammar, mut table: Table, mut items: Vec<Action>) fails { Problem } {

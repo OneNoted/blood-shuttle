@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Event {
     symbol: u64
     name: str
@@ -12,6 +13,7 @@ pub struct Event {
     base: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Events {
     tree: Tree
     source: str
@@ -30,10 +32,10 @@ pub fn reduction_event(g: Grammar, mut cursor: Events) -> Option<Event> fails { 
     let leaf = node.rule == 0
     let event = Event {
         symbol: node.symbol
-        name: g.names[node.symbol]
+        name: g.names[node.symbol].clone()
         rule: node.rule
         label: if leaf { "" } else { g.rules[node.rule].label.clone() }
-        text: if leaf { cursor.source[node.start..node.end] } else { "" }
+        text: if leaf { cursor.source[node.start..node.end].clone() } else { "" }
         start: node.start
         end: node.end
         width: width

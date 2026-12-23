@@ -17,7 +17,7 @@ fn remove_item(file: File, parent: u64, target: u64) -> Vec<shuttle.Patch> {
     if leading.trim() == "" && (!comma_after || leading.contains("\n") || leading.contains("\r")) {
         cut.start = previous
     }
-    let edits = [cut]
+    let edits = [cut.clone()]
     if comma_after {
         let comma = replaced(file,slots[index+1],"")
         if cut.start != previous || previous == doc.tree.nodes[item].start {
@@ -50,7 +50,7 @@ fn plan_edit(file: File, op: str, path: str, raw: str) -> Vec<shuttle.Patch> fai
         return [replaced(file,file.doc.tree.root,raw)]
     }
     let parent = lookup_parts(file,parts,parts.len()-1)?
-    let part = parts[parts.len()-1]
+    let part = parts[parts.len()-1].clone()
     if op == "add" { return plan_add(file,parent,part,raw)? }
     let target = select_child(file,parent,part)?
     if op == "remove" { return remove_item(file,parent,target) }
@@ -63,7 +63,7 @@ pub fn edit(p: shuttle.Parser, file: File, op: str, path: str, payload: str) -> 
         let value = try { open_file(p,payload)? } catch {
             shuttle.Problem { at, why } => fail shuttle.Problem { at: 0, why: "invalid value at byte $at: $why" }
         }
-        raw = get(value,"")?
+        raw = get(value,"")?.clone()
     } else if op != "remove" { fail shuttle.Problem { at: 0, why: "unknown operation '$op'" } }
     let edits = plan_edit(file,op,path,raw)?
     open_file(p,shuttle.splice_text(file.doc.source,edits)?)?

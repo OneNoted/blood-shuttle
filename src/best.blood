@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Reading {
     weight: Weight
     charges: Vec<Charge>
     tree: Tree
 }
 
+@derive(Eq, std.Json)
 pub struct Readings {
     answers: Vec<Reading> = []
     settled: u64

@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Coverage {
     inputs: u64 = 0
     bytes: u64 = 0
@@ -37,7 +38,7 @@ fn count_trial(mut c: Coverage, p: Parser, token: Token, trial: Trial, mut state
         let _ = count_action(mut c,p,state,token.symbol,REDUCE,token.start)?
         c.rules[id] += 1
         let r = p.grammar.rules[id]
-        for _ in r.body { let _ = states.pop() }
+        for _ in r.body { let _ = try states.pop() }
         let base = states[states.len()-1]
         let move_to = count_action(mut c,p,base,r.head,GOTO,token.start)?
         states.push(move_to.target)

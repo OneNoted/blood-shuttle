@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct GeneralOptions {
     mode: str
     input: str
@@ -21,23 +22,21 @@ fn general_options(args: Vec<str>) -> GeneralOptions fails { Problem } {
     fail Problem { at: 0, why: usage }
 }
 
-fn standalone_general(data: str) -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
-        let args: Vec<str> = []
-        for i in 0..5 { args.push(std.sys.Env.arg(i) ?? break) }
-        let options = try { general_options(args)? } catch {
-            Problem { at, why } => {
-                if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(why); return 0u8 }
-                std.sys.Stdio.eprintln(why)
-                return 2u8
-            }
+fn standalone_general(data: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args: Vec<str> = []
+    for i in 0..5 { args.push(std.sys.Env.arg(i) ?? break) }
+    let options = try { general_options(args)? } catch {
+        Problem { at, why } => {
+            if args.len() == 1 && args[0] == "--help" { out_line(why); return 0u8 }
+            std.sys.Stdio.eprintln(why)
+            return 2u8
         }
-        try {
-            let parser = unpack_general(data)?
-            run_general(parser,options.mode,options.input,options.rank,options.profile)?
-        } catch {
-            Problem { at, why } => { std.sys.Stdio.eprintln("grammar data byte $at: $why"); 1u8 }
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
-        }
+    }
+    try {
+        let parser = unpack_general(data)?
+        run_general(parser,options.mode,options.input,options.rank,options.profile)?
+    } catch {
+        Problem { at, why } => { std.sys.Stdio.eprintln("grammar data byte $at: $why"); 1u8 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
     }
 }

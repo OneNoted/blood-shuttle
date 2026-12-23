@@ -39,7 +39,7 @@ fn read_table(mut r: Reader, symbols: Symbols) -> Table fails { Problem } {
 }
 
 pub fn unpack(data: str) -> Parser fails { Problem } {
-    let r = Reader { data: data }
+    let r = Reader { data: data.clone() }
     if data.len() > 16777216 { fail malformed(r,"exceeds 16 MiB") }
     let modes = data.starts_with("SH2")
     if !modes && !data.starts_with("SH1") { fail malformed(r,"missing SH1 or SH2 header") }

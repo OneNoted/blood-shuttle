@@ -6,7 +6,7 @@ test "Commands have a single input category and an explanation" {
     for group in [grammar_commands(),file_commands(),inline_commands()] {
         for entry in group {
             assert !seen.lookup(entry.name).is_some()
-            seen.insert(entry.name,true)
+            seen.insert(entry.name.clone(),true)
             assert accepts_command(group,entry.name)
             assert entry.description != "" && text.contains(entry.description)
         }

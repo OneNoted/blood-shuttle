@@ -1,5 +1,6 @@
 namespace measure
 
+@derive(Eq, std.Json)
 pub struct Output {
     name: str
     value: f64
@@ -29,7 +30,7 @@ pub fn reference(book: Sheet, name: str) -> Quantity fails { Invalid } {
 pub fn assign(mut book: Sheet, name: str, q: Quantity) fails { Invalid } {
     if book.count >= 4096 { fail Invalid { why: "worksheet exceeds 4096 named quantities" } }
     if book.variables.lookup(name).is_some() { fail Invalid { why: "duplicate variable '$name'" } }
-    book.variables.insert(name,checked(q)?)
+    book.variables.insert(name.clone(),checked(q)?)
     book.count += 1
 }
 

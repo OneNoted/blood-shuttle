@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Example {
     state: u64
     kind: str
@@ -17,7 +18,7 @@ fn conflict_examples(g: Grammar, machine: Lexer, table: Table) -> str fails { Pr
     for i in 0..table.conflicts.len() {
         if i != 0 { out.push(",") }
         let c = table.conflicts[i]
-        let example = Example { state: c.state, kind: c.kind, lookahead: g.names[c.symbol], reached: search.found[i] }
+        let example = Example { state: c.state, kind: c.kind.clone(), lookahead: g.names[c.symbol].clone(), reached: search.found[i] }
         if example.reached {
             let ids = search.prefixes[i].clone()
             for id in ids { example.prefix.push(g.names[id].clone()) }

@@ -7,11 +7,11 @@ pub struct Registry {
 }
 
 fn unit(mut db: Registry, symbol: str, factor: f64, powers: [i64;7]) {
-    db.scalable.insert(symbol,Quantity { value: factor, powers: powers })
+    db.scalable.insert(symbol.clone(),Quantity { value: factor, powers: powers })
 }
 
 fn fixed(mut db: Registry, symbol: str, factor: f64, powers: [i64;7]) {
-    db.exact.insert(symbol,Quantity { value: factor, powers: powers })
+    db.exact.insert(symbol.clone(),Quantity { value: factor, powers: powers })
 }
 
 pub fn registry() -> Registry {
@@ -62,7 +62,7 @@ fn lookup_unit(db: Registry, name: str) -> Option<Quantity> {
     if db.exact.lookup(name) is .Some(q) { return .Some(q) }
     if db.scalable.lookup(name) is .Some(q) { return .Some(q) }
     let names = ["da","Q","R","Y","Z","E","P","T","G","M","k","h","d","c","m","u","n","p","f","a","z","y","r","q"]
-    let factors = [1e1,1e30,1e27,1e24,1e21,1e18,1e15,1e12,1e9,1e6,1e3,1e2,1e-1,1e-2,1e-3,1e-6,1e-9,1e-12,1e-15,1e-18,1e-21,1e-24,1e-27,1e-30]
+    let factors: Vec<f64> = [1e1,1e30,1e27,1e24,1e21,1e18,1e15,1e12,1e9,1e6,1e3,1e2,1e-1,1e-2,1e-3,1e-6,1e-9,1e-12,1e-15,1e-18,1e-21,1e-24,1e-27,1e-30]
     for i in 0..names.len() {
         let prefix = names[i]
         if !name.starts_with(prefix) { continue }
@@ -84,7 +84,7 @@ pub fn define(mut db: Registry, name: str, q: Quantity) fails { Invalid } {
     if q.value <= 0.0 { fail Invalid { why: "custom unit must have a positive scale" } }
     if lookup_unit(db,name).is_some() { fail Invalid { why: "unit '$name' already exists" } }
     if db.custom >= 256 { fail Invalid { why: "worksheet exceeds 256 custom units" } }
-    db.exact.insert(name,q)
+    db.exact.insert(name.clone(),q)
     db.custom += 1
 }
 

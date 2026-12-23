@@ -56,6 +56,8 @@ fn materialize(a: [u32], tape: [u32], log: [u32], i: u64, mut nodes: [u32]) -> b
 }
 
 @export("forest")
+fn export_forest(a: [u32], tape: [u32], log: [u32], count: u32, mut nodes: [u32]) -> u32 { forest(a,tape,log,count,mut nodes) }
+
 pub fn forest(a: [u32], tape: [u32], log: [u32], count: u32, mut nodes: [u32]) -> u32 {
     let check = verify(a)
     if check != 0u32 { return check }

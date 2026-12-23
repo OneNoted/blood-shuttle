@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct ChartItem {
     rule: u64
     dot: u64 = 0

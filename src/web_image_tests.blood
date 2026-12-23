@@ -3,7 +3,7 @@ namespace shuttle
 test "Browser images retain all DFA intervals and sparse LR cells in sorted order" {
     provide { std.sys.SystemFs } {
         for path in ["postcard","operators","shuttle"] {
-            let text = std.sys.Fs.read_text("examples/$path.shuttle")?
+            let text = read_source("examples/$path.shuttle")?
             let p = compile(text)?
             let web = web_grammar(text)?
             let image = web.image

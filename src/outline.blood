@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct BranchRange {
     label: str = ""
     start: u64
     end: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Declaration {
     kind: str
     name: str
@@ -35,7 +37,7 @@ fn declarations(s: Syntax) -> Vec<Declaration> fails { Problem } {
         let index: u64 = 0
         if role == "lexical" {
             let directive = part(s,id,0)?.text
-            kind = directive[1..directive.len()]
+            kind = directive[1..directive.len()].clone()
             index = 1
         } else if role == "parser" || role == "start" || role == "mode" { index = 1 }
         let name = part(s,id,index)?

@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Parser {
     grammar: Grammar
     lexer: Lexer
     table: Table
 }
 
+@derive(Eq, std.Json)
 struct Stack {
     states: Vec<u64> = [0u64]
     values: Vec<u64> = []
@@ -34,8 +36,8 @@ fn reduce(mut stack: Stack, p: Parser, id: u64, at: u64) fails { Problem } {
         node.end = stack.nodes[child].end
     }
     for _ in 0..width {
-        let _ = stack.states.pop()
-        let _ = stack.values.pop()
+        let _ = try stack.states.pop()
+        let _ = try stack.values.pop()
     }
     stack.states.push(dest.target)
     stack.values.push(stack.nodes.len())

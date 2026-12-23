@@ -6,7 +6,7 @@ pub fn context_free(source: str) -> ContextFree fails { Problem } {
 }
 
 fn general_command(mode: str, grammar_path: str, input_path: str, rank: u64, profile: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let source = std.sys.Fs.read_text(grammar_path)?
+    let source = read_source(grammar_path)?
     let parser = try { context_free(source)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(grammar_path,source,Problem { at: at, why: why })); return 2u8 }
     }

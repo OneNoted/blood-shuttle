@@ -2,7 +2,7 @@ namespace shuttle
 
 const LAST_SCALAR: u64 = 1114111
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Interval {
     low: u64
     high: u64

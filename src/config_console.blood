@@ -30,33 +30,32 @@ fn valid_args(args: Vec<str>) -> bool {
 
 fn process(p: shuttle.Parser, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let help = "usage: config paths FILE\n       config find FILE VALUE\n       config {get|strict|remove} FILE POINTER\n       config {add|replace} FILE POINTER VALUE\n       config patch FILE OPERATIONS\n       config merge FILE OVERLAY\n       config {diff|guard} FILE TARGET"
-    if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(help); return 0u8 }
+    if args.len() == 1 && args[0] == "--help" { shuttle.out_line(help); return 0u8 }
     if !valid_args(args) { std.sys.Stdio.eprintln(help); return 2u8 }
     let path = args[1]
-    let text = std.sys.Fs.read_text(path)?
+    let text = shuttle.read_source(path)?
     try {
         let file = open_file(p,text)?
         if second_file(args[0]) {
             path = args[2]
-            text = std.sys.Fs.read_text(path)?
+            text = shuttle.read_source(path)?
             let other = open_file(p,text)?
-            std.sys.Stdio.print(combine(p,args[0],file,other)?)
+            shuttle.out_text(combine(p,args[0],file,other)?)
         } else {
-            std.sys.Stdio.print(operation(p,file,args)?)
+            shuttle.out_text(operation(p,file,args)?)
         }
         0u8
     } catch { shuttle.Problem { at, why } => {
         std.sys.Stdio.eprintln(shuttle.diagnostic(path,text,shuttle.Problem { at: at, why: why }))
         1u8
-    } }
+    }
+    _ => ? }
 }
 
-pub fn run(p: shuttle.Parser) -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
-        let args: Vec<str> = []
-        for i in 0..5 { args.push(std.sys.Env.arg(i) ?? break) }
-        try { process(p,args)? } catch {
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 2u8 }
-        }
+pub fn run(p: shuttle.Parser) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args: Vec<str> = []
+    for i in 0..5 { args.push(std.sys.Env.arg(i) ?? break) }
+    try { process(p,args)? } catch {
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 2u8 }
     }
 }

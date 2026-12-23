@@ -8,8 +8,8 @@ fn rendered_sample(p: Parser, policy: LayoutPolicy, input: str) -> str fails { P
 
 test "Outer expansion keeps short nested groups flat and aligns closing delimiters" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let policy = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let policy = read_layout(p,read_source("examples/jsonc.layout.json")?)?
         policy.width = 16
         let source = "{\"x\":[1,2],\"y\":[12345,67890],\"z\":[]}"
         let expected = "{\n  \"x\": [1, 2],\n  \"y\": [\n    12345,\n    67890\n  ],\n  \"z\": []\n}\n"
@@ -20,8 +20,8 @@ test "Outer expansion keeps short nested groups flat and aligns closing delimite
 
 test "Forced lines propagate outward and preserve CRLF and comment text" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let policy = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let policy = read_layout(p,read_source("examples/jsonc.layout.json")?)?
         let result = rendered_sample(p,policy,"[[1 // x\r\n],2]")?
         assert result == "[\r\n  [\r\n    1 // x\r\n  ],\r\n  2\r\n]\r\n"
         assert rendered_sample(p,policy,result)? == result
@@ -32,13 +32,13 @@ test "Forced lines propagate outward and preserve CRLF and comment text" {
 
 test "Flat size counts Unicode scalars and leaves short calls and unary operators tight" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let policy = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let policy = read_layout(p,read_source("examples/jsonc.layout.json")?)?
         policy.width = 8
         assert rendered_sample(p,policy,"[\"🍉\",1]")? == "[\"🍉\", 1]\n"
         assert rendered_sample(p,policy,"[\"🍉🍉\",1]")? == "[\n  \"🍉🍉\",\n  1\n]\n"
-        let sheet = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
-        let style = read_layout(sheet,std.sys.Fs.read_text("examples/worksheet.layout.json")?)?
+        let sheet = compile(read_source("examples/worksheet.shuttle")?)?
+        let style = read_layout(sheet,read_source("examples/worksheet.layout.json")?)?
         assert rendered_sample(sheet,style,"show a=-2-3;let b=max(a,4);")? == "show a = -2 - 3;\nlet b = max(a, 4);\n"
     }
 }

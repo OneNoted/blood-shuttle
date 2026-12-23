@@ -29,16 +29,16 @@ fn apply_operation(p: shuttle.Parser, current: File, program: File, id: u64) -> 
     if op == "remove" { return edit(p,current,op,path,"")? }
     if op == "add" || op == "replace" {
         let member = select_child(program,id,"value")?
-        return edit(p,current,op,path,shuttle.node_text(program.doc,member)?)?
+        return edit(p,current,op,path,shuttle.node_text(program.doc,member)?.clone())?
     }
     if op == "copy" || op == "move" {
         let from = string_field(program,id,"from")?
-        let payload = get(current,from)?
-        if op == "copy" { return edit(p,current,"add",path,payload)? }
+        let payload = get(current,from)?.clone()
+        if op == "copy" { return edit(p,current,"add",path,payload.clone())? }
         if path == from { return current.clone() }
         if descendant(from,path)? { fail shuttle.Problem { at: 0, why: "cannot move into a descendant" } }
         let removed = edit(p,current,"remove",from,"")?
-        return edit(p,removed,"add",path,payload)?
+        return edit(p,removed,"add",path,payload.clone())?
     }
     fail shuttle.Problem { at: 0, why: "unknown patch operation '$op'" }
 }

@@ -19,7 +19,7 @@ test "Mode-aware grammar images round trip and reject truncation or stray bytes"
     assert fresh.lexer.effects == p.lexer.effects && fresh.lexer.modes == p.lexer.modes
     assert chart_report(p,"ab")? == chart_report(fresh,"ab")?
     for i in 0..data.len() {
-        assert try { let _ = unpack_general(data[0..i])?; false } catch { _ => true }
+        assert try { let _ = unpack_general(data[0..i].clone())?; false } catch { _ => true }
     }
     assert try { let _ = unpack_general("${data}A")?; false } catch { _ => true }
 }

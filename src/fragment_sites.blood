@@ -26,7 +26,7 @@ fn index_fragments(mut catalog: Catalog, pattern: Word) {
         while i < text.len() && (letter(text.byte(i)) || digit(text.byte(i))) { i += 1 }
         if i == text.len() || text.byte(i) != '}' { continue }
         let base = pattern.start+1
-        let name = Word { tag: "name", text: text[first..i], start: base+first, end: base+i }
+        let name = Word { tag: "name", text: text[first..i].clone(), start: base+first, end: base+i }
         site(mut catalog,"fragment",name.text,name,"reference",true)
     }
 }

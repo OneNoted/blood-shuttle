@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Bounds {
     low: u64
     high: u64
@@ -57,7 +57,7 @@ fn counted(mut nfa: Nfa, f: Fragment, begin: u64, bounds: Bounds) -> Fragment fa
         let empty = new_state(mut nfa,bounds.at)?
         return Fragment { first: empty, last: empty }
     }
-    let parts = [f]
+    let parts: Vec<Fragment> = [f]
     for _ in 1..count { parts.push(duplicate_fragment(mut nfa,f,begin,end,bounds.at)?) }
     let first = new_state(mut nfa,bounds.at)?
     let last = new_state(mut nfa,bounds.at)?

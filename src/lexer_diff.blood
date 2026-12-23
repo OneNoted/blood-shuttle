@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Outcome {
     token: str
     skipped: bool
@@ -7,6 +8,7 @@ pub struct Outcome {
     target: str
 }
 
+@derive(Eq, std.Json)
 pub struct ScannerDiff {
     equivalent: bool = false
     reason: str = ""
@@ -24,7 +26,7 @@ fn scanner_outcome(machine: Lexer, state: u64) -> Option<Outcome> {
     if id == 0 { return .None }
     let action = mode_action(machine,id)
     let target = if action.kind == MODE_SWITCH || action.kind == MODE_PUSH { machine.modes[action.target].clone() } else { "" }
-    .Some(Outcome { token: machine.names[id], skipped: machine.skipped[id], action: mode_label(action), target: target })
+    .Some(Outcome { token: machine.names[id].clone(), skipped: machine.skipped[id], action: mode_label(action), target: target })
 }
 
 pub fn compare_scanners(a: Lexer, b: Lexer) -> ScannerDiff fails { Problem } {
@@ -62,16 +64,16 @@ pub fn compare_scanners(a: Lexer, b: Lexer) -> ScannerDiff fails { Problem } {
 }
 
 fn compare_files(first: str, second: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let before = std.sys.Fs.read_text(first)?
+    let before = read_source(first)?
     let a = try { lexer(before)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(first,before,Problem { at: at, why: why })); return 2u8 }
     }
-    let after = std.sys.Fs.read_text(second)?
+    let after = read_source(second)?
     let b = try { lexer(after)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(diagnostic(second,after,Problem { at: at, why: why })); return 2u8 }
     }
     try {
-        std.sys.Stdio.println(std.json.encode(compare_scanners(a,b)?))
+        out_line(std.json.encode(compare_scanners(a,b)?))
         0u8
     } catch { Problem { at, why } => { std.sys.Stdio.eprintln(why); 2u8 } }
 }

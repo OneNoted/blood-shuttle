@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct SyntaxCursor {
     offset: u64
     piece: Option<u64> = .None
@@ -9,6 +10,7 @@ pub struct SyntaxCursor {
     path: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 pub struct ConcreteView {
     symbols: Vec<str>
     labels: Vec<str> = []

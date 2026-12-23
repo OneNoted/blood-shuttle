@@ -2,7 +2,7 @@ namespace shuttle
 
 const NO_YIELD: u64 = 1000000000
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Yield {
     tokens: u64 = NO_YIELD
     steps: u64 = NO_YIELD
@@ -10,6 +10,7 @@ struct Yield {
     slot: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Costs {
     inside: Vec<Yield>
     outside: Vec<Yield>

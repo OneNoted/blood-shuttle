@@ -4,7 +4,7 @@ fn reachable(g: Grammar) -> Vec<bool> {
     let reached: Vec<bool> = []
     for _ in g.names { reached.push(false) }
     reached[g.terminals] = true
-    let queue = [g.terminals]
+    let queue: Vec<u64> = [g.terminals]
     let cursor: u64 = 0
     while cursor < queue.len() {
         let symbol = queue[cursor]

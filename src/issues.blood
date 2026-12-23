@@ -31,5 +31,5 @@ fn issues(doc: Buffer) -> Vec<Issue> fails { Problem } {
 }
 
 fn diagnose_buffer(doc: Buffer) -> str fails { Problem } {
-    publish_diagnostics(doc.uri,doc.version.to_string(),issues(doc)?)
+    publish_diagnostics(doc.uri,"${doc.version}",issues(doc)?)
 }

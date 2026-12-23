@@ -1,15 +1,18 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct TargetPosition {
     textDocument: TextIdentifier
     position: Point16
 }
 
+@derive(Eq, std.Json)
 struct TargetSelections {
     textDocument: TextIdentifier
     positions: Vec<Point16>
 }
 
+@derive(Eq, std.Json)
 struct TargetFold {
     startLine: u64
     endLine: u64

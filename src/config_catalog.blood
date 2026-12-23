@@ -1,5 +1,6 @@
 namespace config
 
+@derive(Eq, std.Json)
 pub struct Address {
     path: str
     kind: str
@@ -8,6 +9,7 @@ pub struct Address {
     children: u64
 }
 
+@derive(Eq, std.Json)
 struct Entry {
     path: str
     id: u64
@@ -15,7 +17,7 @@ struct Entry {
 }
 
 fn matching_addresses(file: File, ids: Vec<u64>, target: u64) -> Vec<Address> fails { shuttle.Problem } {
-    let todo = [Entry { id: file.doc.tree.root, path: "", depth: 0 }]
+    let todo: Vec<Entry> = [Entry { id: file.doc.tree.root, path: "", depth: 0 }]
     let output: Vec<Address> = []
     let size: u64 = 0
     let seen: u64 = 0
@@ -35,7 +37,7 @@ fn matching_addresses(file: File, ids: Vec<u64>, target: u64) -> Vec<Address> fa
         while i > 0 {
             i -= 1
             let child = node.children[1+2*i]
-            let name = i.to_string()
+            let name = "$i"
             if label == "object" {
                 let key = file.keys.lookup(child) ?? fail shuttle.Problem { at: node.start, why: "missing member name" }
                 name = escape(key)

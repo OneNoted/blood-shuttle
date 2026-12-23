@@ -3,7 +3,7 @@ namespace shuttle
 test "Expanded syntax is a fixed point with equivalent scanner and parser actions" {
     let source = "%parser lalr; %skip S /\\s+/; %token Id /[a-z]+/; s: (\"as\" Id (\",\" Id)* \";\")+;"
     let plain = inspect("expand",source)?
-    assert !plain.contains("\$star") && plain.contains("__star")
+    assert !plain.contains("$$star") && plain.contains("__star")
     assert plain == inspect("expand",plain)?
     let p = compile(source)?
     let q = compile(plain)?

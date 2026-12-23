@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Patch {
     start: u64
     end: u64
     text: str
 }
 
+@derive(Eq, std.Json)
 pub struct Reuse {
     prefix: u64 = 0
     suffix: u64 = 0
@@ -13,6 +15,7 @@ pub struct Reuse {
     steps: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Window {
     start: u64
     before: u64

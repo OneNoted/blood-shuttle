@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Sample {
     id: u64
     status: str
@@ -11,6 +12,7 @@ struct Sample {
     covers: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 struct Suggestions {
     selection: Selection = Selection {}
     symbols: Vec<str>

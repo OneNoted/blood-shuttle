@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Update {
     lex: Reuse = Reuse {}
     reused_shifts: u64 = 0
@@ -8,6 +9,7 @@ pub struct Update {
     built: u64 = 0
 }
 
+@derive(Eq, std.Json)
 pub struct Document {
     parser: Parser
     tape: Tape
@@ -55,6 +57,6 @@ pub fn revise(mut doc: Document, patch: Patch) -> Update fails { Problem } {
 }
 
 pub fn snapshot(doc: Document) -> Tree fails { Problem } {
-    if doc.error is .Some(problem) { fail problem }
+    if doc.error is .Some(problem) { fail problem.clone() }
     Tree { nodes: doc.history.nodes.clone(), root: doc.history.nodes.len()-1 }
 }

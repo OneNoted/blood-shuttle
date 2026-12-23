@@ -1,24 +1,25 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Point16 {
     line: u64
     character: u64
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Range16 {
     start: Point16
     end: Point16
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Mark {
     byte: u64
     line: u64
     units: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Coordinates {
     text: str
     marks: Vec<Mark> = []

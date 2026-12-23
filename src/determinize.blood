@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Subsets {
     sets: Vec<Vec<u64>> = []
     index: Map<str,u64> = Map.new<str,u64>()

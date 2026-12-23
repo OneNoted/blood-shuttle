@@ -1,6 +1,8 @@
 namespace loom
 
 @export("predict")
+fn export_predict(a: [u32], tape: [u32], mut log: [u32], mut tokens: [u32]) -> u32 { predict(a,tape,mut log,mut tokens) }
+
 pub fn predict(a: [u32], tape: [u32], mut log: [u32], mut tokens: [u32]) -> u32 {
     if tokens.len() < 2 { return 6u32 }
     tokens[0] = 0u32

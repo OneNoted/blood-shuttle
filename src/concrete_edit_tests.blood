@@ -6,7 +6,7 @@ test "Unordered node replacements preserve untouched bytes including comments an
     let doc = concrete(p,input,true)?
     let a = replace_node(doc,0,"108")?
     let b = replace_node(doc,2,"0")?
-    let updated = rewrite(p,doc,[b,a])?
+    let updated = rewrite(p,doc,[b.clone(),a])?
     assert updated.source == " 108 # 🍓\r\n + 0\n"
     assert try { let _ = rewrite(p,updated,[b])?; false } catch { _ => true }
     assert doc.source == input
@@ -26,6 +26,6 @@ test "A zero-width reduction can be filled once at an original byte boundary" {
     let p = compile("s: maybe \"b\"; maybe: %empty | \"a\";")?
     let doc = concrete(p,"b",true)?
     let edit = replace_node(doc,0,"a")?
-    assert rewrite(p,doc,[edit])?.source == "ab"
-    assert try { let _ = rewrite(p,doc,[edit,edit])?; false } catch { _ => true }
+    assert rewrite(p,doc,[edit.clone()])?.source == "ab"
+    assert try { let _ = rewrite(p,doc,[edit.clone(),edit])?; false } catch { _ => true }
 }

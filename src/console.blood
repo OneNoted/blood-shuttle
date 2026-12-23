@@ -20,7 +20,7 @@ fn execute(p: Parser, mode: str, input: str) -> str fails { Problem } {
 
 fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.sys.Stdio } {
     try {
-        std.sys.Stdio.println(execute(p,mode,input)?)
+        out_line(execute(p,mode,input)?)
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
@@ -31,7 +31,7 @@ fn process_input(p: Parser, mode: str, path: str, input: str) -> u8 needs { std.
 fn process_cursor(p: Parser, path: str, input: str, raw: str) -> u8 needs { std.sys.Stdio } {
     try {
         let at = std.text.parse_u64(raw) ?? fail Problem { at: 0, why: "expected cursor byte offset" }
-        std.sys.Stdio.println(std.json.encode(syntax_cursor(concrete(p,input,true)?,at)?))
+        out_line(std.json.encode(syntax_cursor(concrete(p,input,true)?,at)?))
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
@@ -52,13 +52,13 @@ fn process_layout(p: Parser, mode: str, path: str, input: str, style: str, raw: 
         std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
         return 2u8
     } }
-    if mode == "layout-edits" { std.sys.Stdio.println(std.json.encode(formatted.edits)) }
+    if mode == "layout-edits" { out_line(std.json.encode(formatted.edits)) }
     else if mode == "layout-check" {
         if formatted.edits.len() != 0 {
             std.sys.Stdio.eprintln("$path needs formatting (${formatted.edits.len()} whitespace edits)")
             return 1u8
         }
-    } else { std.sys.Stdio.print(formatted.source) }
+    } else { out_text(formatted.source) }
     0u8
 }
 
@@ -67,7 +67,7 @@ fn process_rewrite(p: Parser, path: str, input: str, edits: str) -> u8 needs { s
         if edits.len() > 8388608 { fail Problem { at: 0, why: "edit file exceeds 8 MiB" } }
         let changes = std.json.decode<Vec<NodeEdit>>(edits) ?? fail Problem { at: 0, why: "expected JSON array of {node, start, expected, replacement}" }
         let result = rewrite(p,concrete(p,input,true)?,changes)?
-        std.sys.Stdio.print(result.source)
+        out_text(result.source)
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
@@ -81,7 +81,7 @@ fn process_select(p: Parser, path: str, input: str, query: str) -> u8 needs { st
         return 2u8
     } }
     try {
-        std.sys.Stdio.println(std.json.encode(select_nodes(p.grammar,doc,query)?))
+        out_line(std.json.encode(select_nodes(p.grammar,doc,query)?))
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln("selector byte $at: $why")
@@ -89,13 +89,14 @@ fn process_select(p: Parser, path: str, input: str, query: str) -> u8 needs { st
     } }
 }
 
+@derive(Eq, std.Json)
 struct Command {
     name: str
     description: str
 }
 
 fn command(name: str, description: str) -> Command {
-    Command { name: name, description: description }
+    Command { name: name.clone(), description: description.clone() }
 }
 
 fn file_commands() -> Vec<Command> {
@@ -135,33 +136,31 @@ fn command_help(commands: Vec<Command>) -> str {
     lines
 }
 
-fn standalone(data: str) -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
-        let commands = file_commands()
-        let usage = "usage: parser COMMAND INPUT\n       parser select INPUT PATH\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json\n       parser {layout|layout-edits|layout-check} INPUT STYLE.json${command_help(commands)}"
-        let mode = std.sys.Env.arg(0) ?? ""
-        if mode == "--help" { std.sys.Stdio.println(usage); return 0u8 }
-        let path = std.sys.Env.arg(1) ?? ""
-        let extended = (mode == "select" || mode == "cursor" || mode == "rewrite" || layout_command(mode)) && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
-        let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
-        if (!valid && !extended) || path == "" {
-            std.sys.Stdio.eprintln(usage)
-            return 2u8
+fn standalone(data: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let commands = file_commands()
+    let usage = "usage: parser COMMAND INPUT\n       parser select INPUT PATH\n       parser cursor INPUT BYTE\n       parser rewrite INPUT EDITS.json\n       parser {layout|layout-edits|layout-check} INPUT STYLE.json${command_help(commands)}"
+    let mode = std.sys.Env.arg(0) ?? ""
+    if mode == "--help" { out_line(usage); return 0u8 }
+    let path = std.sys.Env.arg(1) ?? ""
+    let extended = (mode == "select" || mode == "cursor" || mode == "rewrite" || layout_command(mode)) && std.sys.Env.arg(2).is_some() && !std.sys.Env.arg(3).is_some()
+    let valid = accepts_command(commands,mode) && !std.sys.Env.arg(2).is_some()
+    if (!valid && !extended) || path == "" {
+        std.sys.Stdio.eprintln(usage)
+        return 2u8
+    }
+    try {
+        let p = unpack(data)?
+        let input = read_source(path)?
+        if mode == "select" { return process_select(p,path,input,std.sys.Env.arg(2) ?? "") }
+        if mode == "cursor" { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
+        if mode == "rewrite" { return process_rewrite(p,path,input,read_source(std.sys.Env.arg(2) ?? "")?) }
+        if layout_command(mode) {
+            let style = std.sys.Env.arg(2) ?? ""
+            return process_layout(p,mode,path,input,style,read_source(style)?)
         }
-        try {
-            let p = unpack(data)?
-            let input = std.sys.Fs.read_text(path)?
-            if mode == "select" { return process_select(p,path,input,std.sys.Env.arg(2) ?? "") }
-            if mode == "cursor" { return process_cursor(p,path,input,std.sys.Env.arg(2) ?? "") }
-            if mode == "rewrite" { return process_rewrite(p,path,input,std.sys.Fs.read_text(std.sys.Env.arg(2) ?? "")?) }
-            if layout_command(mode) {
-                let style = std.sys.Env.arg(2) ?? ""
-                return process_layout(p,mode,path,input,style,std.sys.Fs.read_text(style)?)
-            }
-            process_input(p,mode,path,input)
-        } catch {
-            Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
-        }
+        process_input(p,mode,path,input)
+    } catch {
+        Problem { at, why } => { std.sys.Stdio.eprintln("parser data byte $at: $why"); 1u8 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 }
     }
 }

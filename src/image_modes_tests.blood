@@ -17,7 +17,7 @@ test "Mode images restore token effects, partial completions, and strict parsing
     let preview = complete(p,"~")?
     assert preview.mode == "Quoted" && !preview.may_end && preview.candidates[0].verified
     for i in 0..data.len() {
-        let bad = try { let _ = unpack(data[0..i])?; false } catch { _ => true }
+        let bad = try { let _ = unpack(data[0..i].clone())?; false } catch { _ => true }
         assert bad
     }
 }

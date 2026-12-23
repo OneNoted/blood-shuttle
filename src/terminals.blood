@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq)
 struct TermSet {
     bits: [u64;9] = [0;9]
 }

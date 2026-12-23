@@ -2,15 +2,15 @@ namespace shuttle
 
 test "Only separators in the configured group count as break points" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let policy = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
-        policy.groups = [policy.groups[1]]
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let policy = read_layout(p,read_source("examples/jsonc.layout.json")?)?
+        policy.groups = [policy.groups[1].clone()]
         let doc = concrete(p,"{\"a\":[1,2], // next\n\"b\":\"x,y\"}",true)?
         let marks = layout_marks(p,doc,layout_rules(p,policy)?)?
         let breaks: Vec<str> = []
         let blanks: u64 = 0
         for i in 0..marks.len() {
-            if marks[i].separator || marks[i].row { breaks.push(piece_text(doc,i)?) }
+            if marks[i].separator || marks[i].row { breaks.push(piece_text(doc,i)?.clone()) }
             if marks[i].blank { blanks += 1 }
         }
         assert marks[0].until == marks.len()-1 && marks[marks.len()-1].close
@@ -23,15 +23,15 @@ test "Only separators in the configured group count as break points" {
 
 test "Prefix spacing distinguishes unary and binary minus using production labels" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
-        let policy = read_layout(p,std.sys.Fs.read_text("examples/worksheet.layout.json")?)?
+        let p = compile(read_source("examples/worksheet.shuttle")?)?
+        let policy = read_layout(p,read_source("examples/worksheet.layout.json")?)?
         let doc = concrete(p,"show a=-2-3;let b=max(a,4);",true)?
         let marks = layout_marks(p,doc,layout_rules(p,policy)?)?
         let joins: Vec<str> = []
         let rows: Vec<str> = []
         for i in 0..marks.len() {
-            if marks[i].join_right { joins.push(piece_text(doc,i)?) }
-            if marks[i].row { rows.push(piece_text(doc,i)?) }
+            if marks[i].join_right { joins.push(piece_text(doc,i)?.clone()) }
+            if marks[i].row { rows.push(piece_text(doc,i)?.clone()) }
         }
         assert joins == ["-","max","("]
         assert rows == [";",";"]

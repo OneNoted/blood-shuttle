@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct OptionPath {
     node: u64
     family: u64
@@ -8,7 +8,7 @@ struct OptionPath {
     right: u64 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct RankedPath {
     path: OptionPath
     weight: Weight

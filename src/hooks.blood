@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Reduction {
     rule: u64
     head: str
@@ -8,6 +9,7 @@ pub struct Reduction {
     maximum: Option<u64>
 }
 
+@derive(Eq, std.Json)
 pub struct Hook {
     label: str
     callback: str
@@ -28,13 +30,13 @@ pub fn hooks(g: Grammar) -> Vec<Hook> {
         let r = g.rules[id]
         let index = ids.lookup(r.label) ?? result.len()
         if index == result.len() {
-            ids.insert(r.label,index)
-            result.push(Hook { label: r.label, callback: hook_name(r.label) })
+            ids.insert(r.label.clone(),index)
+            result.push(Hook { label: r.label.clone(), callback: hook_name(r.label) })
         }
         let width = sequence_width(g,r.body,mut memo)
         result[index].reductions.push(Reduction {
             rule: id
-            head: g.names[r.head]
+            head: g.names[r.head].clone()
             at: r.at
             minimum: width.low
             maximum: if width.unbounded { .None } else { .Some(width.high) }

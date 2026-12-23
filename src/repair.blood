@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Repair {
     valid: bool
     at: u64
@@ -37,7 +38,7 @@ fn render_revision(source: str, edits: Vec<Edit>, mut changes: Vec<Change>, samp
     let cursor: u64 = 0
     let out = ""
     for i in 0..edits.len() {
-        let change = changes[i]
+        let change = changes[i].clone()
         out.push(source[cursor..change.start])
         let text = ""
         if out.len() > 0 { text.push(gap) }

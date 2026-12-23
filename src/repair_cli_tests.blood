@@ -2,7 +2,7 @@ namespace shuttle
 
 test "Inline and file repair reports match, including source byte positions" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/json.shuttle")?)?
+        let p = compile(read_source("examples/json.shuttle")?)?
         let input = "{\"é\": [1 2]}"
         let report = execute(p,"repair",input)?
         assert report == execute(p,"repair-text",input)?
@@ -16,11 +16,11 @@ test "Inline and file repair reports match, including source byte positions" {
 
 test "Missing terminators and trailing operators have verified suggestions" {
     provide { std.sys.SystemFs } {
-        let schedule = compile(std.sys.Fs.read_text("examples/pulse.shuttle")?)?
+        let schedule = compile(read_source("examples/pulse.shuttle")?)?
         let text = "at 00:01 say \"Stand by\""
         let result = repair(schedule,text,3)?
         assert result.candidate == "$text;" && result.cost == 1
-        let p = compile(std.sys.Fs.read_text("examples/operators.shuttle")?)?
+        let p = compile(read_source("examples/operators.shuttle")?)?
         let invalid = "2**"
         let fixed = repair(p,invalid,3)?
         assert fixed.verified && fixed.cost == 1

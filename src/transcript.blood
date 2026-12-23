@@ -1,10 +1,12 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Transcript {
     initial: str
     patches: Vec<Patch>
 }
 
+@derive(Eq, std.Json)
 struct RevisionInfo {
     bytes: u64
     matches: u64
@@ -18,7 +20,7 @@ struct RevisionInfo {
 fn read_transcript(source: str) -> Transcript fails { Problem } {
     if source.len() > 4194304 { fail Problem { at: 0, why: "transcript exceeds 4 MiB" } }
     let script = try { std.json.decode<Transcript>(source)? }
-                 catch { std.json.Bad { at, field, message } => fail Problem { at: at, why: "invalid transcript $field $message" } }
+                 catch { std.json.Bad { at, .. } => fail Problem { at: at, why: "invalid transcript" } }
     if script.patches.len() > 512 { fail Problem { at: 0, why: "transcript exceeds 512 patches" } }
     script
 }
@@ -32,7 +34,7 @@ fn append_revision(mut out: str, doc: Document, work: Update, include_tree: bool
         nodes: doc.history.nodes.len()
         accepted: !doc.error.is_some()
         error: doc.error.clone()
-        work: work
+        work: work.clone()
     }
     out.push("{\"revision\":")
     out.push(std.json.encode(info))

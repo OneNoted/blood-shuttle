@@ -7,25 +7,25 @@ fn run_general(parser: ContextFree, mode: str, input_path: str, rank: u64, profi
         return 2u8
     }
     if profile != "" {
-        let text = std.sys.Fs.read_text(profile)?
+        let text = read_source(profile)?
         try {
             weights = read_penalties(text)?
             let _ = penalty_table(parser.grammar.rules,weights)?
         } catch { Problem { at, why } => { std.sys.Stdio.eprintln("$profile: $why"); return 2u8 } }
     }
-    let input = std.sys.Fs.read_text(input_path)?
+    let input = read_source(input_path)?
     try {
-        if mode == "forest" { std.sys.Stdio.println(std.json.encode(parse_forest(parser,input)?)) }
-        else if mode == "ambiguity" { std.sys.Stdio.println(std.json.encode(ambiguity(parse_forest(parser,input)?))) }
+        if mode == "forest" { out_line(std.json.encode(parse_forest(parser,input)?)) }
+        else if mode == "ambiguity" { out_line(std.json.encode(ambiguity(parse_forest(parser,input)?))) }
         else if mode == "best" {
             let result = best(parse_forest(parser,input)?,weights,rank)?
-            std.sys.Stdio.println(readings_json(parser.grammar,input,result)?)
+            out_line(readings_json(parser.grammar,input,result)?)
         }
         else if mode == "derive" {
             let tree = derivation(parse_forest(parser,input)?,rank)?
-            std.sys.Stdio.println(tree_json(parser.grammar,tree,input)?)
+            out_line(tree_json(parser.grammar,tree,input)?)
         }
-        else { std.sys.Stdio.println(std.json.encode(chart_report(parser,input)?)) }
+        else { out_line(std.json.encode(chart_report(parser,input)?)) }
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(input_path,input,Problem { at: at, why: why }))

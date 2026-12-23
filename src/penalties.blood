@@ -1,11 +1,12 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Penalty {
     label: str
     cost: u64
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Weight {
     cost: u64 = 0
     size: u64 = 0
@@ -18,14 +19,14 @@ pub fn read_penalties(text: str) -> Vec<Penalty> fails { Problem } {
 
 fn penalty_table(rules: Vec<Rule>, weights: Vec<Penalty>) -> Vec<u64> fails { Problem } {
     let labels = Map.new<str,bool>()
-    for rule in rules { if rule.label != "" { labels.insert(rule.label,true) } }
+    for rule in rules { if rule.label != "" { labels.insert(rule.label.clone(),true) } }
     let costs = Map.new<str,u64>()
     for item in weights {
         let name = item.label
         if !labels.lookup(name).is_some() { fail Problem { at: 0, why: "unknown cost label '$name'" } }
         if costs.lookup(name).is_some() { fail Problem { at: 0, why: "duplicate cost for '$name'" } }
         if item.cost > 1000000000 { fail Problem { at: 0, why: "cost for '$name' exceeds one billion" } }
-        costs.insert(name,item.cost)
+        costs.insert(name.clone(),item.cost)
     }
     let table: Vec<u64> = []
     for rule in rules { table.push(costs.lookup(rule.label) ?? 0) }

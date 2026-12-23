@@ -11,11 +11,11 @@ test "A generated subset reader lowers symbols and grouped choices without repar
 
 test "Generated grammar reader can reproduce an entire checked-in language" {
     provide { std.sys.SystemFs } {
-        let source = std.sys.Fs.read_text("examples/shuttle.shuttle")?
+        let source = read_source("examples/shuttle.shuttle")?
         let reader = compile(source)?
-        let self = read_specification(reader,source)?
-        assert pack(compile_spec(self)?)? == pack(reader)?
-        let ferry = std.sys.Fs.read_text("examples/ferry.shuttle")?
+        let own = read_specification(reader,source)?
+        assert pack(compile_spec(own)?)? == pack(reader)?
+        let ferry = read_source("examples/ferry.shuttle")?
         assert pack(compile_spec(read_specification(reader,ferry)?)?)? == pack(compile(ferry)?)?
     }
 }

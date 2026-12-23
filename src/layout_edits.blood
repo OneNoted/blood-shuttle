@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Formatted {
     source: str
     edits: Vec<Patch>
@@ -20,7 +21,7 @@ fn gap_change(mut patches: Vec<Patch>, offset: u64, old: str, next: str) fails {
     let b = next.len()
     while a > i && b > i && old.byte(a-1) == next.byte(b-1) { a -= 1; b -= 1 }
     while !gap_boundary(old,a) || !gap_boundary(next,b) { a += 1; b += 1 }
-    patches.push(Patch { start: offset+i, end: offset+a, text: next[i..b] })
+    patches.push(Patch { start: offset+i, end: offset+a, text: next[i..b].clone() })
 }
 
 fn layout_edits(p: Parser, doc: Concrete, marks: Vec<LayoutMark>, result: str) -> Vec<Patch> fails { Problem } {

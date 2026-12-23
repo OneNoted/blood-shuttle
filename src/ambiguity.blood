@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct AlternativeSite {
     rule: u64
     label: str
@@ -7,6 +8,7 @@ pub struct AlternativeSite {
     split: u64
 }
 
+@derive(Eq, std.Json)
 pub struct AmbiguousSpan {
     id: u64
     symbol: str
@@ -19,6 +21,7 @@ pub struct AmbiguousSpan {
     alternatives: Vec<AlternativeSite> = []
 }
 
+@derive(Eq, std.Json)
 pub struct Ambiguity {
     count: Option<u64> = .None
     saturated: bool

@@ -1,11 +1,12 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Link {
     state: u64
     below: u64
 }
 
+@derive(Eq, std.Json)
 struct History {
     nodes: Vec<Node> = []
     links: Vec<Link> = []
@@ -25,10 +26,10 @@ fn checkpoint(history: History, tokens: Vec<Token>) -> u64 {
 
 fn restore_stack(mut history: History, count: u64) -> Stack {
     let keep = if count == 0 { 0u64 } else { history.ends[count-1] }
-    while history.ends.len() > count { let _ = history.ends.pop() }
+    while history.ends.len() > count { let _ = try history.ends.pop() }
     while history.nodes.len() > keep {
-        let _ = history.nodes.pop()
-        let _ = history.links.pop()
+        let _ = try history.nodes.pop()
+        let _ = try history.links.pop()
     }
     let top = keep
     let path: Vec<u64> = []

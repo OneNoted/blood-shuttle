@@ -1,5 +1,6 @@
 namespace config
 
+@derive(Eq, std.Json)
 struct Decimal {
     coefficient: str
     power: i64
@@ -24,7 +25,7 @@ fn decimal(raw: str) -> Decimal fails { shuttle.Problem } {
     let start = if sign { 1u64 } else { 0u64 }
     let i = start
     while i < raw.len() && raw.byte(i) != '.' && raw.byte(i) != 'e' && raw.byte(i) != 'E' { i += 1 }
-    let digits = raw[start..i]
+    let digits = raw[start..i].clone()
     let scale: i64 = 0
     if i < raw.len() && raw.byte(i) == '.' {
         i += 1
@@ -42,12 +43,12 @@ fn decimal(raw: str) -> Decimal fails { shuttle.Problem } {
         last -= 1
         scale += 1
     }
-    let coefficient = digits[first..last]
+    let coefficient = digits[first..last].clone()
     if sign { coefficient = "-$coefficient" }
     Decimal { coefficient: coefficient, power: scale }
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Pair {
     left: u64
     right: u64
@@ -55,7 +56,7 @@ struct Pair {
 
 pub fn equal(a: File, x: u64, b: File, y: u64) -> bool fails { shuttle.Problem } {
     if x >= a.labels.len() || y >= b.labels.len() { fail shuttle.Problem { at: 0, why: "missing comparison node" } }
-    let pending = [Pair { left: x, right: y }]
+    let pending: Vec<Pair> = [Pair { left: x, right: y }]
     loop {
         let pair = pending.pop() ?? break
         let i = pair.left

@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct HitSite {
     start: u64
     end: u64
@@ -8,6 +8,7 @@ struct HitSite {
     site: u64
 }
 
+@derive(Eq, std.Json)
 struct SourceIndex {
     catalog: Catalog
     map: Coordinates
@@ -15,6 +16,7 @@ struct SourceIndex {
     order: Vec<HitSite> = []
 }
 
+@derive(Eq, std.Json)
 pub struct Occurrence {
     start: u64
     end: u64
@@ -23,6 +25,7 @@ pub struct Occurrence {
     range: Range16
 }
 
+@derive(Eq, std.Json)
 pub struct Navigation {
     name: str
     kind: str
@@ -105,16 +108,16 @@ fn hover_text(index: SourceIndex, id: u64) -> str {
 fn navigate(index: SourceIndex, hit: HitSite) -> Navigation fails { Problem } {
     let entry = index.catalog.entries[hit.binding]
     let result = Navigation {
-        name: entry.name
-        kind: entry.kind
+        name: entry.name.clone()
+        kind: entry.kind.clone()
         selected: hit.site
-        detail: hover_text(index,hit.binding)
+        detail: hover_text(index,hit.binding).clone()
     }
     for item in entry.sites {
         result.sites.push(Occurrence {
             start: item.start
             end: item.end
-            role: item.role
+            role: item.role.clone()
             editable: item.editable
             range: editor_range(index.map,item.start,item.end)?
         })

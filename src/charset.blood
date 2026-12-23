@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Pattern {
     body: str
     pos: u64 = 0

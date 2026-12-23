@@ -4,7 +4,7 @@ test "Token repairs preserve source indices, UTF-8 endpoints and insertion order
     let p = compile("%skip S / +/; s: \"α\" \"b\" \"c\";")?
     let text = "α c b "
     let original = tokenize(p.lexer,text,false)?
-    let edits = [Edit { index: 1, remove: 3, insert: 2 },Edit { index: 2, remove: 2 },
+    let edits: Vec<Edit> = [Edit { index: 1, remove: 3, insert: 2 },Edit { index: 2, remove: 2 },
                  Edit { index: 3, insert: 3 },Edit { index: 3, insert: 1 }]
     let r = replay_edits(p,original,text.len(),edits)?
     assert r.changes[0].start == 3 && r.changes[0].end == 4 && r.changes[0].operation == "replace"
@@ -18,8 +18,9 @@ test "Replay rejects edits that no longer describe their source" {
     let p = compile("%skip S / +/; s: \"x\";")?
     let tokens = tokenize(p.lexer,"x",false)?
     let deletion = Edit { index: 0, remove: 1 }
-    for edits in [[deletion,deletion],[Edit { index: 1, remove: 1 }],[Edit { index: 0, insert: 2 }],
-                  [Edit { index: 0 }],[Edit { index: 2, insert: 1 }],[Edit { index: 0, remove: 2 }]] {
+    let cases: Vec<Vec<Edit>> = [[deletion,deletion],[Edit { index: 1, remove: 1 }],[Edit { index: 0, insert: 2 }],
+                  [Edit { index: 0 }],[Edit { index: 2, insert: 1 }],[Edit { index: 0, remove: 2 }]]
+    for edits in cases {
         let rejected = try { let _ = replay_edits(p,tokens,1,edits)?; false } catch { _ => true }
         assert rejected
     }

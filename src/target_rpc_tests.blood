@@ -2,7 +2,7 @@ namespace shuttle
 
 test "Target sessions advertise only configured features and release documents on close" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
         let server = TargetServer { parser: p }
         assert target_request(mut server,"1","textDocument/hover","{}").contains("-32002")
         let features = target_request(mut server,"2","initialize","{}")
@@ -21,8 +21,8 @@ test "Target sessions advertise only configured features and release documents o
 
 test "Target server advertises optional actions, enforces initialization and rejects bad IDs" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        let style = read_layout(p,std.sys.Fs.read_text("examples/jsonc.layout.json")?)?
+        let p = compile(read_source("examples/jsonc.shuttle")?)?
+        let style = read_layout(p,read_source("examples/jsonc.layout.json")?)?
         let server = TargetServer { parser: p, style: .Some(style) }
         let features = target_request(mut server,"1","initialize","{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}}}")
         assert features.contains("documentFormattingProvider") && features.contains("quickfix")

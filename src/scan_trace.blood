@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 pub struct Visit {
     at: u64
     code: u64
@@ -8,6 +8,7 @@ pub struct Visit {
     accept: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Attempt {
     mode: u64
     start: u64
@@ -18,6 +19,7 @@ pub struct Attempt {
     visits: Vec<Visit>
 }
 
+@derive(Eq, std.Json)
 pub struct ScanTrace {
     modes: Vec<str>
     complete: bool = true
@@ -26,6 +28,7 @@ pub struct ScanTrace {
     attempts: Vec<Attempt> = []
 }
 
+@derive(Eq, std.Json)
 struct Walk {
     initial: u64 = 0
     through: u64 = 0

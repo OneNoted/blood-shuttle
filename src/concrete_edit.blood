@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct NodeEdit {
     node: u64
     start: u64
@@ -8,7 +9,7 @@ pub struct NodeEdit {
 }
 
 pub fn replace_node(doc: Concrete, id: u64, replacement: str) -> NodeEdit fails { Problem } {
-    let old = node_text(doc,id)?
+    let old = node_text(doc,id)?.clone()
     NodeEdit { node: id, start: doc.tree.nodes[id].start, expected: old, replacement: replacement.clone() }
 }
 

@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Bootstrap {
     states: u64
     declarations: u64

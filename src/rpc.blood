@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct LanguageServer {
     workspace: Workspace = Workspace {}
     initialized: bool = false
@@ -60,10 +61,11 @@ fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
         loop {
             let body = receive_message(mut f)? ?? return 1u8
             let output = rpc(mut server,body)
-            if output != "" { std.sys.Stdio.write_out(message_frame(output).bytes())? }
+            if output != "" { std.sys.Stdio.write_out(message_frame(output))? }
             if server.exited { return if server.shutdown { 0u8 } else { 1u8 } }
         }
     } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln("editor stream at $at: $why"); 2u8 }
+        _ => ?
     }
 }

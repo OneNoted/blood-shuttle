@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Reader {
     data: str
     i: u64 = 0
@@ -43,6 +44,7 @@ fn read_string(mut r: Reader) -> str fails { Problem } {
     catch { _ => fail malformed(r,"invalid UTF-8") }
 }
 
+@derive(Eq, std.Json)
 struct Symbols {
     grammar: Grammar
     skipped: Vec<bool>

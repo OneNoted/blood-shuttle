@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct ExportOptions {
     target: str
     path: str
@@ -14,7 +15,7 @@ fn blood_target(mode: str) -> bool {
 
 fn validate_namespace(name: str) fails { Problem } {
     if name.len() == 0 || name.len() > 128 { fail Problem { at: 0, why: "expected a namespace of 1 to 128 bytes" } }
-    let reserved = ["std","true","false","if","else","match","while","loop","for","in","break","continue",
+    let reserved: Vec<str> = ["std","true","false","if","else","match","while","loop","for","in","break","continue",
         "return","fail","let","mut","move","try","catch","provide","struct","enum","pub","fn","namespace","impl","const"]
     for part in name.split(".") {
         if !identifier(part) || part.byte(0) < 'a' || part.byte(0) > 'z' || reserved.contains(part) {
@@ -78,12 +79,13 @@ fn export_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
     let options = try { export_options(args)? } catch {
         Problem { at, why } => { std.sys.Stdio.eprintln(why); return 2u8 }
     }
-    let text = std.sys.Fs.read_text(options.path)?
+    let text = read_source(options.path)?
     try {
-        std.sys.Stdio.println(export_target(options,text)?)
+        out_line(export_target(options,text)?)
         0u8
     } catch { Problem { at, why } => {
         std.sys.Stdio.eprintln(diagnostic(options.path,text,Problem { at: at, why: why }))
         2u8
-    } }
+    }
+    _ => ? }
 }

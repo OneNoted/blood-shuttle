@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct InspectorRow {
     parent: u64
     via: u64
@@ -7,6 +8,7 @@ struct InspectorRow {
     actions: Vec<Decision>
 }
 
+@derive(Eq, std.Json)
 struct Relation {
     symbol: u64
     nullable: bool
@@ -14,6 +16,7 @@ struct Relation {
     follow: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 struct Explorer {
     starters: Starters
     grammar: WebGrammar

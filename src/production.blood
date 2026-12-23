@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Alternative {
     override: Option<Word> = .None
     head: Word
@@ -47,7 +48,7 @@ fn install_literals(mut spec: Specification) fails { Problem } {
     let extra: Vec<TokenDef> = []
     for token in spec.tokens {
         if token.mode != 0 || token.pattern.tag != "literal" || spec.literals.lookup(token.pattern.text).is_some() { continue }
-        spec.literals.insert(token.pattern.text,token.name.clone())
+        spec.literals.insert(token.pattern.text.clone(),token.name.clone())
     }
     let literals: Vec<Word> = []
     for rule in spec.rules {
@@ -60,11 +61,11 @@ fn install_literals(mut spec: Specification) fails { Problem } {
         if spec.literals.lookup(word.text).is_some() { continue }
         if extra.len()+spec.tokens.len() >= 512 { fail Problem { at: word.start, why: "more than 512 tokens including literals" } }
         let name = std.json.encode(word.text)
-        spec.literals.insert(word.text,name.clone())
+        spec.literals.insert(word.text.clone(),name.clone())
         extra.push(TokenDef { name: name, pattern: word.clone(), skip: false, at: word.start })
     }
     if extra.len() == 0 { return }
     for token in spec.tokens { extra.push(token.clone()) }
     spec.tokens = move extra
-    for i in 0..spec.tokens.len() { spec.ids.insert(spec.tokens[i].name,i+1) }
+    for i in 0..spec.tokens.len() { spec.ids.insert(spec.tokens[i].name.clone(),i+1) }
 }

@@ -9,8 +9,8 @@ fn read_modes(mut r: Reader, mut lexer: Lexer) fails { Problem } {
         if i > 0 {
             let name = read_string(mut r)?
             if name == "" || names.lookup(name).is_some() { fail malformed(r,"invalid mode name") }
-            names.insert(name,true)
-            lexer.modes.push(move name)
+            names.insert(name.clone(),true)
+            lexer.modes.push(name.clone())
         }
         if lexer.dfa.states[i].accept != 0 { fail malformed(r,"accepting mode root") }
     }

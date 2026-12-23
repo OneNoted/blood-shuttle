@@ -30,7 +30,7 @@ fn reductions(p: Parser, text: str) -> Vec<str> fails { Problem } {
     let labels: Vec<str> = []
     let tree = parse(p,text)?
     for node in tree.nodes {
-        if node.rule != 0 { labels.push(p.grammar.rules[node.rule].label) }
+        if node.rule != 0 { labels.push(p.grammar.rules[node.rule].label.clone()) }
     }
     labels
 }

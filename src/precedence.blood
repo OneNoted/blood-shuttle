@@ -4,6 +4,7 @@ const LEFT: u64 = 1
 const RIGHT: u64 = 2
 const NONASSOC: u64 = 3
 
+@derive(Eq, std.Json)
 struct Level {
     direction: u64
     names: Vec<Word> = []

@@ -2,7 +2,7 @@ namespace shuttle
 
 const DERIVATION_LIMIT: u64 = 9007199254740991
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Cardinality {
     value: u64
     saturated: bool = false

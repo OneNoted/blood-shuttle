@@ -73,6 +73,8 @@ fn attempt(a: [u32], symbol: u32, slot: u64, mut log: [u32], limit: u32) -> u32 
 }
 
 @export("parse")
+fn export_parse(a: [u32], tape: [u32], mut log: [u32]) -> u32 { run_table(a,tape,mut log) }
+
 pub fn run_table(a: [u32], tape: [u32], mut log: [u32]) -> u32 {
     drive(a,tape,mut log,false)
 }

@@ -10,8 +10,8 @@ fn compile_lexer(spec: Specification, mut claims: Claims) -> Lexer fails { Probl
     let effects = mode_actions(spec)?
     if spec.rules.len() == 0 && spec.tokens.len() == 0 { fail Problem { at: 0, why: "expected a token declaration" } }
     for at in spec.mode_at { let _ = new_state(mut nfa,at)? }
-    let names = ["$"]
-    let ignored = [false]
+    let names: Vec<str> = ["$"]
+    let ignored: Vec<bool> = [false]
     for token in spec.tokens {
         add_mode_pattern(mut nfa,token.pattern,names.len(),token.mode)?
         names.push(token.name.clone())

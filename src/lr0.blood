@@ -1,17 +1,18 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Item {
     rule: u64
     dot: u64 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Jump {
     symbol: u64
     state: u64
 }
 
+@derive(Eq)
 struct ItemSet {
     lookahead: Vec<TermSet> = []
     items: Vec<Item>
@@ -20,6 +21,7 @@ struct ItemSet {
     via: u64 = 0
 }
 
+@derive(Eq)
 struct Collection {
     states: Vec<ItemSet> = []
     total: u64 = 0
@@ -44,6 +46,7 @@ fn lr_closure(g: Grammar, kernel: Vec<Item>) -> Vec<Item> {
     queue
 }
 
+@derive(Eq, std.Json)
 struct Successor {
     symbol: u64
     kernel: Vec<Item> = []
@@ -87,7 +90,7 @@ fn lr0(g: Grammar) -> Collection fails { Problem } {
 fn build_collection(g: Grammar, a: Analysis, canonical: bool) -> Collection fails { Problem } {
     let kernels = Map.new<str,u64>()
     let pool = Collection {}
-    let initial = [Item { rule: 0 }]
+    let initial: Vec<Item> = [Item { rule: 0 }]
     add_lr_state(mut pool,lr_closure(g,initial),0,0,g.rules[0].at)?
     let seed: Vec<TermSet> = []
     if canonical {

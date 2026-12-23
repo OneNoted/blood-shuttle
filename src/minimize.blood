@@ -1,10 +1,12 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Partition {
     classes: Vec<u64> = []
     representatives: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 struct Quotient {
     dfa: Dfa = Dfa {}
     partition: Partition
@@ -15,7 +17,7 @@ struct Quotient {
 fn block(mut p: Partition, mut ids: Map<str,u64>, key: str, state: u64) {
     if ids.lookup(key) is .Some(id) { p.classes.push(id); return }
     let id = p.representatives.len()
-    ids.insert(key,id)
+    ids.insert(key.clone(),id)
     p.classes.push(id)
     p.representatives.push(state)
 }

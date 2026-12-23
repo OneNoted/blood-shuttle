@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct TargetBuffer {
     uri: str
     version: i64
@@ -7,6 +8,7 @@ struct TargetBuffer {
     ready: bool = true
 }
 
+@derive(Eq, std.Json)
 struct TargetServer {
     parser: Parser
     style: Option<LayoutPolicy> = .None
@@ -27,10 +29,10 @@ fn target_id(server: TargetServer, uri: str) -> Option<u64> {
 fn target_diagnostics(doc: TargetBuffer) -> str fails { Problem } {
     let issues: Vec<Issue> = []
     if doc.doc.error is .Some(problem) {
-        let span = problem_range(coordinates(doc.doc.tape.input),problem.at)?
-        issues.push(Issue { range: span, message: problem.why, code: "syntax" })
+        let span = problem_range(coordinates(doc.doc.tape.input.clone()),problem.at)?
+        issues.push(Issue { range: span, message: problem.why.clone(), code: "syntax" })
     }
-    publish_diagnostics(doc.uri,doc.version.to_string(),issues)
+    publish_diagnostics(doc.uri,"${doc.version}",issues)
 }
 
 fn target_open(mut server: TargetServer, full: FullText) -> str fails { Problem } {

@@ -20,9 +20,9 @@ fn print_literal(text: str) -> str {
 
 fn expanded_names(g: Grammar, spec: Specification) -> Vec<str> {
     let taken = Map.new<str,bool>()
-    for name in g.names { taken.insert(name,true) }
+    for name in g.names { taken.insert(name.clone(),true) }
     for level in spec.levels {
-        for word in level.names { taken.insert(word.text,true) }
+        for word in level.names { taken.insert(word.text.clone(),true) }
     }
     let names = g.names.clone()
     for i in 1..names.len() {
@@ -35,7 +35,7 @@ fn expanded_names(g: Grammar, spec: Specification) -> Vec<str> {
             spelling = "${base}_$suffix"
             suffix += 1
         }
-        taken.insert(spelling,true)
+        taken.insert(spelling.clone(),true)
         names[i] = spelling
     }
     names

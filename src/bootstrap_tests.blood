@@ -2,9 +2,9 @@ namespace shuttle
 
 test "Two bootstrapped generations preserve exact data and deterministic source" {
     provide { std.sys.SystemFs } {
-        let text = std.sys.Fs.read_text("examples/shuttle.shuttle")?
+        let text = read_source("examples/shuttle.shuttle")?
         let source = bootstrap(text,true)?
-        assert "$source\n" == std.sys.Fs.read_text("src/embedded.blood")?
+        assert "$source\n" == read_source("src/embedded.blood")?
         assert source.starts_with("namespace shuttle\n\nfn embedded_reader()")
         assert source.contains("SH1") && !source.contains("fn main")
         let p = compile(text)?
@@ -23,7 +23,7 @@ test "Bootstrap refuses a parser whose accepted input lacks grammar bindings" {
 test "Handwritten and embedded readers agree on every example" {
     provide { std.sys.SystemFs } {
         for name in ["ambiguous","arithmetic","assign","ferry","json","operators","pulse","shuttle","split"] {
-            let text = std.sys.Fs.read_text("examples/$name.shuttle")?
+            let text = read_source("examples/$name.shuttle")?
             let seed = seed_specification(text)?
             let current = specification(text)?
             assert std.json.encode(seed.tokens) == std.json.encode(current.tokens)

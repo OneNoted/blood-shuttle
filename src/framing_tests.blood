@@ -6,12 +6,12 @@ test "Content length counts bytes and pipelined notifications survive single-byt
     let f = Framer {}
     let results: Vec<str> = []
     for i in 0..data.len() {
-        f.bytes.push(data.byte(i))
+        f.bytes.push_byte(data.byte(i))
         if next_message(mut f)? is .Some(message) { results.push(message) }
     }
     finish_messages(f)?
-    assert results == [first,"{}"] && message_frame("🎷").contains("Length: 4")
-    let batched = Framer { bytes: as_bytes(data) }
+    assert results == [first.clone(),"{}"] && message_frame("🎷").contains("Length: 4")
+    let batched = Framer { bytes: framed(data) }
     assert (next_message(mut batched)? ?? "") == first
     assert (next_message(mut batched)? ?? "") == "{}"
     assert !next_message(mut batched)?.is_some()
@@ -21,12 +21,12 @@ test "Content length counts bytes and pipelined notifications survive single-byt
 test "Reject malformed and duplicate length headers or an incomplete stream" {
     for headers in ["A", "A: x","Content-Length: 0","Content-Length: 4194305","Content-Length: -1",
                     "Content-Length: 2\r\nContent-Length: 2"] {
-        let f = Framer { bytes: as_bytes("$headers\r\n\r\n{}") }
+        let f = Framer { bytes: framed("$headers\r\n\r\n{}") }
         let rejected = try { let _ = next_message(mut f)?; false } catch { _ => true }
         assert rejected
     }
     for raw in ["Cont","Content-Length: 2\r\n\r\n","Content-Length: 2\r\n\r\n{"] {
-        let f = Framer { bytes: as_bytes(raw) }
+        let f = Framer { bytes: framed(raw) }
         assert !next_message(mut f)?.is_some()
         let short = try { finish_messages(f)?; false } catch { _ => true }
         assert short
@@ -34,8 +34,14 @@ test "Reject malformed and duplicate length headers or an incomplete stream" {
 }
 
 test "Invalid payload bytes fail without consuming the next message" {
-    let f = Framer { bytes: as_bytes("Content-Length: 1\r\n\r\n") }
-    f.bytes.push(255u8)
+    let f = Framer { bytes: framed("Content-Length: 1\r\n\r\n") }
+    f.bytes.push_byte(255u8)
     let invalid = try { let _ = next_message(mut f)?; false } catch { Problem { at, why } => why.contains("UTF-8") }
     assert invalid
+}
+
+fn framed(text: str) -> std.bytes.Bytes {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    bytes
 }

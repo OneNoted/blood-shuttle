@@ -1,11 +1,12 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Rank {
     level: u64 = 0
     direction: u64 = 0
 }
 
+@derive(Eq, std.Json)
 pub struct Rule {
     rank: Rank = Rank {}
     head: u64
@@ -14,6 +15,7 @@ pub struct Rule {
     at: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Grammar {
     ranks: Vec<Rank> = []
     names: Vec<str> = []
@@ -30,13 +32,14 @@ const REDUCE: u64 = 2
 const ACCEPT: u64 = 3
 const GOTO: u64 = 4
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Action {
     symbol: u64
     kind: u64 = 0
     target: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Conflict {
     state: u64
     symbol: u64
@@ -44,6 +47,7 @@ struct Conflict {
     kind: str
 }
 
+@derive(Eq, std.Json)
 struct Resolution {
     state: u64
     symbol: u64
@@ -55,6 +59,7 @@ struct Resolution {
     reason: str = ""
 }
 
+@derive(Eq, std.Json)
 struct Table {
     resolutions: Vec<Resolution> = []
     rows: Vec<Vec<Action>> = []

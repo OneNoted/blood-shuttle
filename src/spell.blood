@@ -30,6 +30,7 @@ fn spellings(machine: Lexer) -> Vec<str> {
     scanner_samples(machine).words
 }
 
+@derive(Eq, std.Json)
 struct Samples {
     words: Vec<str>
     paths: Vec<str>
@@ -47,7 +48,7 @@ fn scanner_samples(machine: Lexer) -> Samples {
     while i < queue.len() {
         let state = queue[i]
         i += 1
-        let prefix = paths[state]
+        let prefix = paths[state].clone()
         if prefix.len() >= 256 { continue }
         for visible in [true,false] {
             for edge in dfa.states[state].edges {

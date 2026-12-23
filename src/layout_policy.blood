@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct LayoutGroup {
     label: str
     open: u64
     separator: str
 }
 
+@derive(Eq, std.Json)
 pub struct LayoutPolicy {
     width: u64
     indent: u64
@@ -17,6 +19,7 @@ pub struct LayoutPolicy {
     right: Vec<str>
 }
 
+@derive(Eq, std.Json)
 struct LayoutRules {
     width: u64
     indent: u64

@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct HintContext {
     span: Range16
     prefix: str = ""
@@ -9,6 +10,7 @@ struct HintContext {
     expected: Vec<str> = []
 }
 
+@derive(Eq, std.Json)
 struct Hint {
     label: str
     detail: str
@@ -16,6 +18,7 @@ struct Hint {
     textEdit: TextEdit
 }
 
+@derive(Eq, std.Json)
 struct HintList {
     isIncomplete: bool = false
     items: Vec<Hint> = []
@@ -44,7 +47,7 @@ fn hint_context(text: str, position: Point16) -> HintContext fails { Problem } {
         let first = text.byte(i)
         if end >= at {
             if first == '%' || letter(first) {
-                ctx.prefix = text[i..at]
+                ctx.prefix = text[i..at].clone()
                 ctx.span = editor_range(map,i,end)?
                 break
             }
@@ -52,7 +55,7 @@ fn hint_context(text: str, position: Point16) -> HintContext fails { Problem } {
         }
         if !reader.lexer.skipped[hit.token] {
             feed(mut session,text,Token { symbol: hit.token, start: i, end: end })?
-            ctx.previous = text[i..end]
+            ctx.previous = text[i..end].clone()
             if ctx.declaration == "" { ctx.declaration = ctx.previous.clone() }
             if ctx.previous == ";" {
                 ctx.parsed = end
@@ -119,7 +122,7 @@ fn grammar_hints(doc: Buffer, position: Point16) -> HintList {
     if names {
         if doc.source is .Some(index) { complete_names(mut result,ctx,index.catalog.entries) }
         else {
-            let entries = try { bindings(doc.text[0..ctx.parsed])? } catch { _ => return result }
+            let entries = try { bindings(doc.text[0..ctx.parsed].clone())? } catch { _ => return result }
             complete_names(mut result,ctx,entries)
         }
     }

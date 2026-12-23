@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Envelope {
     jsonrpc: str
     method: str
@@ -14,35 +15,42 @@ fn response(id: str, payload: str) -> str {
     "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$payload}"
 }
 
+@derive(Eq, std.Json)
 struct ContentChange {
     range: Option<Range16> = .None
     text: str
 }
 
+@derive(Eq, std.Json)
 struct TextIdentifier {
     uri: str
 }
 
+@derive(Eq, std.Json)
 struct VersionedText {
     uri: str
     version: i64
 }
 
+@derive(Eq, std.Json)
 struct FullText {
     uri: str
     version: i64
     text: str
 }
 
+@derive(Eq, std.Json)
 struct OpenParams {
     textDocument: FullText
 }
 
+@derive(Eq, std.Json)
 struct ChangeParams {
     textDocument: VersionedText
     contentChanges: Vec<ContentChange>
 }
 
+@derive(Eq, std.Json)
 struct ChangeHeader {
     textDocument: VersionedText
 }
@@ -54,10 +62,12 @@ fn change_packet(params: str) -> ChangeParams fails { Problem } {
     }
 }
 
+@derive(Eq, std.Json)
 struct TextParams {
     textDocument: TextIdentifier
 }
 
+@derive(Eq, std.Json)
 struct Issue {
     range: Range16
     message: str
@@ -88,11 +98,13 @@ fn log_event(message: str) -> str {
     "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":$params}"
 }
 
+@derive(Eq, std.Json)
 struct WireFailure {
     code: i64
     message: str
 }
 
+@derive(Eq, std.Json)
 struct WirePacket {
     method: str
     params: str

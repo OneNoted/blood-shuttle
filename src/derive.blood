@@ -1,12 +1,13 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Task {
     symbol: u64
     route: u64 = 0
     close: bool = false
 }
 
+@derive(Eq, std.Json)
 struct Derivation {
     tokens: Vec<u64> = []
     first: u64 = 0
@@ -24,13 +25,13 @@ fn derive_through(g: Grammar, costs: Costs, id: u64) -> Option<Derivation> {
     let cost = target_cost(g,costs,id)
     if cost.tokens > 512 || cost.steps > 4096 { return .None }
     let symbol = g.rules[id].head
-    let route = [Yield { rule: id }]
+    let route: Vec<Yield> = [Yield { rule: id }]
     while symbol != g.start {
         let edge = costs.outside[symbol]
         route.push(edge)
         symbol = g.rules[edge.rule].head
     }
-    let stack = [Task { symbol: g.start, route: route.len() }]
+    let stack: Vec<Task> = [Task { symbol: g.start, route: route.len() }]
     let result = Derivation {}
     loop {
         let task = stack.pop() ?? break

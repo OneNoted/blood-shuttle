@@ -87,6 +87,8 @@ fn position_tree(widths: [u32], gap: u32, mut out: [u32]) {
 }
 
 @export("layout")
+fn export_layout(parents: [u32], widths: [u32], gap: u32, mut out: [u32]) -> u32 { layout(parents,widths,gap,mut out) }
+
 pub fn layout(parents: [u32], widths: [u32], gap: u32, mut out: [u32]) -> u32 {
     if gap > 128u32 || !valid_tree(parents,widths,mut out) { return 16u32 }
     for i in 0..3 { out[i] = 0u32 }

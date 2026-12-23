@@ -18,9 +18,9 @@ fn item_gap(file: File, id: u64) -> str {
     let count = count_items(file,id)
     if raw.contains("\n") || raw.contains("\r") {
         let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" }
-        let base = indent_at(text,node.start)
+        let base = indent_at(text,node.start).clone()
         let indent = base.clone()
-        if count > 0 { indent = indent_at(text,doc.tree.nodes[node.children[1]].start) }
+        if count > 0 { indent = indent_at(text,doc.tree.nodes[node.children[1]].start).clone() }
         if indent.len() <= base.len() { indent = if base.contains("\t") { "$base\t" } else { "$base  " } }
         return "$newline$indent"
     }

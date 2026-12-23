@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Fault {
     index: u64
     at: u64
@@ -22,12 +23,14 @@ fn first_fault(p: Parser, input: str, tokens: Vec<Token>) -> Fault fails { Probl
     Fault { index: tokens.len(), at: input.len() }
 }
 
+@derive(Eq, std.Json)
 struct Candidate {
     index: u64
     states: Vec<u64>
     edits: Vec<Edit>
 }
 
+@derive(Eq, std.Json)
 struct Search {
     anchor: u64 = 0
     work: u64 = 262144

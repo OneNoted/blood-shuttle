@@ -1,12 +1,13 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Edit {
     index: u64
     remove: u64 = 0
     insert: u64 = 0
 }
 
+@derive(Eq, std.Json)
 pub struct Change {
     operation: str
     index: u64
@@ -17,12 +18,13 @@ pub struct Change {
     text: str = ""
 }
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Piece {
     symbol: u64
     source: u64
 }
 
+@derive(Eq, std.Json)
 struct Revision {
     changes: Vec<Change> = []
     pieces: Vec<Piece> = []
@@ -39,14 +41,14 @@ fn change(p: Parser, token: Token, edit: Edit) -> Change fails { Problem } {
     if edit.remove != 0 {
         if token.symbol != edit.remove { fail Problem { at: token.start, why: "edit does not match the source token" } }
         item.operation = if edit.insert == 0 { "delete" } else { "replace" }
-        item.before = p.grammar.names[edit.remove]
+        item.before = p.grammar.names[edit.remove].clone()
         item.end = token.end
     }
     if edit.insert != 0 {
         if edit.insert >= p.grammar.terminals || p.lexer.skipped[edit.insert] {
             fail Problem { at: token.start, why: "edit must insert a visible token" }
         }
-        item.after = p.grammar.names[edit.insert]
+        item.after = p.grammar.names[edit.insert].clone()
     }
     item
 }

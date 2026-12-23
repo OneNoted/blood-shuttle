@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Step {
     operation: str
     state: u64
@@ -11,6 +12,7 @@ pub struct Step {
     depth: u64
 }
 
+@derive(Eq, std.Json)
 pub struct Trace {
     accepted: bool = false
     at: u64 = 0
@@ -21,7 +23,7 @@ pub struct Trace {
 
 fn record_step(mut log: Trace, token: Token, op: str, state: u64, states: Vec<u64>, rule: u64) {
     log.steps.push(Step {
-        operation: op
+        operation: op.clone()
         state: state
         lookahead: token.symbol
         start: token.start
@@ -37,7 +39,7 @@ fn trace_trial(p: Parser, mut log: Trace, token: Token, trial: Trial, mut states
     for id in trial.reductions {
         let state = states[states.len()-1]
         let rule = p.grammar.rules[id]
-        for _ in rule.body { let _ = states.pop() }
+        for _ in rule.body { let _ = try states.pop() }
         let dest = lookup(p.table.rows[states[states.len()-1]],rule.head)
         states.push(dest.target)
         record_step(mut log,token,"reduce",state,states,id)

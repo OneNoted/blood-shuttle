@@ -2,8 +2,8 @@ namespace shuttle
 
 test "Weighted extraction returns all five readings in preference order" {
     provide { std.sys.SystemFs } {
-        let p = context_free(std.sys.Fs.read_text("examples/attachment.shuttle")?)?
-        let input = std.sys.Fs.read_text("examples/platform.txt")?
+        let p = context_free(read_source("examples/attachment.shuttle")?)?
+        let input = read_source("examples/platform.txt")?
         let forest = parse_forest(p,input)?
         let result = best(forest,[Penalty { label: "verbAttachment", cost: 10 }],8)?
         assert result.answers.len() == 5

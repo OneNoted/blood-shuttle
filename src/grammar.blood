@@ -21,7 +21,7 @@ fn build_grammar(spec: Specification) -> Grammar fails { Problem } {
     let g = Grammar { terminals: terminals, start: terminals+1 }
     add_symbol(mut g,"$")
     for token in spec.tokens { add_symbol(mut g,token.name) }
-    add_symbol(mut g,"\$accept")
+    add_symbol(mut g,"$$accept")
     let ids = spec.ids.clone()
     for r in spec.rules {
         if spec.ids.lookup(r.head.text).is_some() {
@@ -31,7 +31,7 @@ fn build_grammar(spec: Specification) -> Grammar fails { Problem } {
         if g.names.len()-terminals > 512 {
             fail Problem { at: r.head.start, why: "more than 512 nonterminals" }
         }
-        ids.insert(r.head.text,g.names.len())
+        ids.insert(r.head.text.clone(),g.names.len())
         add_symbol(mut g,r.head.text)
     }
     if spec.start != "" {

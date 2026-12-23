@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Site {
     start: u64
     end: u64
@@ -7,12 +8,14 @@ pub struct Site {
     editable: bool
 }
 
+@derive(Eq, std.Json)
 pub struct Binding {
     name: str
     kind: str
     sites: Vec<Site> = []
 }
 
+@derive(Eq, std.Json)
 struct Catalog {
     entries: Vec<Binding> = []
     ids: Map<str,u64> = Map.new<str,u64>()
@@ -51,14 +54,14 @@ fn index_definitions(mut catalog: Catalog, s: Syntax) fails { Problem } {
         let role = s.roles[id]
         if role == "lexical" {
             let tag = part(s,id,0)?.text
-            let kind = tag[1..tag.len()]
+            let kind = tag[1..tag.len()].clone()
             let name = part(s,id,1)?
             let pattern = part(s,id,2)?
             site(mut catalog,kind,name.text,name,"definition",true)
             if kind != "fragment" && pattern.tag == "literal" {
                 site(mut catalog,kind,name.text,pattern,"spelling",false)
                 if initial && !catalog.aliases.lookup(pattern.text).is_some() {
-                    catalog.aliases.insert(pattern.text,name.text)
+                    catalog.aliases.insert(pattern.text.clone(),name.text.clone())
                 }
             }
         } else if role == "production" {

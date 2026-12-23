@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Reach {
     tokens: u64 = 0
     rules: u64 = 0
@@ -8,12 +9,14 @@ struct Reach {
     actions: u64 = 0
 }
 
+@derive(Eq, std.Json)
 struct Contribution {
     path: str
     bytes: u64
     gain: Reach
 }
 
+@derive(Eq, std.Json)
 struct MissedRule {
     id: u64
     head: str
@@ -22,6 +25,7 @@ struct MissedRule {
     visible: bool
 }
 
+@derive(Eq, std.Json)
 struct Corpus {
     counts: Coverage
     covered: Reach = Reach {}
@@ -84,7 +88,7 @@ fn summarize_corpus(mut report: Corpus, p: Parser) {
         if visible { report.total.visible += 1 }
         if report.counts.rules[i] > 0 { continue }
         let rule = g.rules[i]
-        report.untested_rules.push(MissedRule { id: i, head: g.names[rule.head], label: rule.label, at: rule.at, visible: visible })
+        report.untested_rules.push(MissedRule { id: i, head: g.names[rule.head].clone(), label: rule.label.clone(), at: rule.at, visible: visible })
     }
     for i in 0..report.counts.states.len() {
         if report.counts.states[i] == 0 { report.untested_states.push(i) }
@@ -94,7 +98,7 @@ fn summarize_corpus(mut report: Corpus, p: Parser) {
 fn corpus_command(p: Parser, paths: Vec<str>, missing: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let report = Corpus { counts: blank_coverage(p) }
     for path in paths {
-        let input = std.sys.Fs.read_text(path)?
+        let input = read_source(path)?
         try { cover_input(mut report,p,path,input)? }
         catch { Problem { at, why } => {
             std.sys.Stdio.eprintln(diagnostic(path,input,Problem { at: at, why: why }))
@@ -102,10 +106,10 @@ fn corpus_command(p: Parser, paths: Vec<str>, missing: bool) -> u8 needs { std.s
         } }
     }
     if missing {
-        std.sys.Stdio.println(std.json.encode(suggestions(p,report.counts.rules)))
+        out_line(std.json.encode(suggestions(p,report.counts.rules)))
         return 0u8
     }
     summarize_corpus(mut report,p)
-    std.sys.Stdio.println(std.json.encode(report))
+    out_line(std.json.encode(report))
     0u8
 }

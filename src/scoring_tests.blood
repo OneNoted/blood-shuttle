@@ -3,7 +3,7 @@ namespace shuttle
 test "Independent scoring explains each charged production and count on an ordinary LR tree" {
     let p = compile("s: \"x\" s @branch | \"y\" s @branch | %empty @end;")?
     let input = "xyx"
-    let weights = [Penalty { label: "branch", cost: 7 },Penalty { label: "end", cost: 2 }]
+    let weights: Vec<Penalty> = [Penalty { label: "branch", cost: 7 },Penalty { label: "end", cost: 2 }]
     let score = score_tree(p.grammar,parse(p,input)?,weights)?
     assert score.weight.cost == 23 && score.weight.size == 7
     assert score.charges.len() == 3 && score.charges[0].subtotal == 14

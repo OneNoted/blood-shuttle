@@ -1,11 +1,13 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct TargetCandidate {
     label: str
     detail: str
     textEdit: TextEdit
 }
 
+@derive(Eq, std.Json)
 struct TargetCandidates {
     isIncomplete: bool = false
     items: Vec<TargetCandidate> = []

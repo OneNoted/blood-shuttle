@@ -2,8 +2,8 @@ namespace shuttle
 
 test "The engineering worksheet has stable typed statement and function reductions" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
-        let input = std.sys.Fs.read_text("examples/crossing.sheet")?
+        let p = compile(read_source("examples/worksheet.shuttle")?)?
+        let input = read_source("examples/crossing.sheet")?
         let cursor = events(p,input)?
         let converted: u64 = 0
         let scalar: u64 = 0
@@ -23,7 +23,7 @@ test "The engineering worksheet has stable typed statement and function reductio
 
 test "Worksheet powers bind before unary negation and multiplicative expressions" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
+        let p = compile(read_source("examples/worksheet.shuttle")?)?
         let stream = events(p,"show result = -2^2 + 3 * 1.2e-6 [m/s^-2];")?
         let labels: Vec<str> = []
         loop {
@@ -37,7 +37,7 @@ test "Worksheet powers bind before unary negation and multiplicative expressions
 
 test "Worksheet grammar separates unit syntax from arithmetic and disallows accidental implicit multiplication" {
     provide { std.sys.SystemFs } {
-        let p = compile(std.sys.Fs.read_text("examples/worksheet.shuttle")?)?
+        let p = compile(read_source("examples/worksheet.shuttle")?)?
         for text in ["show a = 1 m;", "show a = 2 [m + s];","let t = 2 [m] as [ft];",
                      "show b = 1^2^3;","unit double = 2 [s]","show test = sum(1,);"] {
             assert try { validate(p,text)?; false } catch { _ => true }

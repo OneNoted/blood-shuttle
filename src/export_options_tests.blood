@@ -14,8 +14,9 @@ test "Export options accept either order once and apply only to compatible targe
     let a = export_options(["emit","--namespace","book","--compact","g"])?
     let b = export_options(["emit","--compact","--namespace","book","g"])?
     assert a == b && a.compact && a.module == "book"
-    for args in [["web","--namespace","book","g"],["emit-hooks","--compact","g"],["emit","--compact","--compact","g"],
-                 ["emit","--namespace","g"],["emit","--namespace","first","--namespace","second","g"]] {
+    let cases: Vec<Vec<str>> = [["web","--namespace","book","g"],["emit-hooks","--compact","g"],["emit","--compact","--compact","g"],
+                 ["emit","--namespace","g"],["emit","--namespace","first","--namespace","second","g"]]
+    for args in cases {
         assert try { let _ = export_options(args)?; false } catch { _ => true }
     }
 }
@@ -24,7 +25,7 @@ test "Named semantic stubs and fold code agree on the module" {
     provide { std.sys.SystemFs } {
         let spec = "entry: \"x\" @capture;"
         for target in ["emit-fold","emit-hooks"] {
-            let options = export_options([target,"--namespace","cards","spec"])?
+            let options = export_options([target.clone(),"--namespace","cards","spec"])?
             assert export_target(options,spec)?.starts_with("namespace cards\n")
         }
     }

@@ -10,9 +10,9 @@ test "Library fragments are joined without duplicate namespaces" {
 }
 
 test "Generated loader does not inject token text as source" {
-    let p = compile("s: \"\\\"\" \"\$name\" \"} fn spoof() {\";")?
+    let p = compile("s: \"\\\"\" \"$$name\" \"} fn spoof() {\";")?
     let source = loader_source(p)?
-    assert !source.contains("spoof") && !source.contains("\$name")
+    assert !source.contains("spoof") && !source.contains("$$name")
     assert source.contains("pub fn load()") && source.contains("unpack(parser_data())?")
     assert source == loader_source(p)?
 }

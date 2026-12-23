@@ -55,7 +55,7 @@ fn spec_word(text: str, start: u64) -> Word fails { Problem } {
     if c == 34 || c == '/' {
         let end = delimited_end(text,begin)?
         let pattern = c == '/'
-        let body = if pattern { text[i..end-1] } else { literal_text(text,i,end-1)? }
+        let body = if pattern { text[i..end-1].clone() } else { literal_text(text,i,end-1)? }
         return Word { tag: if pattern { "pattern" } else { "literal" }, text: body, start: begin, end: end }
     }
     let tag = ""
@@ -64,11 +64,11 @@ fn spec_word(text: str, start: u64) -> Word fails { Problem } {
         while i < text.len() && (letter(text.byte(i)) || digit(text.byte(i))) { i += 1 }
         tag = if c == '%' { "directive" } else { "name" }
     } else if c < 128 && ":;|()*+?,=@".contains(text[begin..i]) {
-        tag = text[begin..i]
+        tag = text[begin..i].clone()
     } else {
         fail Problem { at: begin, why: "unexpected grammar character" }
     }
-    Word { tag: tag, text: text[begin..i], start: begin, end: i }
+    Word { tag: tag, text: text[begin..i].clone(), start: begin, end: i }
 }
 
 pub fn words(text: str) -> Vec<Word> fails { Problem } {

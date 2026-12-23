@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct LayoutMark {
     blank: bool = false
     join_left: bool = false

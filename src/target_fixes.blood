@@ -1,15 +1,18 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct FixDiagnostic {
     range: Range16
     message: str
 }
 
+@derive(Eq, std.Json)
 struct FixContext {
     diagnostics: Vec<FixDiagnostic>
     only: Option<Vec<str>> = .None
 }
 
+@derive(Eq, std.Json)
 struct FixQuery {
     range: Range16
     context: FixContext

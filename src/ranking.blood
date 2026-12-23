@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct Ranking {
     selected: Vec<Vec<RankedPath>> = []
     waiting: Vec<Vec<OptionPath>> = []
@@ -37,8 +38,7 @@ fn schedule_path(mut state: Ranking, forest: Forest, path: OptionPath) fails { P
 }
 
 fn wake_paths(mut state: Ranking, forest: Forest, child: u64) fails { Problem } {
-    let queue = state.waiting[child]
-    state.waiting[child] = []
+    let queue = std.mem.take(mut state.waiting[child])
     for path in queue { schedule_path(mut state,forest,path)? }
 }
 

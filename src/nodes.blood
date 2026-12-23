@@ -1,5 +1,6 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 pub struct Node {
     symbol: u64
     rule: u64 = 0
@@ -8,6 +9,7 @@ pub struct Node {
     children: Vec<u64> = []
 }
 
+@derive(Eq, std.Json)
 pub struct Tree {
     nodes: Vec<Node>
     root: u64

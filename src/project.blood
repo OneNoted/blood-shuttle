@@ -4,7 +4,7 @@ fn visible_rule(g: Grammar, id: u64) -> bool {
     if id == 0 { return true }
     let name = g.names[g.rules[id].head]
     if !name.starts_with("$") { return true }
-    name.starts_with("\$group") && g.rules[id].label != ""
+    name.starts_with("$$group") && g.rules[id].label != ""
 }
 
 pub fn flatten(g: Grammar, tree: Tree) -> Tree {

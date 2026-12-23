@@ -1,6 +1,6 @@
 namespace shuttle
 
-@derive(Copy)
+@derive(Copy, Eq, std.Json)
 struct Expansion {
     id: u64
     rank: u64 = 0
@@ -28,7 +28,7 @@ fn ranked_family(id: u64, node: PackedNode, counts: Vec<Cardinality>, rank: u64,
 fn close_expansion(mut tree: Tree, mut values: Vec<u64>, node: PackedNode, step: Expansion) fails { Problem } {
     if tree.nodes.len() >= 131072 { fail Problem { at: node.start, why: "derivation exceeds 131072 nodes" } }
     let children = values.slice(step.base,values.len())
-    while values.len() > step.base { let _ = values.pop() }
+    while values.len() > step.base { let _ = try values.pop() }
     values.push(tree.nodes.len())
     tree.nodes.push(Node {
         symbol: node.symbol
@@ -49,7 +49,7 @@ pub fn derivation(forest: Forest, rank: u64) -> Tree fails { Problem } {
 
 fn expand_tree(forest: Forest, rank: u64, counts: Vec<Cardinality>, paths: Vec<Vec<RankedPath>>) -> Tree fails { Problem } {
     let tree = Tree { root: 0, nodes: [] }
-    let todo = [Expansion { id: forest.root, rank: rank }]
+    let todo: Vec<Expansion> = [Expansion { id: forest.root, rank: rank }]
     let values: Vec<u64> = []
     let budget: u64 = 1048576
     loop {

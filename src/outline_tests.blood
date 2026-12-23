@@ -15,7 +15,7 @@ test "Outline is available before semantic validation and tracks actual UTF-8 by
 
 test "Syntax tree mode matches parsing explicitly with the language grammar" {
     provide { std.sys.SystemFs } {
-        let language = std.sys.Fs.read_text("examples/shuttle.shuttle")?
+        let language = read_source("examples/shuttle.shuttle")?
         let source = "%parser lalr; %skip S / +/; %left \"+\"; e: e \"+\" e | \"x\";"
         assert grammar_tree(source)? == execute(compile(language)?,"flat",source)?
         let items = outline(source)?

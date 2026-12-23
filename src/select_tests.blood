@@ -1,7 +1,7 @@
 namespace shuttle
 
 test "Reverse pruning drops a greedy first choice made redundant by later examples" {
-    let candidates = [
+    let candidates: Vec<Sample> = [
         Sample { id: 1, status: "verified", text: .Some("a"), covers: [1u64,2,3,4] },
         Sample { id: 5, status: "verified", text: .Some("ab"), covers: [1u64,2,5] },
         Sample { id: 6, status: "verified", text: .Some("cd"), covers: [3u64,4,6] }
@@ -11,7 +11,7 @@ test "Reverse pruning drops a greedy first choice made redundant by later exampl
 }
 
 test "Selection prefers short spellings and ignores previously covered or diverted samples" {
-    let candidates = [
+    let candidates: Vec<Sample> = [
         Sample { id: 1, status: "verified", text: .Some("x"), covers: [1u64,2] },
         Sample { id: 2, status: "verified", text: .Some(""), covers: [2u64] },
         Sample { id: 3, status: "diverted", text: .Some("y"), covers: [4u64] }

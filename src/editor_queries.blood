@@ -1,20 +1,24 @@
 namespace shuttle
 
+@derive(Eq, std.Json)
 struct RefContext {
     includeDeclaration: bool = true
 }
 
+@derive(Eq, std.Json)
 struct CursorParams {
     textDocument: TextIdentifier
     position: Point16
     context: RefContext = RefContext {}
 }
 
+@derive(Eq, std.Json)
 struct Location {
     uri: str
     range: Range16
 }
 
+@derive(Eq, std.Json)
 struct SymbolInfo {
     name: str
     kind: u64
