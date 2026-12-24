@@ -64,7 +64,7 @@ fn Index.site(index: Index, node: u64, role: Role) -> Site {
 }
 
 fn Index.define(mut index: Index, kind: Kind, node: u64) {
-    let name = index.tree.text(node).to_owned()
+    let name = index.tree.text(node)
     index.add(kind, name, Site { editable: name != "INITIAL", ..index.site(node, .Definition) })
 }
 
@@ -87,14 +87,14 @@ fn Index.define_lexical(mut index: Index, kids: Vec<u64>, initial: bool) fails {
     }
     index.define(kind, kids[1])
     if kind == .Fragment || index.tree.text(kids[2]).starts_with("/") { return }
-    let name = index.tree.text(kids[1]).to_owned()
+    let name = index.tree.text(kids[1])
     index.add(kind, name, Site { editable: false, ..index.site(kids[2], .Spelling) })
     let spelling = grammar.operand(index.tree, kids[2])?.word().text.clone()
     if initial && !index.aliases.contains(spelling) { index.aliases.insert(spelling, name) }
 }
 
 fn Index.use_fragments(mut index: Index, node: u64) {
-    let text = index.tree.text(node).to_owned()
+    let text = index.tree.text(node)
     let base = index.tree.nodes[node].start
     let in_class = false
     let at: u64 = 1
@@ -133,7 +133,7 @@ pub fn Index.of(move tree: runtime.Tree) -> Index fails { grammar.Error } {
         if !(notation.Case.of(index.tree, id) is .Level(_)) { continue }
         let kids = index.tree.children(id).to_vec()
         for kid in kids.view_of()[1..kids.len() - 1] {
-            let name = index.tree.text(kid).to_owned()
+            let name = index.tree.text(kid)
             if name.starts_with("\"") || index.ids.contains((.Symbol, name.clone())) { index.use_operand(kid)? } else { index.define(.Precedence, kid) }
         }
     }
@@ -148,7 +148,7 @@ fn Index.use_node(mut index: Index, id: u64) fails { grammar.Error } {
         .Lexical(_) => {
             if index.tree.text(kids[2]).starts_with("/") { index.use_fragments(kids[2]) }
             if kids.len() == 6 {
-                let name = index.tree.text(kids[4]).to_owned()
+                let name = index.tree.text(kids[4])
                 index.add(.Mode, name, Site { editable: name != "INITIAL", ..index.site(kids[4], .Use) })
             }
         }

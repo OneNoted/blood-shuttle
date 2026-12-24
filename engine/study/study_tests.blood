@@ -57,7 +57,7 @@ test "A suite prefers short texts and skips what is covered or diverted" {
 
 test "The suite of every example covers all its reachable rules" {
     provide { std.sys.Host } {
-        for name in ["json", "pulse", "operators", "ferry", "worksheet", "jsonc"] {
+        for name in ["json", "pulse", "operators", "ferry", "worksheet/worksheet", "jsonc/jsonc"] {
             let source = std.sys.Fs.read_text("examples/$name.shuttle")?
             let language = shuttle.compile(source)?
             let coverage = Coverage.new(language)

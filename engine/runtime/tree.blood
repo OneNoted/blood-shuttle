@@ -24,9 +24,9 @@ pub fn Tree.children(tree: Tree, id: u64) -> [u64] from { tree } {
     tree.links[node.first..node.first + node.count]
 }
 
-pub fn Tree.text(tree: Tree, id: u64) -> view str from { tree } {
+pub fn Tree.text(tree: Tree, id: u64) -> str {
     let node = tree.nodes[id]
-    tree.source[node.start..node.end]
+    tree.source[node.start..node.end].clone()
 }
 
 pub fn Tree.is_leaf(tree: Tree, id: u64) -> bool { tree.nodes[id].rule == 0 }
@@ -105,7 +105,7 @@ pub fn Tree.to_json(tree: Tree, language: Language) -> str {
                     out.field_str("label", language.rules[node.rule].label)
                     out.field_u64("start", node.start)
                     out.field_u64("end", node.end)
-                    let text: view str = if node.rule == 0 { tree.text(id) } else { "" }
+                    let text = if node.rule == 0 { tree.text(id) } else { "" }
                     out.field_str("text", text)
                     out.field_array("children") { mut out =>
                         for child in tree.children(id) { out.u64(child) }

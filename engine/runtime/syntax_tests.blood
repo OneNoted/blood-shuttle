@@ -1,14 +1,14 @@
 namespace runtime
 
 fn selected(syntax: Syntax, language: Language, path: str) -> Vec<str> fails { Error } {
-    [syntax.tree.text(id).to_owned() for id in syntax.select(language, Selector.parse(path)?)?]
+    [syntax.tree.text(id) for id in syntax.select(language, Selector.parse(path)?)?]
 }
 
 test "Every byte belongs to one token, also around empty nodes" {
     let language = shuttle.compile("%skip WS /\\s+/; %skip Note /#[^\\n]*/; s: gap \"x\" gap \"🍎\" gap; gap: %empty;")?
     let source = " # before\r\nx  # middle\n  🍎 # end"
     let syntax = language.syntax(source)?
-    assert std.text.join([syntax.token_text(i).to_owned() for i in 0..syntax.tokens.len()], "") == source
+    assert std.text.join([syntax.token_text(i) for i in 0..syntax.tokens.len()], "") == source
     for i in 0..syntax.tokens.len() {
         let .Some(id) = syntax.leaves[i] else { continue }
         assert syntax.tree.text(id) == syntax.token_text(i) && syntax.links[id].first == i && syntax.links[id].last == i + 1

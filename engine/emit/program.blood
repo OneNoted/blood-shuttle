@@ -66,7 +66,8 @@ fn push_program(mut out: str, options: Options) {
     if options.features.contains(.Repair) { shows.push("Repaired") }
     if options.style.is_some() { shows.push("Formatted") }
     out.push("\n@derive(Copy, cli.Value)\nenum Show { ${std.text.join(shows, ", ")} }\n")
-    out.push("\n@derive(cli.Command)\nstruct Arguments {\n    @cli.Command(positional: true, help: \"File to parse\")\n    file: str\n")
+    let parts = options.name.text.split(".")
+    out.push("\n@derive(cli.Command)\n@cli.Command(name: ${quoted(parts[parts.len() - 1])})\nstruct Arguments {\n    @cli.Command(positional: true, help: \"File to parse\")\n    file: str\n")
     out.push("    @cli.Command(default: \"${shows[0].ascii_lower_str()}\", help: \"What to print\")\n    show: Show\n}\n")
     out.push(if general { SHOW_READINGS } else { SHOW_TREES })
     if options.features.contains(.Repair) { out.push(SHOW_REPAIR) }

@@ -61,9 +61,9 @@ pub fn Language.syntax(language: Language, source: str) -> Syntax fails { Error 
     Syntax.of(tree, tokens)?
 }
 
-pub fn Syntax.token_text(syntax: Syntax, index: u64) -> view str from { syntax } {
+pub fn Syntax.token_text(syntax: Syntax, index: u64) -> str {
     let token = syntax.tokens[index]
-    syntax.tree.source[token.start..token.end]
+    syntax.tree.source[token.start..token.end].clone()
 }
 
 fn Syntax.token_at(syntax: Syntax, offset: u64) -> u64 { std.slice.partition_point(syntax.tokens) { token => token.end <= offset } }

@@ -61,7 +61,7 @@ fn symbols(uri: str, index: Index, lines: runtime.Lines) -> Vec<Symbol> fails { 
             let container = ""
             for id in tree.children(tree.root()) {
                 if binding.kind == .Label && tree.nodes[id].start < site.start && site.start < tree.nodes[id].end {
-                    container = tree.text(tree.children(id)[0]).to_owned()
+                    container = tree.text(tree.children(id)[0])
                 }
             }
             symbols.push(Symbol {

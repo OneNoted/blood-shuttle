@@ -36,8 +36,8 @@ fn at(line: u64, character: u64) -> str {
 
 fn board() -> Client needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, grammar.Error, std.json.Bad } {
     let client = Client {
-        language: shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
-        style: .Some(std.json.decode<Style>(std.sys.Fs.read_text("examples/jsonc.layout.json")?)?)
+        language: shuttle.compile(std.sys.Fs.read_text("examples/jsonc/jsonc.shuttle")?)?
+        style: .Some(std.json.decode<Style>(std.sys.Fs.read_text("examples/jsonc/jsonc.layout.json")?)?)
     }
     let _ = client.ask("initialize", VERSIONS)
     client

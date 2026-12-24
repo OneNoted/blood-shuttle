@@ -89,7 +89,7 @@ fn Style.marks(style: Style, language: Language, syntax: Syntax) -> Vec<Mark> fa
             })
         } else {
             marks.push(Mark {
-                blank: text.trim_view() == "", ends_line: style.lines.contains(language.symbols[syntax.tokens[i].symbol])
+                blank: text.trim() == "", ends_line: style.lines.contains(language.symbols[syntax.tokens[i].symbol])
             })
         }
     }

@@ -336,9 +336,9 @@ pub fn Tree.children(tree: Tree, id: u64) -> [u64] from { tree } {
     tree.links[node.first..node.first + node.count]
 }
 
-pub fn Tree.text(tree: Tree, id: u64) -> view str from { tree } {
+pub fn Tree.text(tree: Tree, id: u64) -> str {
     let node = tree.nodes[id]
-    tree.source[node.start..node.end]
+    tree.source[node.start..node.end].clone()
 }
 
 pub fn Tree.is_leaf(tree: Tree, id: u64) -> bool { tree.nodes[id].rule == 0 }
@@ -417,7 +417,7 @@ pub fn Tree.to_json(tree: Tree, language: Language) -> str {
                     out.field_str("label", language.rules[node.rule].label)
                     out.field_u64("start", node.start)
                     out.field_u64("end", node.end)
-                    let text: view str = if node.rule == 0 { tree.text(id) } else { "" }
+                    let text = if node.rule == 0 { tree.text(id) } else { "" }
                     out.field_str("text", text)
                     out.field_array("children") { mut out =>
                         for child in tree.children(id) { out.u64(child) }
@@ -870,7 +870,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
         for gap in GAPS {
             let text = write_changes(source, mut placed, edits, language, gap)
             let tree = try { language.parse(text)? } catch { Error { .. } => continue }
-            let leaves = [tree.text(id).to_owned() for id in 0..tree.nodes.len() if tree.is_leaf(id)]
+            let leaves = [tree.text(id) for id in 0..tree.nodes.len() if tree.is_leaf(id)]
             if leaves == wanted { return (placed, .Some(text)) }
         }
     }
@@ -1091,9 +1091,9 @@ pub fn Language.syntax(language: Language, source: str) -> Syntax fails { Error 
     Syntax.of(tree, tokens)?
 }
 
-pub fn Syntax.token_text(syntax: Syntax, index: u64) -> view str from { syntax } {
+pub fn Syntax.token_text(syntax: Syntax, index: u64) -> str {
     let token = syntax.tokens[index]
-    syntax.tree.source[token.start..token.end]
+    syntax.tree.source[token.start..token.end].clone()
 }
 
 fn Syntax.token_at(syntax: Syntax, offset: u64) -> u64 { std.slice.partition_point(syntax.tokens) { token => token.end <= offset } }
@@ -1260,7 +1260,7 @@ pub struct Replacement {
 pub fn Syntax.replace(syntax: Syntax, node: u64, replacement: str) -> Replacement {
     Replacement {
         node, start: syntax.tree.nodes[node].start
-        expected: syntax.tree.text(node).to_owned(), replacement: replacement.clone()
+        expected: syntax.tree.text(node), replacement: replacement.clone()
     }
 }
 
@@ -1370,7 +1370,7 @@ fn Style.marks(style: Style, language: Language, syntax: Syntax) -> Vec<Mark> fa
             })
         } else {
             marks.push(Mark {
-                blank: text.trim_view() == "", ends_line: style.lines.contains(language.symbols[syntax.tokens[i].symbol])
+                blank: text.trim() == "", ends_line: style.lines.contains(language.symbols[syntax.tokens[i].symbol])
             })
         }
     }

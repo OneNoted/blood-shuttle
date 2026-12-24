@@ -45,7 +45,7 @@ fn unquote(text: str, at: u64) -> str fails { Error } {
     out
 }
 
-fn word(tree: runtime.Tree, id: u64) -> Word { Word { text: tree.text(id).to_owned(), at: tree.nodes[id].start } }
+fn word(tree: runtime.Tree, id: u64) -> Word { Word { text: tree.text(id), at: tree.nodes[id].start } }
 
 fn operand(tree: runtime.Tree, id: u64) -> Operand fails { Error } {
     let word = word(tree, id)
@@ -169,7 +169,7 @@ priv fn read_branch(mut spec: Spec, tree: runtime.Tree, id: u64, head: Word, dep
                 alternative.body.push(read_factor(mut spec, tree, parts, depth)?)
             }
             .Token(.PercentPrec) => alternative.rank = .Some(operand(tree, kids[i + 1])?)
-            .Token(.At) => alternative.label = tree.text(kids[i + 1]).to_owned()
+            .Token(.At) => alternative.label = tree.text(kids[i + 1])
             _ => {}
         }
     }

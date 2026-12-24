@@ -79,8 +79,8 @@ test "Wrong commands and missing files are explained" {
 test "Every example grammar and input of the repository works" {
     provide { std.sys.Host } {
         for (grammar, input) in [
-            ("pulse", "dawn.pulse"), ("json", "manifest.json"), ("ferry", "strait.ferry"), ("postcard", "greeting.card"), ("worksheet", "crossing.sheet")
-            ("jsonc", "board.jsonc"), ("jsonc", "night.jsonc"), ("observations", "estuary.obs"), ("shuttle", "shuttle.shuttle")
+            ("pulse", "dawn.pulse"), ("json", "manifest.json"), ("ferry", "strait.ferry"), ("postcard/postcard", "postcard/greeting.card"), ("worksheet/worksheet", "worksheet/crossing.sheet")
+            ("jsonc/jsonc", "jsonc/board.jsonc"), ("jsonc/jsonc", "jsonc/night.jsonc"), ("observations", "estuary.obs"), ("shuttle", "shuttle.shuttle")
         ] {
             let language = compile(std.sys.Fs.read_text("examples/$grammar.shuttle")?)?
             let source = std.sys.Fs.read_text("examples/$input")?

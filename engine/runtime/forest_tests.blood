@@ -105,8 +105,8 @@ test "A small limit ends quickly on a huge family" {
 
 test "The five readings of the telescope sentence come in order of cost" {
     provide { std.sys.Host } {
-        let language = shuttle.general(std.sys.Fs.read_text("examples/attachment.shuttle")?)?
-        let forest = language.forest(std.sys.Fs.read_text("examples/platform.txt")?)?
+        let language = shuttle.general(std.sys.Fs.read_text("examples/readings/attachment.shuttle")?)?
+        let forest = language.forest(std.sys.Fs.read_text("examples/readings/platform.txt")?)?
         let readings = forest.best(language, [Penalty { label: "verbAttachment", cost: 10 }], 8)?
         assert [reading.cost for reading in readings] == [0, 0, 10, 10, 20]
         let all = [forest.derivation(rank)?.splice(language) for rank in 0..5]

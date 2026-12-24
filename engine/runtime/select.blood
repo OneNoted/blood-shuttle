@@ -116,7 +116,7 @@ pub struct Replacement {
 pub fn Syntax.replace(syntax: Syntax, node: u64, replacement: str) -> Replacement {
     Replacement {
         node, start: syntax.tree.nodes[node].start
-        expected: syntax.tree.text(node).to_owned(), replacement: replacement.clone()
+        expected: syntax.tree.text(node), replacement: replacement.clone()
     }
 }
 

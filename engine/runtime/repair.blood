@@ -188,7 +188,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
         for gap in GAPS {
             let text = write_changes(source, mut placed, edits, language, gap)
             let tree = try { language.parse(text)? } catch { Error { .. } => continue }
-            let leaves = [tree.text(id).to_owned() for id in 0..tree.nodes.len() if tree.is_leaf(id)]
+            let leaves = [tree.text(id) for id in 0..tree.nodes.len() if tree.is_leaf(id)]
             if leaves == wanted { return (placed, .Some(text)) }
         }
     }
