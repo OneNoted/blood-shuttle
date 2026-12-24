@@ -33,9 +33,9 @@ depends = ["build"]
 run = "sh tests/emitted.sh"
 
 [tasks.browser]
-description = "Drive the explorer in Chromium (needs Node.js)"
+description = "Drive the page and the explorer in Chromium (needs Node.js)"
 depends = ["explorer"]
-run = "node tests/browser.mjs"
+run = ["sh site/build.sh", "node tests/browser.mjs"]
 
 [tasks.neovim]
 description = "Use both language servers from Neovim 0.11 or newer"

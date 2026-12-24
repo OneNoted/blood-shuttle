@@ -1,5 +1,6 @@
 import {spawn} from "node:child_process"
-import {mkdtempSync,writeFileSync,rmSync} from "node:fs"
+import {createServer} from "node:http"
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs"
 import {pathToFileURL} from "node:url"
 import {tmpdir} from "node:os"
 import {join,resolve} from "node:path"
@@ -13,6 +14,15 @@ const browser=spawn(process.env.CHROMIUM || "chromium",[
     "--metrics-recording-only","--renderer-process-limit=1","--remote-debugging-pipe","--user-data-dir="+profile,
     "about:blank"
 ],{stdio:["ignore","ignore","pipe","pipe","pipe"]})
+const kinds={html:"text/html",js:"text/javascript",mjs:"text/javascript",css:"text/css",svg:"image/svg+xml",wasm:"application/wasm"}
+const site=createServer((request,reply)=>{
+    const {pathname}=new URL(request.url,"http://site")
+    const file="build/site"+pathname+(pathname.endsWith("/")?"index.html":"")
+    reply.setHeader("content-type",kinds[file.split(".").pop()]??"application/octet-stream")
+    reply.end(readFileSync(file))
+}).listen(0,"127.0.0.1")
+await once(site,"listening")
+const home=`http://127.0.0.1:${site.address().port}/`
 const calls=new Map()
 const errors=[]
 let sequence=0,sessionId,buffer="",stderr=""
@@ -26,7 +36,7 @@ browser.stdio[4].on("data",chunk=>{
     for (const frame of frames) {
         const message=JSON.parse(frame)
         if (message.method==="Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description)
-        if (message.method==="Network.requestWillBeSent" && !message.params.request.url.startsWith("file:")) {
+        if (message.method==="Network.requestWillBeSent" && !["file:",home].some(start=>message.params.request.url.startsWith(start))) {
             errors.push("Unexpected request "+message.params.request.url)
         }
         const pending=calls.get(message.id)
@@ -143,6 +153,39 @@ async function upload() {
     assert.match(await evaluate('pick("#status b").textContent'),/32 KiB/)
 }
 
+async function landing() {
+    await resize(1280,820)
+    await send("Page.navigate",{url:home})
+    for (let i=0;i<80 && !await evaluate('document.querySelector("#verdict strong")!==null');i++) await sleep(50)
+    await evaluate(`globalThis.pick = s=>document.querySelector(s)
+        globalThis.press = (s,text)=>Array.from(document.querySelectorAll(s)).find(b=>b.textContent.startsWith(text)).click()
+        globalThis.say = ()=>pick("#verdict").textContent
+        globalThis.ribbons = ()=>document.querySelectorAll(".ribbon").length`)
+    const type=async text=>{
+        await evaluate('pick("#line").select(); pick("#line").focus()')
+        await send("Input.insertText",{text})
+    }
+    await type("1 + + 2")
+    assert.match(await evaluate("say()"),/^Unexpected "\+"/)
+    assert.equal(await evaluate('press("#verdict button","Repair"); pick("#line").value'),"1 + 0 + 2")
+    assert.equal(await evaluate("ribbons()"),5)
+    assert.match(await evaluate('press("#tries button","Delete"); say()'),/in 2 ways/)
+    assert.match(await evaluate('press("#verdict button","Show"); say()'),/number 2/)
+    assert.equal(await evaluate('pick("#explore").hidden'),true)
+    for (const name of ["JSON","Knitting","Dangling else","Arithmetic"]) {
+        assert.equal(await evaluate(`press("#examples button","${name}"); ribbons()>3 && !pick("#verdict").classList.contains("bad")`),true)
+    }
+    for (const text of ["1+".repeat(200),"1+".repeat(20000)+"1","\u{1F600}",""]) {
+        await type(text)
+        assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"),true)
+    }
+    await sleep(300)
+    assert.match(await evaluate('pick("#parser").textContent'),/pub enum Case/)
+    await evaluate(`location.hash=new URLSearchParams({grammar:'s: "a" s | "b";',line:"aab"})`)
+    await sleep(100)
+    assert.match(await evaluate("say()"),/^Read as one s\./)
+}
+
 async function test() {
     const {targetId}=await send("Target.createTarget",{url:"about:blank"})
     sessionId=(await send("Target.attachToTarget",{targetId,flatten:true})).sessionId
@@ -164,8 +207,9 @@ async function test() {
     assert.equal(await evaluate('document.body.scrollWidth <= innerWidth'),true)
     assert.equal(await evaluate('click("#showTokens");pick("#tokens").clientHeight>0'),true)
     await upload()
+    await landing()
     assert.deepEqual(errors,[])
-    console.log("Checked parser navigation, edits, playback, seven grammars and two viewport sizes without network requests")
+    console.log("Checked the explorer with seven grammars in two sizes, and the page with repairs, readings, long lines and links")
 }
 
 try {
@@ -174,5 +218,6 @@ try {
     const closed=once(browser,"close")
     browser.kill()
     await closed
+    site.close()
     rmSync(profile,{recursive:true,force:true,maxRetries:3})
 }
