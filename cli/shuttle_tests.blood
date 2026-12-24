@@ -51,6 +51,18 @@ test "Broken input is shown with its place and exits with 2" {
         std.sys.write_text("odd.shuttle", "s: t;")?
         assert shuttle("check odd.shuttle")?.err.starts_with("odd.shuttle:1:4: undefined symbol 't'\n")
         assert shuttle("check double.shuttle")?.err.contains("shift/reduce conflict")
+        std.sys.Fs.write("bytes.txt", [0xff])?
+        assert shuttle("parse list.shuttle bytes.txt")?.err == "shuttle: bytes.txt is not UTF-8 text\n"
+    }
+}
+
+test "Every command that reads rules also reads the patterns" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("odd.shuttle", "%token A /[z-a]/; s: A;")?
+        for command in ["check", "scanner", "states", "conflicts", "compare", "expand", "emit"] {
+            let outcome = shuttle("$command odd.shuttle")?
+            assert outcome.code == 2 && outcome.err.starts_with("odd.shuttle:1:13: reversed character range\n")
+        }
     }
 }
 
