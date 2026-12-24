@@ -7,8 +7,11 @@ const OFFERED: [runtime.Method; 12] = [
 const FEATURES: str = ",\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,\"foldingRangeProvider\":true,\"selectionRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},\"completionProvider\":{\"triggerCharacters\":[\"%\",\"@\",\":\",\"|\"]}"
 
 fn issues(buffer: runtime.Buffer) -> Vec<runtime.Issue> fails { runtime.Error } {
-    if buffer.document.error.is_some() { return buffer.syntax_issues()? }
     let lines = runtime.Lines.of(buffer.document.source)
+    if buffer.document.error is .Some(error) {
+        let problem = grammar.explain(buffer.document.source, error.at, error.reason.clone())
+        return [runtime.Issue { range: lines.char_range(problem.at)?, message: problem.message, code: "syntax" }]
+    }
     let found: Vec<runtime.Issue> = []
     let index = Index.read(buffer.document.source) ?? return []
     for binding in index.bindings {

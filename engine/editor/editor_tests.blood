@@ -166,6 +166,7 @@ test "Problems are published while a grammar is written" {
     assert syntax.contains("\"character\":7") && syntax.contains("\"code\":\"syntax\"") && syntax.contains("\"version\":9")
     assert replaced(mut server, 10, "e: e \"+\" e | \"x\";").contains("shift/reduce conflict")
     assert replaced(mut server, 11, "%token A /a/ %switch INITIAL;\ns: A | \"b\";").contains("\"diagnostics\":[]")
+    assert replaced(mut server, 12, "%tokens A \"a\";").contains("unknown directive '%tokens'")
 }
 
 test "Definitions and references connect a literal with its token" {
@@ -175,7 +176,7 @@ test "Definitions and references connect a literal with its token" {
     let definition = ask(mut server, "definition", use)
     assert definition.count("\"uri\"") == 1 && definition.contains("\"start\":{\"line\":0,\"character\":7}")
     assert ask(mut server, "hover", use).contains("%token Plus") && ask(mut server, "definition", place(0, 6, "")).contains("\"result\":null")
-    assert ask(mut server, "definition", place(12, 0, "")).contains("-32602")
+    assert ask(mut server, "definition", place(12, 0, "")).contains("\"result\":null")
 }
 
 test "Symbols list labels inside their rule" {

@@ -7,26 +7,33 @@ const MAX_MODES: u64 = 32
 const MAX_ALTERNATIVES: u64 = 2048
 const MAX_BODY: u64 = 256
 const MAX_DEPTH: u64 = 32
+const UNKNOWN: str = "Unknown"
 
 pub fn parse(source: str) -> runtime.Tree fails { Error } {
     if source.len() > MAX_SOURCE { fail Error.new(0, "grammar exceeds 1 MiB") }
     try { notation.parse(source)? } catch {
-        runtime.Error { at, reason } => fail explain(source, runtime.Error { at, reason })
+        runtime.Error { at, reason } => fail explain(source, at, reason)
     }
 }
 
 pub fn unknown_directive(at: u64, name: str) -> Error { Error.new(at, "unknown directive '$name'") }
 
-priv fn explain(source: str, error: runtime.Error) -> Error {
-    match error.reason {
-        .NoToken("\"") => return Error.new(error.at, "unterminated literal")
-        .NoToken("/") => return Error.new(error.at, "unterminated pattern")
-        _ => {}
-    }
-    for token in notation.LANGUAGE.tokenize(source[..error.at].clone()) ?? [] {
+pub fn explain(source: str, at: u64, move reason: runtime.Reason) -> Error {
+    for token in notation.LANGUAGE.tokenize(source[..at].clone()) ?? [] {
         if notation.Symbol.of(token.symbol) == .Unknown { return unknown_directive(token.start, source[token.start..token.end]) }
     }
-    Error.new(error.at, error.message())
+    match move reason {
+        .NoToken("\"") => Error.new(at, "unterminated literal")
+        .NoToken("/") => Error.new(at, "unterminated pattern")
+        .Unexpected { found, state, expected } => {
+            if found.starts_with(UNKNOWN) {
+                return unknown_directive(at, source[at..source.skip_bytes(at + 1) { byte => std.text.is_ascii_alnum(byte) || byte == '_' }])
+            }
+            let known = [name.clone() for name in expected if name != UNKNOWN]
+            Error.new(at, runtime.Error { at, reason: .Unexpected { found, state, expected: known } }.message())
+        }
+        other => Error.new(at, runtime.Error { at, reason: other }.message())
+    }
 }
 
 fn unquote(text: str, at: u64) -> str fails { Error } {
