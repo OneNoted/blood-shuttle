@@ -1,6 +1,7 @@
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(e=>[e.id,e]))
 const resources = JSON.parse(ui.data.textContent)
-const engine = new Shuttle(Uint8Array.from(atob(resources.wasm),c=>c.charCodeAt(0)))
+const file = resources.wasm ? Uint8Array.from(atob(resources.wasm),c=>c.charCodeAt(0)) : await (await fetch("../shuttle.wasm")).arrayBuffer()
+const engine = new Shuttle(file)
 const library = resources.languages
 const $ = (tag,text="",className="") => {
     const node = document.createElement(tag)
@@ -305,6 +306,14 @@ function declaration(offset) {
     return {start:from,end:to<0?bytes.length:to}
 }
 
+function download(text,name,type) {
+    const link=$("a")
+    link.href=URL.createObjectURL(new Blob([text],{type}))
+    link.download=name
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+
 function sourceView() {
     const bytes=utf.encode(g.source)
     const target=declaration(focusedOffset)
@@ -314,7 +323,7 @@ function sourceView() {
             $("mark",decode.decode(bytes.subarray(target.start,target.end))),
             decode.decode(bytes.subarray(target.end)))
     } else pre.textContent=g.source
-    ui.source.replaceChildren(pre)
+    ui.source.replaceChildren(control("Save the Blood parser",()=>download(engine.emit(g.source),"parser.blood","text/plain"),"outlined"),pre)
     if (g.examples.length) {
         ui.source.append($("h3","Try a production"))
         const reach=g.covered+" of "+(g.rules.length-1)+" rules covered"
@@ -415,7 +424,7 @@ function compile(source) {
         const lines=decode.decode(utf.encode(source).subarray(0,grammar.error.at)).split("\n")
         throw Error("Line "+lines.length+": "+grammar.error.message)
     }
-    if (grammar.conflicts.length) throw Error(grammar.conflicts[0])
+    if (grammar.conflicts.length) throw Error(grammar.conflicts[0].text)
     return grammar
 }
 
@@ -466,13 +475,7 @@ ui.viewport.onkeydown=e=>{
     else return
     e.preventDefault()
 }
-ui.save.onclick=()=>{
-    const download=$("a")
-    download.href=URL.createObjectURL(new Blob([JSON.stringify(result.tree,null,2)],{type:"application/json"}))
-    download.download="tree.json"
-    download.click()
-    setTimeout(()=>URL.revokeObjectURL(download.href),1000)
-}
+ui.save.onclick=()=>download(JSON.stringify(result.tree,null,2),"tree.json","application/json")
 ui.open.onclick=()=>ui.file.click()
 ui.help.onclick=()=>ui.guide.showModal()
 ui.file.onchange=async()=>{
@@ -493,5 +496,11 @@ ui.file.onchange=async()=>{
 }
 for (const b of ui.tabs.children) b.onclick=()=>view(b.dataset.tab)
 for (const [i,item] of library.entries()) ui.grammar.append(choice(item.title,i))
-switchLanguage(0)
+const shared=new URLSearchParams(location.hash.slice(1))
+if (shared.has("grammar")) {
+    library.unshift({title:"Your grammar",grammar:shared.get("grammar"),examples:[{title:"Your line",text:shared.get("line") ?? ""}]})
+    ui.grammar.replaceChildren(...library.map((item,i)=>choice(item.title,i)))
+}
+try { switchLanguage(0) }
+catch (e) { switchLanguage(1); failure(e) }
 new ResizeObserver(()=>{ if (tab==="tree" && result) treeView() }).observe(ui.viewport)

@@ -17,14 +17,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 button:active:not(:disabled) { color:var(--violet) }
 label { font-size:13px; color:var(--sub); display:flex; align-items:center; gap:7px }
 input { cursor:pointer }
-h1 { font-size:26px; letter-spacing:-1.3px; font-weight:760 }
+h1 { font:inherit; color:var(--sub); border-left:1px solid var(--line); padding-left:18px; margin-left:6px }
+.brand a { display:flex; align-items:center; gap:12px; font-size:26px; letter-spacing:-1.3px; font-weight:760; color:inherit; text-decoration:none }
 h2 { font-size:18px; letter-spacing:-.45px }
 h3 { font-size:15px }
 header,.brand,.loaders,.sectionHead,nav,#tabs,.playback,.action,#status,#details,.controls,.zoom { display:flex; align-items:center }
 header,nav,.sectionHead,.controls { justify-content:space-between }
 header { min-height:74px; padding:12px 26px; border-bottom:1px solid var(--line); gap:15px }
 .brand,.loaders { gap:12px }
-.brand span { color:var(--sub); border-left:1px solid var(--line); padding-left:18px; margin-left:6px }
 #grammar,.outlined,.round,.zoom { border:1px solid #cdd2e0 }
 #grammar { min-width:155px; max-width:32vw }
 .round { display:grid; place-items:center; color:var(--sub); border-radius:50%; padding:0; width:32px; height:32px; font-size:17px }
@@ -105,6 +105,7 @@ footer { border-top:1px solid var(--line); padding:14px 22px 18px }
 #states,#trace,#source { display:block; padding:20px 24px }
 #states h3,#source h3 { margin:16px 0 7px }
 #source pre,.item { font:13px/1.8 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4 }
+#source>button { margin-bottom:14px }
 #source pre { padding:16px; border-radius:8px; background:var(--mist) }
 mark { background:#fff0b0; color:inherit }
 .row { display:grid; grid-template-columns:38px 80px 1fr auto; width:100%; align-items:center; gap:10px; padding:9px 10px; border-bottom:1px solid var(--line); border-radius:0; text-align:left; font-size:13px }
@@ -120,15 +121,15 @@ dialog p { margin:12px 0 }
 dialog form { float:right }
 dialog code { font-size:13px; word-break:break-word; background:var(--mist); padding:5px }
 @media(max-width:980px) {
-    .brand span,.loaders label { display:none }
+    h1,.loaders label { display:none }
     nav { padding-inline:10px }
     #tabs button { padding:0 9px }
 }
 @media(max-width:770px) {
     body { height:auto; min-height:100dvh }
     header { flex-wrap:wrap; gap:10px; padding:10px 16px }
-    .brand span { display:block; font-size:13px }
-    h1 { font-size:22px }
+    h1 { display:block; font-size:13px }
+    .brand a { font-size:22px }
     .loaders { gap:7px }
     #grammar { min-width:134px; max-width:40vw }
     main { display:flex; flex-direction:column }

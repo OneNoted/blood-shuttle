@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:">
-<title>Shuttle · Grammar explorer</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>LR parser visualizer: step through shift and reduce</title>
+%%HEAD%%
 <style>%%CSS%%</style>
 </head>
 <body>
 <header>
     <div class="brand">
+        <a href="%%HOME%%">
         <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
             <path d="M4 13 16 1h16L20 13z" fill="#7562ee"/>
             <path d="M4 13h16l12 10H16z" fill="#35249e"/>
             <path d="M4 35l12-12h16L20 35z" fill="#20ac9c"/>
         </svg>
-        <h1>Shuttle</h1>
-        <span>Grammar explorer</span>
+        Shuttle</a>
+        <h1>Grammar explorer</h1>
     </div>
     <div class="loaders">
         <label for="grammar">Grammar</label>
@@ -101,7 +103,7 @@
     <p>Choose a token or a tree node to locate its text. Step through the trace to see shifts put tokens on the stack and reductions combine them. Use the arrow keys while the diagram has focus.</p>
     <p>States shows the items and decisions behind a step. Grammar lists the source and the first and following terminals for each nonterminal.</p>
     <h3>Bring your own language</h3>
-    <p>Write a grammar in a .shuttle file, then select Open grammar. Shuttle compiles it in this page.</p>
+    <p>Write a grammar in a .shuttle file, then select Open grammar. Shuttle compiles it in this page. Under Grammar you can save the finished parser as Blood code.</p>
     <p id="limits">Live input is limited to 32 KiB. Large trees can still be inspected in the trace and exported as JSON.</p>
 </dialog>
 <dialog id="alert"><form method="dialog"><button class="round">×</button></form><h2>Unable to load</h2><p></p></dialog>

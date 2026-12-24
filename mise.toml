@@ -25,7 +25,7 @@ run = "blood build shuttle-wasm --target wasm32-unknown-unknown --emit cdylib --
 [tasks.explorer]
 description = "Pack the explorer into one page, build/shuttle.html"
 depends = ["wasm"]
-run = ["blood build page.main -o build/page", "build/page build/shuttle.wasm build/shuttle.html"]
+run = ["blood build page.main -o build/page", "build/page offline build/shuttle.wasm build/shuttle.html"]
 
 [tasks.emitted]
 description = "Emit parsers in every form, then check, lint, build and run them"
@@ -46,3 +46,7 @@ run = "nvim --headless -u NONE -i NONE -l tests/neovim.lua"
 description = "Compare automata with GNU Bison (needs Python)"
 depends = ["build"]
 run = "python3 tests/oracle/bison.py"
+
+[tasks.site]
+description = "Build the web page in build/site"
+run = "sh site/build.sh"
