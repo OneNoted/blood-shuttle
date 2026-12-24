@@ -682,6 +682,7 @@ pub fn Language.complete(language: Language, source: str) -> Completion fails { 
 }
 "## }
     Part { file: "repair", text: r##"
+pub const MAX_REPAIR_EDITS: u64 = 4
 const MAX_REPAIR_WORK: u64 = 262144
 const MAX_PLACES: u64 = 16384
 const MAX_REPAIR_STACK: u64 = 1024
@@ -878,7 +879,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
 }
 
 pub fn Language.repair(language: Language, source: str, radius: u64) -> Repair fails { Error } {
-    if radius > 4 { fail Error.invalid(0, "a repair can change at most 4 tokens") }
+    if radius > MAX_REPAIR_EDITS { fail Error.invalid(0, "a repair can change at most $MAX_REPAIR_EDITS tokens") }
     let tokens = language.tokenize(source)?
     let .Some((index, fault)) = language.first_fault(source, tokens)? else { return .Valid }
     let search = Search { language: language.clone(), tokens }

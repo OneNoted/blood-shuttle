@@ -33,6 +33,12 @@ pub struct Emission {
 }
 
 @derive(cli.Command)
+@cli.Command(
+    name: "shuttle"
+    version: "shuttle 0.30.0"
+    about: "Turn a grammar into a parser, and look inside both"
+    after_help: "Start with: shuttle check GRAMMAR, then shuttle parse GRAMMAR FILE"
+)
 pub enum Command {
     @cli.Command(help: "Check a grammar and count its states")
     Check {

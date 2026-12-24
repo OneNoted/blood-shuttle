@@ -100,7 +100,10 @@ fn Source.selected(source: Source, language: runtime.Language, path: str, replac
 
 fn Source.readings(source: Source, language: runtime.Language, limit: u64, penalties: Vec<runtime.Penalty>, rank: Option<u64>) -> str fails { Fault } {
     let forest = source.allow(try { language.forest(source.text)? })?
-    if rank is .Some(wanted) { return source.allow(try { forest.derivation(wanted)?.splice(language).outline(language) })? }
+    if rank is .Some(wanted) {
+        let tree = forest.derivation(wanted) catch { error => fail Fault.Usage(error.message()) }
+        return tree.splice(language).outline(language)
+    }
     let out = ""
     for reading in source.allow(try { forest.best(language, penalties, limit)? })? {
         let charges = [" ${charge.count} x @${charge.label}" for charge in reading.charges]

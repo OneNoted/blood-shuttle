@@ -1,7 +1,5 @@
 namespace shuttle
 
-priv const VERSION: str = "shuttle 0.30.0"
-
 pub enum Fault {
     Usage(str)
     Refused(str)
@@ -46,7 +44,7 @@ fn Source.reject(source: Source, error: runtime.Error) -> Fault {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
 
 pub fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let command = try { cli.parse_versioned<Command>("shuttle", VERSION, words)? } catch { usage => return cli.report(usage) }
+    let command = try { cli.parse<Command>(words)? } catch { usage => return cli.report(usage) }
     try {
         match command {
             .Serve { grammar, style } => serve_language(grammar, style)?
@@ -102,6 +100,7 @@ fn Command.output(command: Command) -> str needs { std.sys.Fs, std.sys.Stdio } f
             Source.of(input)?.completion(language)?
         }
         .Repair { input, edits } => {
+            if edits > runtime.MAX_REPAIR_EDITS { fail .Usage("--edits takes 0 through ${runtime.MAX_REPAIR_EDITS}") }
             let language = load(input.grammar)?
             Source.of(input)?.repaired(language, edits)?
         }
@@ -174,10 +173,8 @@ fn Command.output(command: Command) -> str needs { std.sys.Fs, std.sys.Stdio } f
             source.accept(try { grammar.expand(source.text)? })?
         }
         .Rename { grammar: path, kind, old, new } => {
-            {
             let source = Source.read(path)?
             source.accept(try { editor.rename(source.text, kind, old, new)? })?
-        }
         }
         .Serve { .. } => ""
     }

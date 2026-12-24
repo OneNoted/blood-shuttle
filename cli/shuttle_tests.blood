@@ -69,10 +69,19 @@ test "Wrong commands and missing files are explained" {
             ("check none.shuttle", 1, "none.shuttle"), ("nope", 2, "nope"), ("check", 2, "GRAMMAR"), ("coverage list.shuttle", 2, "at least one file")
             ("layout list.shuttle good.txt list.shuttle", 2, "expected a layout style"), ("emit list.shuttle --name 9", 2, "lower-case names")
             ("layout list.shuttle good.txt style.json --check", 1, "good.txt needs formatting"), ("readings list.shuttle good.txt -l 0", 2, "1 through 128")
+            ("repair list.shuttle good.txt --edits 5", 2, "0 through 4"), ("readings list.shuttle good.txt --rank 1", 2, "rank outside 0..0")
         ] {
             let outcome = shuttle(line)?
             assert outcome.code == code && outcome.out == "" && outcome.err.contains(expected)
         }
+    }
+}
+
+test "The version is the one of the package" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let outcome = Outcome { code: run(["--version"]), out: std.sys.Stdio.CaptureControl.stdout_text()?, err: "" }
+        let version = outcome.out.trim().split(" ")[1]
+        assert outcome.code == 0 && std.sys.Fs.read_text("package.blood")?.contains("version: \"$version\"")
     }
 }
 
