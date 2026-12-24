@@ -45,9 +45,9 @@ test "Labels, fragments and modes are described" {
     for text in ["%fragment X /x/;", "Lexer mode M", "Case .HelloThere for one alternative"] { assert texts.contains(text) }
 }
 
-fn rename(source: str, kind: Kind, name: str, replacement: str) -> str fails { grammar.Error, std.NotFound } {
+fn rename(source: str, kind: Kind, name: str, replacement: str) -> str fails { grammar.Error } {
     let index = Index.read(source)?
-    index.renamed(index.named(kind, name).get()?, replacement)?
+    index.renamed(index.named(kind, name) ?? fail grammar.Error.new(0, "unknown name"), replacement)?
 }
 
 test "Renaming keeps comments, literals and equal labels" {
