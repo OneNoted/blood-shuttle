@@ -2,7 +2,7 @@
 
 namespace jsonc.syntax
 
-@derive(Copy, Eq, std.Name)
+@derive(Copy, Eq)
 pub enum Symbol {
     End
     True

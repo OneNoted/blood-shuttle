@@ -2,7 +2,7 @@
 
 namespace calculator.syntax
 
-@derive(Copy, Eq, std.Name)
+@derive(Copy, Eq)
 pub enum Symbol {
     End
     Space

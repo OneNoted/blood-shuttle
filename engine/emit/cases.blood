@@ -50,7 +50,7 @@ pub struct Case {
 }
 
 pub fn cases(g: grammar.Grammar) -> Vec<Case> {
-    let variants = Variants { taken: std.Set.new() }
+    let variants = Variants.new()
     let _ = variants.unique("Token")
     let known: Map<u64, Width> = Map.new()
     let places: Map<str, u64> = Map.new()

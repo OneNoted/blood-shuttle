@@ -58,6 +58,12 @@ pub fn variant_name(text: str) -> str {
 
 struct Variants { taken: std.Set<str> }
 
+fn Variants.new() -> Variants {
+    let variants = Variants { taken: std.Set.new() }
+    let _ = variants.unique("Self")
+    variants
+}
+
 fn Variants.unique(mut variants: Variants, name: str) -> str {
     let unique = name.clone()
     let suffix: u64 = 2
@@ -69,7 +75,7 @@ fn Variants.unique(mut variants: Variants, name: str) -> str {
 }
 
 fn symbol_names(g: grammar.Grammar) -> Vec<str> {
-    let variants = Variants { taken: std.Set.new() }
+    let variants = Variants.new()
     let names = [variants.unique("End")]
     for id in 1..g.terminals {
         let name = g.symbols[id]

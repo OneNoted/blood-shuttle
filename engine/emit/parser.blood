@@ -38,7 +38,7 @@ fn rule_source(g: grammar.Grammar, id: u64) -> str {
 
 fn push_symbols(mut out: str, g: grammar.Grammar) {
     let names = symbol_names(g)
-    push_line(mut out, "@derive(Copy, Eq, std.Name)\npub enum Symbol {")
+    push_line(mut out, "@derive(Copy, Eq)\npub enum Symbol {")
     for name in names { push_line(mut out, "    $name") }
     let list = std.text.join([".$name" for name in names], ", ")
     push_line(mut out, "}\n\npriv const SYMBOLS: [Symbol; ${names.len()}] = [$list]\n")
@@ -113,10 +113,10 @@ pub fn parser(source: str, options: Options) -> str fails { grammar.Error } requ
     push_cases(mut out, machine.grammar, prefix)
     push_line(mut out, parse_function(options, prefix))
     push_language(mut out, machine.grammar, machine.lexer, if general { lr.Table {} } else { machine.table }, prefix)
-    if options.style is .Some(style) { push_style(mut out, style) }
+    if options.style is .Some(style) { push_style(mut out, style, prefix) }
     match options.form {
         .Library => {}
-        .Program => push_program(mut out, options)
+        .Program => push_program(mut out, options, prefix)
         .Server => push_server(mut out, options)
     }
     if options.runtime.is_none() { push_runtime(mut out, options.features) }

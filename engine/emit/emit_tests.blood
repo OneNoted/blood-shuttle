@@ -7,11 +7,13 @@ test "Names of tokens become variants" {
         assert variant_name(text) == name
     }
     assert symbol_names(grammar.Grammar.read("%token plus /p/; %token Plus \"+\"; s: plus Plus \"++\" \"+=\";")?) == ["End", "PlusPlus", "PlusEqual", "Plus", "Plus2"]
+    assert symbol_names(grammar.Grammar.read("%token self /p/; %token End /q/; s: self End;")?) == ["End", "Self2", "End2"]
 }
 
 test "Each label is a case with one field for each child" {
     assert declarations("s: \"x\" @pair | \"a\" \"b\" @pair | \"b\"? \"a\"? @maybe | \"c\"+ @many;")? == ["Pair([u64])", "Maybe([u64])", "Many([u64])"]
     assert declarations("e: e \"+\" t @add | t; t: %empty @token;")? == ["Add(u64, u64, u64)", "E(u64)", "Token2"]
+    assert declarations("s: \"a\" @self;")? == ["Self2(u64)"]
     assert declarations("s: (\"a\" \"b\") (\"c\" @c) @s;")? == ["S(u64, u64, u64)", "C(u64)"]
 }
 
@@ -25,7 +27,7 @@ test "A parser is one file without other names than its own" {
     let source = parser("s: \"x\";", Options { name: Namespace.of("tiny.parser") ?? Options {}.name, features: [.Complete, .Repair, .Document, .Select, .Format] })?
     assert source.starts_with("// https://github.com/OneNoted/blood-shuttle\n\nnamespace tiny.parser\n") && source.count("namespace") == 1
     for word in ["std.sys.", "runtime.", "grammar."] { assert !source.contains(word) }
-    for name in ["", "9x", "A", "a..b", "a b", "std", "loop"] { assert Namespace.of(name).is_none() }
+    for name in ["", "9x", "A", "a..b", "a b", "std", "loop", "cli", "requires"] { assert Namespace.of(name).is_none() }
 }
 
 test "Only the wanted features are included" {
@@ -42,6 +44,9 @@ test "Only the wanted features are included" {
 test "A shared runtime is named instead of copied" {
     let source = parser("s: \"x\";", Options { runtime: Namespace.of("runtime") })?
     assert source.contains("pub const LANGUAGE: runtime.Language") && !source.contains("struct Language")
+    let program = parser("s: \"x\" @x;", Options { runtime: Namespace.of("shared"), form: .Program, style: .Some(runtime.Style { groups: [runtime.Group { label: "x" }] }) })?
+    for name in ["fails { shared.Error }", "shared.MAX_INPUT", "shared.Style {", "shared.Group {"] { assert program.contains(name) }
+    assert !program.contains("runtime.")
 }
 
 test "The runtime that is written out is the one that Shuttle runs" {

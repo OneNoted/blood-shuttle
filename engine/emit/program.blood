@@ -4,7 +4,7 @@ namespace emit
 pub enum Form { Library, Program, Server }
 
 const SHOW_TREES: str = r#"
-fn show(source: str, how: Show) -> str fails { Error } {
+fn show(source: str, how: Show) -> str fails { runtime.Error } {
     match how {
         .Tree => parse(source)?.outline(LANGUAGE)
         .Json => "${parse(source)?.to_json(LANGUAGE)}\n"
@@ -12,7 +12,7 @@ fn show(source: str, how: Show) -> str fails { Error } {
             let out = ""
             for token in LANGUAGE.tokenize(source)? {
                 let text = std.json.encode(source[token.start..token.end])
-                out.push("${token.start}..${token.end} ${Symbol.of(token.symbol).name()} $text\n")
+                out.push("${token.start}..${token.end} ${LANGUAGE.name(token.symbol)} $text\n")
             }
             out
         }
@@ -26,7 +26,7 @@ const SHOW_REPAIR: str = r#"        .Repaired => match LANGUAGE.repair(source, 3
 "#
 
 const SHOW_READINGS: str = r#"
-fn show(source: str, how: Show) -> str fails { Error } {
+fn show(source: str, how: Show) -> str fails { runtime.Error } {
     let forest = LANGUAGE.forest(source)?
     match how {
         .Best => {
@@ -43,10 +43,18 @@ fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
     code
 }
 
+fn read_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let bytes = std.bytes.Bytes.new()
+    while bytes.len() <= runtime.MAX_INPUT && std.sys.Fs.read_some(file, mut bytes)? > 0 {}
+    bytes.to_str()?
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
     let file = arguments.file
-    let source = try { std.sys.Fs.read_text(file)? } catch {
+    let source = try { read_file(file)? } catch {
         std.sys.IoError { kind, .. } => return complain("$file: $kind", 1)
         std.Malformed { .. } => return complain("$file is not UTF-8 text", 1)
     }
@@ -54,13 +62,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         std.sys.Stdio.write_out(show(source, arguments.show)?)?
         0
     } catch {
-        Error { at, reason } => complain(Error { at, reason }.report(file, source), 2)
+        runtime.Error { at, reason } => complain(runtime.Error { at, reason }.report(file, source), 2)
         std.sys.IoError { kind, .. } => complain("standard output: $kind", 1)
     }
 }
 "#
 
-fn push_program(mut out: str, options: Options) {
+fn push_program(mut out: str, options: Options, prefix: str) {
     let general = options.features.contains(.Forest)
     let shows: Vec<str> = if general { ["Best", "Forks"] } else { ["Tree", "Json", "Tokens"] }
     if options.features.contains(.Repair) { shows.push("Repaired") }
@@ -69,11 +77,11 @@ fn push_program(mut out: str, options: Options) {
     let parts = options.name.text.split(".")
     out.push("\n@derive(cli.Command)\n@cli.Command(name: ${quoted(parts[parts.len() - 1])})\nstruct Arguments {\n    @cli.Command(positional: true, help: \"File to parse\")\n    file: str\n")
     out.push("    @cli.Command(default: \"${shows[0].ascii_lower_str()}\", help: \"What to print\")\n    show: Show\n}\n")
-    out.push(if general { SHOW_READINGS } else { SHOW_TREES })
+    out.push((if general { SHOW_READINGS } else { SHOW_TREES }).replace("runtime.", prefix))
     if options.features.contains(.Repair) { out.push(SHOW_REPAIR) }
     if options.style.is_some() { out.push("        .Formatted => LANGUAGE.format(source, STYLE)?.source\n") }
     out.push("    }\n}\n")
-    out.push(MAIN)
+    out.push(MAIN.replace("runtime.", prefix))
 }
 
 fn push_server(mut out: str, options: Options) {
@@ -81,10 +89,10 @@ fn push_server(mut out: str, options: Options) {
     out.push("\npub fn main() -> u8 needs { std.sys.Stdio } { LANGUAGE.serve($style) }\n")
 }
 
-fn push_style(mut out: str, style: runtime.Style) {
-    push_line(mut out, "\npub const STYLE: Style = Style {\n    width: ${style.width}\n    indent: ${style.indent}\n    groups: [")
+fn push_style(mut out: str, style: runtime.Style, prefix: str) {
+    push_line(mut out, "\npub const STYLE: ${prefix}Style = ${prefix}Style {\n    width: ${style.width}\n    indent: ${style.indent}\n    groups: [")
     for group in style.groups {
-        push_line(mut out, "        Group { label: ${quoted(group.label)}, open: ${group.open}, separator: ${quoted(group.separator)} }")
+        push_line(mut out, "        ${prefix}Group { label: ${quoted(group.label)}, open: ${group.open}, separator: ${quoted(group.separator)} }")
     }
     push_line(mut out, "    ]\n    lines: [${quoted_list(style.lines)}]\n    rows: [${quoted_list(style.rows)}]")
     push_line(mut out, "    prefixes: [${quoted_list(style.prefixes)}]\n    left: [${quoted_list(style.left)}]")

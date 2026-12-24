@@ -1,9 +1,10 @@
 namespace emit
 
-const KEYWORDS: [str; 44] = [
-    "as", "break", "catch", "const", "continue", "copy", "defer", "dyn", "else", "enum", "errdefer", "extern", "fail", "fails", "false"
-    "fn", "for", "fork", "from", "if", "impl", "in", "is", "let", "linear", "loop", "match", "move", "mut", "namespace", "needs", "priv"
-    "provide", "pub", "return", "scope", "self", "service", "struct", "test", "trait", "true", "try", "while"
+const TAKEN: [str; 50] = [
+    "as", "break", "catch", "cli", "const", "continue", "copy", "defer", "dyn", "else", "ensures", "enum", "errdefer", "extern", "fail"
+    "fails", "false", "fn", "for", "fork", "from", "if", "impl", "in", "is", "let", "linear", "loop", "match", "move", "mut", "namespace"
+    "needs", "priv", "provide", "pub", "recur", "region", "requires", "return", "scope", "self", "service", "std", "struct", "test", "trait"
+    "true", "try", "while"
 ]
 
 @derive(Eq)
@@ -13,7 +14,7 @@ pub fn Namespace.of(text: str) -> Option<Namespace> {
     for part in text.split(".") {
         let starts = part != "" && (std.text.is_ascii_lower(part.byte(0)) || part.byte(0) == '_')
         let end = part.skip_bytes(0) { byte => std.text.is_ascii_alnum(byte) || byte == '_' }
-        if !starts || end != part.len() || part == "std" || std.slice.any(KEYWORDS, { word => word == part }) { return .None }
+        if !starts || end != part.len() || std.slice.any(TAKEN, { word => word == part }) { return .None }
     }
     .Some(Namespace { text: text.clone() })
 }
