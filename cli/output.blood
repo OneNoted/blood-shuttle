@@ -172,5 +172,6 @@ fn Emission.output(emission: Emission) -> str needs { std.sys.Fs, std.sys.Stdio 
     if emission.form == .Server { features.push(.Server) }
     if style.is_some() { features.push(.Format) }
     let options = emit.Options { name: emission.name.clone(), runtime: emission.runtime.clone(), form: emission.form, features, style }
+    if options.clash() is .Some(feature) { fail Fault.Usage("--with forest keeps every reading instead of one tree and does not go with ${feature.name().ascii_lower_str()}") }
     source.accept(try { emit.parser(source.text, options)? })?
 }

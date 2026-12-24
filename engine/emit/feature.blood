@@ -1,6 +1,6 @@
 namespace emit
 
-@derive(Copy, Eq, cli.Value)
+@derive(Copy, Eq, std.Name, cli.Value)
 pub enum Feature { Complete, Repair, Document, Select, Format, Server, Forest }
 
 const CORE: [str; 4] = ["language", "error", "scan", "tree"]

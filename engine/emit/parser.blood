@@ -88,6 +88,13 @@ pub struct Options {
     pub style: Option<runtime.Style> = .None
 }
 
+pub fn Options.clash(options: Options) -> Option<Feature> {
+    let forest = false
+    let other: Option<Feature> = .None
+    for feature in options.features { if feature == .Forest { forest = true } else { other = .Some(feature) } }
+    if forest { other } else { .None }
+}
+
 fn parse_function(options: Options, prefix: str) -> str {
     if options.features.contains(.Forest) {
         return "pub fn read(source: str, penalties: Vec<${prefix}Penalty>, limit: u64) -> Vec<${prefix}Reading> fails { ${prefix}Error } {\n    LANGUAGE.forest(source)?.best(LANGUAGE, penalties, limit)?\n}\n"
@@ -95,7 +102,7 @@ fn parse_function(options: Options, prefix: str) -> str {
     "pub fn parse(source: str) -> ${prefix}Tree fails { ${prefix}Error } { LANGUAGE.parse(source)? }\n"
 }
 
-pub fn parser(source: str, options: Options) -> str fails { grammar.Error } {
+pub fn parser(source: str, options: Options) -> str fails { grammar.Error } requires options.clash().is_none() {
     let machine = shuttle.Machine.read(source)?
     machine.lexer.minimize()?
     let general = options.features.contains(.Forest)

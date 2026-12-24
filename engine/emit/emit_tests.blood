@@ -36,6 +36,7 @@ test "Only the wanted features are included" {
     assert (try parser("s: s s | \"x\";", Options {})) is .Err(error) && error.message.contains("shift/reduce conflict")
     let server = parser("s: \"x\";", Options { form: .Server, features: [.Server] })?
     assert server.contains("LANGUAGE.serve(.None)")
+    assert Options { features: [.Forest, .Repair] }.clash() == .Some(.Repair) && Options { features: [.Server, .Repair] }.clash().is_none()
 }
 
 test "A shared runtime is named instead of copied" {
