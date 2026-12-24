@@ -1,6 +1,6 @@
 # Worksheet language
 
-Each statement ends with a semicolon. Evaluate a file with `mise run worksheet -- path/to/input.sheet` or pass one expression with `mise run worksheet -- --expr "2 [mi] as [km]"`. Double-quote the argument in the shell. The worksheet itself has no string type.
+Each statement ends with a semicolon. Evaluate a file with `blood run worksheet.main -- path/to/input.sheet` or pass one expression with `blood run worksheet.main -- --expr "2 [mi] as [km]"`. Double-quote the argument in the shell. The worksheet itself has no string type.
 
 ```text
 unit tray = 24 [oz];
@@ -43,15 +43,9 @@ The runtime uses binary64 numbers. It checks finite results, dimensions and divi
 
 ## Build a standalone copy
 
-From the repository root, run the following in Bash after installing the tools with mise.
-
 ```sh
-mkdir -p build/worksheet/src
-sed 's/shuttle.main/worksheet.main/' package.blood > build/worksheet/package.blood
-mise run run -- emit-fold --compact --namespace worksheet examples/worksheet.shuttle > build/worksheet/src/parser.blood
-cp examples/worksheet.blood.in build/worksheet/src/main.blood
-cp src/measure_{value,units,eval,sheet,output}.blood build/worksheet/src/
-mise exec -- sh -c 'cd build/worksheet && transfusion check && transfusion run -- ../../examples/crossing.sheet'
+blood build worksheet.main -o build/worksheet
+build/worksheet examples/worksheet/crossing.sheet
 ```
 
-The package needs the generated parser, the callback file and the five measure modules. It can run without the grammar or the rest of Shuttle. The worksheet task builds this same combination in a temporary directory and supplies the crossing example as the default input.
+[examples/worksheet](../examples/worksheet) is a complete package. Its parser `syntax.blood` was written by `shuttle emit`, so the folder can be copied and built without the grammar or the rest of Shuttle.

@@ -5,28 +5,28 @@ Shuttle supports two different editor workflows. While authoring the grammar its
 ## Try it on station boards
 
 ```sh
-mise run station
-mise run target
-mise run station-editor
+mkdir -p build/station/src
+echo 'Package { name: "station", entry: "station.main" }' > build/station/package.blood
+build/shuttle emit examples/jsonc/jsonc.shuttle --name station --form server --style examples/jsonc/jsonc.layout.json > build/station/src/station.blood
+(cd build/station && blood build station.main -o station)
 ```
 
-The first command creates a package under `build/station`. Its source file contains the scanner, parsing tables, editor runtime and a stdio entry point. Copy the directory to another machine with a compatible Transfusion on PATH to use it independently. The second command compares live protocol sessions against the source service and an isolated generated package. The final command runs Neovim headlessly, formats a buffer containing an emoji and applies a quick fix for a missing closing bracket.
+This writes a package with one source file, which contains the scanner, the parsing table, the formatting style and the server, and builds it. The program runs on its own.
 
-With Neovim 0.11 or later, start from this example. Put the absolute path to the package in `station`. Start Neovim from a shell where `transfusion` is on PATH. The example uses its own extension to avoid conflicting with JSON services.
+With Neovim 0.11 or later, start from this example. Put the absolute path to the program in `station`. The example uses its own extension to avoid conflicting with JSON services.
 
 ```lua
-local station = '/absolute/path/to/build/station'
+local station = '/absolute/path/to/build/station/station'
 vim.filetype.add({ extension = { board = 'station' } })
 vim.lsp.config('station', {
-  cmd = { 'transfusion', 'run', '--', 'style.json' },
-  cmd_cwd = station,
+  cmd = { station },
   filetypes = { 'station' },
   workspace_required = false,
 })
 vim.lsp.enable('station')
 ```
 
-Open an empty `platform.board` and paste the contents of [board.jsonc](../examples/board.jsonc). Try the following.
+Open an empty `platform.board` and paste the contents of [board.jsonc](../examples/jsonc/board.jsonc). Try the following.
 
 1. Hover on `0.750` to see its terminal, production labels and enclosing object. Bracketed numbers in hover text are half-open UTF-8 byte ranges.
 2. Run `:lua vim.lsp.buf.format()`. The inline policy for short groups keeps the three metro lines on one line.
@@ -38,29 +38,10 @@ Open an empty `platform.board` and paste the contents of [board.jsonc](../exampl
 During development, point your editor at the command below with this repository as its working directory. Reconnect after changing the grammar or formatting policy. Passes over a grammar happen once at startup.
 
 ```sh
-mise run run -- serve examples/worksheet.shuttle examples/worksheet.layout.json
+build/shuttle serve examples/worksheet/worksheet.shuttle --style examples/worksheet/worksheet.layout.json
 ```
 
-The process waits for framed LSP messages. It does not read a text document from stdin. To ship that service, emit a module into a new package. The example assumes a fresh `build/formulas` directory.
-
-```sh
-mkdir -p build/formulas/src
-mise run run -- emit-server --namespace formulas --compact examples/worksheet.shuttle > build/formulas/src/service.blood
-cp examples/worksheet.layout.json build/formulas/style.json
-```
-
-Add `build/formulas/package.blood` with this manifest.
-
-```blood
-Package {
-    name: "formulas"
-    version: "0.1.0"
-    src: "src"
-    entry: "formulas.main"
-}
-```
-
-Run `transfusion check` inside the new directory. Configure the editor command as `transfusion run -- style.json` with that directory as the working directory. The optional JSON file controls formatting. Omit it to start without formatting support. The server never loads document contents from their URIs. The client must send each open document.
+The process waits for framed LSP messages. It does not read a text document from stdin. To ship that service, emit it with `--form server` as above. Leave out `--style` for a server without formatting. The server never loads document contents from their URIs. The client must send each open document.
 
 ## Protocol behavior
 
