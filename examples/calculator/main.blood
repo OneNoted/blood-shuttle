@@ -1,0 +1,38 @@
+namespace calculator
+
+fn value(tree: syntax.Tree, id: u64) -> f64 {
+    match syntax.Case.of(tree, id) {
+        .Lt(a, _, b) => if value(tree, a) < value(tree, b) { 1.0 } else { 0.0 }
+        .Add(a, _, b) => value(tree, a) + value(tree, b)
+        .Sub(a, _, b) => value(tree, a) - value(tree, b)
+        .Mul(a, _, b) => value(tree, a) * value(tree, b)
+        .Div(a, _, b) => value(tree, a) / value(tree, b)
+        .Pow(a, _, b) => value(tree, a).pow(value(tree, b))
+        .Neg(_, a) => -value(tree, a)
+        .Group(_, a, _) => value(tree, a)
+        .Number(token) => std.num.parse_f64(tree.text(token)) ?? 0.0
+        .Token(_) => 0.0
+    }
+}
+
+pub fn calculate(source: str) -> f64 fails { syntax.Error } {
+    let tree = syntax.parse(source)?
+    value(tree, tree.root())
+}
+
+fn answer(source: str) -> Result<str, str> {
+    match (try calculate(source)) {
+        .Ok(result) => .Ok("$result\n")
+        .Err(error) => .Err(error.report("input", source))
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    match answer(std.text.join(std.os.args(), " ")) {
+        .Ok(text) => if (try std.sys.Stdio.write_out(text)).is_ok() { 0 } else { 1 }
+        .Err(report) => {
+            std.sys.Stdio.eprintln(report)
+            2
+        }
+    }
+}

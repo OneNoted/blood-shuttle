@@ -9,6 +9,7 @@ write() {
     mv build/parser.tmp "$3"
 }
 write examples/shuttle.shuttle notation engine/notation/parser.blood "--runtime runtime"
+write examples/operators.shuttle calculator.syntax examples/calculator/syntax.blood ""
 write examples/worksheet/worksheet.shuttle worksheet.syntax examples/worksheet/syntax.blood ""
 write examples/jsonc/jsonc.shuttle jsonc.syntax examples/jsonc/syntax.blood "--with select"
 write examples/postcard/postcard.shuttle postcard.syntax examples/postcard/syntax.blood ""

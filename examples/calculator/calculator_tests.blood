@@ -1,0 +1,12 @@
+namespace calculator
+
+test "Precedence decides what is calculated first" {
+    for (source, expected) in [("1 + 2 * 3", 7.0f64), ("2 ** 3 ** 2", 512.0), ("10 - 4 - 3", 3.0), ("-2 ** 2", -4.0), ("(1 + 2) * 3 < 10", 1.0)] {
+        assert calculate(source)? == expected
+    }
+}
+
+test "A mistake is shown where it is" {
+    assert (try calculate("8 +* 2")) is .Err(error) && error.report("input", "8 +* 2").starts_with("input:1:4: unexpected Star \"*\"")
+    assert (try calculate("1 < 2 < 3")) is .Err(chain) && chain.at == 6
+}

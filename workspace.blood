@@ -1,1 +1,1 @@
-Workspace { members: [".", "engine", "wasm", "web", "examples/worksheet", "examples/jsonc", "examples/postcard", "examples/readings"] }
+Workspace { members: [".", "engine", "wasm", "web", "examples/calculator", "examples/worksheet", "examples/jsonc", "examples/postcard", "examples/readings"] }
