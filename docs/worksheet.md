@@ -1,6 +1,6 @@
-# Worksheet language
+# Calculate with units
 
-Each statement ends with a semicolon. Evaluate a file with `blood run worksheet.main -- path/to/input.sheet` or pass one expression with `blood run worksheet.main -- --expr "2 [mi] as [km]"`. Double-quote the argument in the shell. The worksheet itself has no string type.
+[examples/worksheet](../examples/worksheet) is a small language that knows metres from seconds, built on a generated LALR parser. Each statement ends with a semicolon. Evaluate a file with `blood run worksheet.main -- path/to/input.sheet` or pass one expression with `blood run worksheet.main -- --expr "2 [mi] as [km]"`. Double-quote the argument in the shell. The worksheet itself has no string type.
 
 ```text
 unit tray = 24 [oz];
@@ -39,7 +39,7 @@ For example, `1 [m/s^2]`, `1 [m*s^-2]` and `1 [N/kg]` represent the same acceler
 
 The default table rounds for display. Pass `--json` before the file name or `--expr` for numeric values, unit labels and half-open UTF-8 byte ranges for each show statement. One-line expressions are wrapped in `show result = ...;` before parsing. Ranges and diagnostics refer to that expanded source.
 
-The runtime uses binary64 numbers. It checks finite results, dimensions and division by zero. It does not track uncertainty or guarantee decimal precision. Limit files to 256 KiB, 4,096 named variables and 256 custom units. Dimension exponents must stay between −64 and 64.
+The runtime uses binary64 numbers. It checks finite results, dimensions and division by zero. It does not track uncertainty or guarantee decimal precision. A worksheet can have 4,096 variables and 256 units of its own. Dimension exponents must stay between −64 and 64.
 
 ## Build a standalone copy
 

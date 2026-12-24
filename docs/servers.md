@@ -1,19 +1,34 @@
-# Give a language its own editor service
+# Language servers
 
-Shuttle supports two different editor workflows. While authoring the grammar itself, use [the grammar service](../README.md#use-shuttle-in-an-editor) for declarations, references and renames. To edit documents in the language you defined, give the service your grammar.
+Shuttle has two servers for editors. One is for people who write grammars. The other is for people who write in the language that a grammar describes, and you can ship it as a program of its own. Both speak the Language Server Protocol over standard input and output, never open a file themselves and never write one.
 
-## Try it on station boards
+## For your own language
+
+While you work on the grammar, start the server from it:
+
+```text
+shuttle serve examples/worksheet/worksheet.shuttle --style examples/worksheet/worksheet.layout.json
+```
+
+When the language is done, write a server that doesn't need Shuttle or the grammar. This one is for JSON with comments:
 
 ```sh
 mkdir -p build/station/src
 echo 'Package { name: "station", entry: "station.main" }' > build/station/package.blood
-build/shuttle emit examples/jsonc/jsonc.shuttle --name station --form server --style examples/jsonc/jsonc.layout.json > build/station/src/station.blood
+shuttle emit examples/jsonc/jsonc.shuttle --name station --form server --style examples/jsonc/jsonc.layout.json > build/station/src/station.blood
 (cd build/station && blood build station.main -o station)
 ```
 
-This writes a package with one source file, which contains the scanner, the parsing table, the formatting style and the server, and builds it. The program runs on its own.
+It offers
 
-With Neovim 0.11 or later, start from this example. Put the absolute path to the program in `station`. The example uses its own extension to avoid conflicting with JSON services.
+- error messages with a place while you type,
+- completion with the tokens that can follow,
+- hover text that names the rules around the cursor,
+- larger and larger selections along the tree, and folding,
+- quick fixes that [repair](files.md#repair) an error with one or two tokens,
+- formatting, if you gave it a [style](files.md#format).
+
+A setup for Neovim 0.11 or later, with the path to your program:
 
 ```lua
 local station = '/absolute/path/to/build/station/station'
@@ -26,29 +41,31 @@ vim.lsp.config('station', {
 vim.lsp.enable('station')
 ```
 
-Open an empty `platform.board` and paste the contents of [board.jsonc](../examples/jsonc/board.jsonc). Try the following.
+Open an empty `platform.board`, paste [board.jsonc](../examples/jsonc/board.jsonc) and try it: hover over `0.750`, run `:lua vim.lsp.buf.format()`, or delete the last brace and run `:lua vim.lsp.buf.code_action()` where the error is.
 
-1. Hover on `0.750` to see its terminal, production labels and enclosing object. Bracketed numbers in hover text are half-open UTF-8 byte ranges.
-2. Run `:lua vim.lsp.buf.format()`. The inline policy for short groups keeps the three metro lines on one line.
-3. Remove the last closing brace. Once diagnostics arrive, move to the reported error range and run `:lua vim.lsp.buf.code_action()`. Check the suggested correction before applying it.
-4. Save once the document is valid again. Formatting and code actions only send edits to the client.
+## For grammars
 
-## Build a different service
+`shuttle serve` without a grammar is the server for `.shuttle` files. It knows more, since it knows what the names mean: go to definition, references, rename, symbols, colors, formatting, completion of names and directives, undefined names, and conflicts.
 
-During development, point your editor at the command below with this repository as its working directory. Reconnect after changing the grammar or formatting policy. Passes over a grammar happen once at startup.
-
-```sh
-build/shuttle serve examples/worksheet/worksheet.shuttle --style examples/worksheet/worksheet.layout.json
+```lua
+vim.filetype.add({ extension = { shuttle = 'shuttle' } })
+vim.lsp.config('shuttle', {
+  cmd = { 'shuttle', 'serve' },
+  filetypes = { 'shuttle' },
+  root_markers = { '.git' },
+  workspace_required = false,
+})
+vim.lsp.enable('shuttle')
 ```
 
-The process waits for framed LSP messages. It does not read a text document from stdin. To ship that service, emit it with `--form server` as above. Leave out `--style` for a server without formatting. The server never loads document contents from their URIs. The client must send each open document.
+Open [operators.shuttle](../examples/operators.shuttle), put the cursor on `N` and rename it.
 
-## Protocol behavior
+`mise run neovim` uses both servers from a real Neovim: it renames, formats and repairs.
 
-Both service forms use UTF-16 LSP coordinates with incremental changes. A batch applies in transmitted order against intermediate text. If a batch fails after identifying a new revision, queries for that document pause until the client sends a newer full replacement or closes and reopens it. Older revisions are ignored. A parse error is an ordinary document state. Such documents keep diagnostics and can receive completions and repairs.
+## Limits
 
-Hover shows the active syntax path. Folding keeps a closing line visible. A selection request accepts up to 64 positions and returns at most 64 nested spans per position. Completion uses the viable prefix before the cursor, including partial literal recovery where possible. Each proposed insertion was rescanned against the prefix. The unedited suffix may still require changes.
-
-Clients advertising versioned workspace edits can request quick fixes. The server considers one correction within two token edits and verifies the candidate by parsing. It never automatically applies it. Lexical errors, unrelated selections and inputs over 8192 bytes or 512 tape entries receive no quick fixes. The editor must support versioned document changes for this feature.
-
-The service handles up to eight documents of 64 KiB each, 128 changes and 1 MiB cumulative text processing per notification, and 4 MiB per inbound protocol frame. Its parser must be deterministic. The service works on syntax and gives no project-wide type or name analysis for the input language.
+- 64 open documents of up to 1 MiB each. Quick fixes stop at 64 KiB.
+- The grammar must have no conflicts. Readings of ambiguous grammars are not available here.
+- A quick fix needs an editor that supports versioned document changes.
+- For your own language the server knows syntax only. It has no idea what the names mean.
+- If a change from the editor makes no sense, the server waits for the full text before it answers questions about that document again.
