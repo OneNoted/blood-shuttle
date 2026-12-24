@@ -116,17 +116,22 @@ expr: expr "+" expr @add
         <div class="prose">
             <p>The rules above become one Blood file<b id="lines"> of 659 lines</b>. In it are the scanner, the parsing table and a type with one case for each name you gave with <code>@</code>. It uses nothing outside itself, and it doesn't need the grammar when it runs.</p>
             <p class="acts"><button type="button" id="copy">Copy the parser</button><button type="button" id="save">Download parser.blood</button></p>
-            <p>A program that uses it matches on those cases, and the compiler tells you when one is missing:</p>
-            <pre class="code">fn value(tree: parser.Tree, id: u64) -&gt; f64 {
-    match parser.Case.of(tree, id) {
-        .Add(a, _, b) =&gt; value(tree, a) + value(tree, b)
-        .Subtract(a, _, b) =&gt; value(tree, a) - value(tree, b)
-        .Multiply(a, _, b) =&gt; value(tree, a) * value(tree, b)
-        .Divide(a, _, b) =&gt; value(tree, a) / value(tree, b)
-        .Group(_, a, _) =&gt; value(tree, a)
-        .Number(n) =&gt; std.num.parse_f64(tree.text(n)) ?? 0.0
-        .Token(_) =&gt; 0.0
+            <p>A program that uses it goes through the tree from the leaves up and matches on those cases. The compiler tells you when one is missing:</p>
+            <pre class="code">fn calculate(line: str) -&gt; f64 fails { parser.Error } {
+    let tree = parser.parse(line)?
+    let values: Vec&lt;f64&gt; = []
+    for id in 0..tree.nodes.len() {
+        values.push(match parser.Case.of(tree, id) {
+            .Add(a, _, b) =&gt; values[a] + values[b]
+            .Subtract(a, _, b) =&gt; values[a] - values[b]
+            .Multiply(a, _, b) =&gt; values[a] * values[b]
+            .Divide(a, _, b) =&gt; values[a] / values[b]
+            .Group(_, a, _) =&gt; values[a]
+            .Number(n) =&gt; std.num.parse_f64(tree.text(n)) ?? 0.0
+            .Token(_) =&gt; 0.0
+        })
     }
+    values[tree.root()]
 }</pre>
         </div>
         <pre class="code tall" tabindex="0" aria-label="Generated parser"><code id="parser">pub enum Case {

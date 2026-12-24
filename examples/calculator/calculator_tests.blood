@@ -6,6 +6,10 @@ test "Precedence decides what is calculated first" {
     }
 }
 
+test "Long and deep lines need no more stack than short ones" {
+    assert calculate("${"1+".repeat(20000)}1")? == 20001.0 && calculate("${"-".repeat(20001)}1")? == -1.0
+}
+
 test "A mistake is shown where it is" {
     assert (try calculate("8 +* 2")) is .Err(error) && error.report("input", "8 +* 2").starts_with("input:1:4: unexpected Star \"*\"")
     assert (try calculate("1 < 2 < 3")) is .Err(chain) && chain.at == 6

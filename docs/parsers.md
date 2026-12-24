@@ -20,24 +20,24 @@ shuttle emit examples/json.shuttle --name route --form program > build/route/src
 ## Use the tree
 
 ```blood
-fn value(tree: syntax.Tree, id: u64) -> f64 {
-    match syntax.Case.of(tree, id) {
-        .Add(a, _, b) => value(tree, a) + value(tree, b)
-        .Number(token) => std.num.parse_f64(tree.text(token)) ?? 0.0
-        _ => 0.0
-    }
-}
-
 pub fn calculate(source: str) -> f64 fails { syntax.Error } {
     let tree = syntax.parse(source)?
-    value(tree, tree.root())
+    let values: Vec<f64> = []
+    for id in 0..tree.nodes.len() {
+        values.push(match syntax.Case.of(tree, id) {
+            .Add(a, _, b) => values[a] + values[b]
+            .Number(token) => std.num.parse_f64(tree.text(token)) ?? 0.0
+            _ => 0.0
+        })
+    }
+    values[tree.root()]
 }
 ```
 
 - `parse(source)?` gives a `Tree` or fails with an `Error`. `error.report(path, source)` is the message with the line and a caret below it.
 - `Case.of(tree, id)` has one case for each label of the grammar, with the numbers of the children. Tokens are `.Token(symbol)`. `_` stands for children you don't need, such as the operator. An alternative with `*`, `+` or a list has any number of children: walk them with `tree.children(id)`.
 - `tree.text(id)` is the text of a node, and `tree.nodes[id]` has its `start` and `end` in bytes.
-- Children have smaller numbers than their parents, so a loop from 0 to the root visits the tree from the leaves up, without recursion.
+- Children have smaller numbers than their parents, so one loop visits the tree from the leaves up. A recursive function reads well too, but a line with 60,000 plus signs is a tree of that depth and overflows the stack.
 
 [examples/calculator](../examples/calculator) is a complete program with 38 lines around its parser.
 

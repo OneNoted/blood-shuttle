@@ -1,23 +1,23 @@
 namespace calculator
 
-fn value(tree: syntax.Tree, id: u64) -> f64 {
-    match syntax.Case.of(tree, id) {
-        .Lt(a, _, b) => if value(tree, a) < value(tree, b) { 1.0 } else { 0.0 }
-        .Add(a, _, b) => value(tree, a) + value(tree, b)
-        .Sub(a, _, b) => value(tree, a) - value(tree, b)
-        .Mul(a, _, b) => value(tree, a) * value(tree, b)
-        .Div(a, _, b) => value(tree, a) / value(tree, b)
-        .Pow(a, _, b) => value(tree, a).pow(value(tree, b))
-        .Neg(_, a) => -value(tree, a)
-        .Group(_, a, _) => value(tree, a)
-        .Number(token) => std.num.parse_f64(tree.text(token)) ?? 0.0
-        .Token(_) => 0.0
-    }
-}
-
 pub fn calculate(source: str) -> f64 fails { syntax.Error } {
     let tree = syntax.parse(source)?
-    value(tree, tree.root())
+    let values: Vec<f64> = []
+    for id in 0..tree.nodes.len() {
+        values.push(match syntax.Case.of(tree, id) {
+            .Lt(a, _, b) => if values[a] < values[b] { 1.0 } else { 0.0 }
+            .Add(a, _, b) => values[a] + values[b]
+            .Sub(a, _, b) => values[a] - values[b]
+            .Mul(a, _, b) => values[a] * values[b]
+            .Div(a, _, b) => values[a] / values[b]
+            .Pow(a, _, b) => values[a].pow(values[b])
+            .Neg(_, a) => -values[a]
+            .Group(_, a, _) => values[a]
+            .Number(token) => std.num.parse_f64(tree.text(token)) ?? 0.0
+            .Token(_) => 0.0
+        })
+    }
+    values[tree.root()]
 }
 
 fn answer(source: str) -> Result<str, str> {

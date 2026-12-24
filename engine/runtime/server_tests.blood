@@ -76,7 +76,7 @@ test "Positions agree with counting the characters before them" (seed: u64) {
         let expected = Point { line: 0, character: 0 }
         for (at, char) in source.char_indices() {
             let splits = char == '\n' && at > 0 && source.byte(at - 1) == '\r'
-            if !splits { assert lines.point(at)? == expected && lines.offset(expected)? == at }
+            assert splits || (lines.point(at)? == expected && lines.offset(expected)? == at)
             let ends = char == '\n' || (char == '\r' && (at + 1 == source.len() || source.byte(at + 1) != '\n'))
             expected = if ends { Point { line: expected.line + 1, character: 0 } } else {
                 Point { line: expected.line, character: expected.character + if char > 0xffff { 2 } else { 1 } }
