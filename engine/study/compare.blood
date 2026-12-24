@@ -1,8 +1,8 @@
 namespace study
 
 pub fn compare(spec: grammar.Spec) -> str fails { grammar.Error } {
-    let g = grammar.Grammar.of(spec)?
     let _ = lexer.Lexer.of(spec)?
+    let g = grammar.Grammar.of(spec)?
     let sets = lr.Sets.of(g)?
     let out = "         states   items  actions  conflicts\n"
     for algorithm in [grammar.Algorithm.Slr, .Lalr, .Lr1] {

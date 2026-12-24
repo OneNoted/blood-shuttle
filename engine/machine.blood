@@ -11,8 +11,8 @@ pub struct Machine {
 pub fn Machine.read(source: str) -> Machine fails { grammar.Error } { Machine.of(grammar.Spec.read(source)?)? }
 
 pub fn Machine.of(spec: grammar.Spec) -> Machine fails { grammar.Error } {
-    let g = grammar.Grammar.of(spec)?
     let lexer = lexer.Lexer.of(spec)?
+    let g = grammar.Grammar.of(spec)?
     let algorithm = spec.algorithm ?? .Slr
     let sets = lr.Sets.of(g)?
     let automaton = lr.Automaton.of(g, sets, algorithm)?
@@ -49,8 +49,9 @@ pub fn compile(source: str) -> runtime.Language fails { grammar.Error } {
 
 pub fn general(source: str) -> runtime.Language fails { grammar.Error } {
     let spec = grammar.Spec.read(source)?
+    let lexer = lexer.Lexer.of(spec)?
     let g = grammar.Grammar.of(spec)?
-    runtime.Language { symbols: g.symbols.clone(), rules: language_rules(g), ..lexer.Lexer.of(spec)?.language() }
+    runtime.Language { symbols: g.symbols.clone(), rules: language_rules(g), ..lexer.language() }
 }
 
 pub fn Machine.summary(machine: Machine) -> str {
