@@ -1,0 +1,45 @@
+namespace loom
+
+fn write(text: str, mut out: [u8]) -> u32 {
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
+fn refused(at: u64, message: str) -> str { "{\"error\":${std.json.encode(Fault { at, message: message.clone() })}}" }
+
+pub fn described(source: str) -> str {
+    match try { study.describe(source)? } {
+        .Ok(description) => std.json.encode(description)
+        .Err(error) => refused(error.at, error.message)
+    }
+}
+
+pub fn traced(source: str, input: str) -> str {
+    match try { shuttle.compile(source)? } {
+        .Ok(language) => std.json.encode(trace(language, input))
+        .Err(error) => refused(error.at, error.message)
+    }
+}
+
+pub fn written(source: str) -> str {
+    match try { emit.parser(source, emit.Options {})? } {
+        .Ok(parser) => std.json.encode(parser)
+        .Err(error) => refused(error.at, error.message)
+    }
+}
+
+@export("shuttle_describe")
+fn export_describe(source: [u8], mut out: [u8]) -> u32 { write(described(std.text.from_utf8_lossy(source)), mut out) }
+
+@export("shuttle_trace")
+fn export_trace(source: [u8], input: [u8], mut out: [u8]) -> u32 {
+    write(traced(std.text.from_utf8_lossy(source), std.text.from_utf8_lossy(input)), mut out)
+}
+
+@export("shuttle_emit")
+fn export_emit(source: [u8], mut out: [u8]) -> u32 { write(written(std.text.from_utf8_lossy(source)), mut out) }
+
+@export("shuttle_arrange")
+fn export_arrange(parents: [u32], widths: [u32], gap: u32, mut out: [u8]) -> u32 {
+    write(if arrange(parents, widths, gap.to_u64()) is .Some(plan) { std.json.encode(plan) } else { refused(0, "invalid tree") }, mut out)
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "shuttle-wasm"
+    deps: [Dep { name: "shuttle-engine", source: .Path { path: "../engine" } }]
+    ffi: Ffi { symbols: ["shuttle_*"] }
+}

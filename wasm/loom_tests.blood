@@ -1,0 +1,86 @@
+namespace loom
+
+const OPERATORS: str = "%skip S / +/; %left \"+\"; %left \"*\"; e: e \"+\" e @add | e \"*\" e @mul | \"x\" @x;"
+
+fn boxes(parents: [u32], widths: [u32], gap: u64) -> Vec<Box> { if arrange(parents, widths, gap) is .Some(plan) { plan.boxes } else { [] } }
+
+test "A trace lists shifts, reductions and the end in order" {
+    let trace = trace(shuttle.compile("s: a \"x\"; a: %empty;")?, "x")
+    assert [step.operation for step in trace.steps] == [.Reduce, .Shift, .Reduce, .Accept] && trace.error.is_none()
+    assert [step.depth for step in trace.steps] == [1, 2, 1, 1] && trace.steps[0].rule == 2
+    for i in 1..trace.steps.len() { assert trace.steps[i].state == trace.steps[i - 1].target }
+}
+
+test "A trace stops at a wrong token without speculative steps" {
+    let trace = trace(shuttle.compile("s: \"a\" word \"c\" | \"b\" word \"d\"; word: \"x\";")?, "axd")
+    let .Some(error) = trace.error else { fail std.NotFound {} }
+    assert error.at == 2 && error.message.contains("expected \"c\"") && trace.steps.len() == 2 && trace.expected == [2]
+}
+
+test "The nodes of a trace are the nodes of the parse tree" {
+    let language = shuttle.compile(OPERATORS)?
+    for source in ["x", "x + x * x", "x * x + x + x"] {
+        let trace = trace(language, source)
+        let tree = language.parse(source)?
+        assert trace.nodes.len() == tree.nodes.len() && trace.steps.len() == tree.nodes.len() + 1
+        for id in 0..tree.nodes.len() {
+            assert trace.nodes[id].symbol == tree.nodes[id].symbol && trace.nodes[id].rule == tree.nodes[id].rule
+            for child in tree.children(id) { assert trace.nodes[child].parent == .Some(id) }
+        }
+    }
+}
+
+test "Skipped tokens and open modes show up in a trace" {
+    let language = shuttle.compile("%skip S / +/; %token Open \"{\" %push In; %mode In; %token Close \"}\" %pop; s: Open Close;")?
+    let trace = trace(language, " {")
+    assert trace.tokens.len() == 2 && trace.tokens[0].skipped && trace.steps.is_empty()
+    assert trace.error is .Some(fault) && fault.message.contains("unclosed lexer mode 'In'")
+}
+
+test "Boxes of a tree stand above their children and never overlap" {
+    let plan = arrange([4, 3, 3, 4, 5], [40, 50, 60, 20, 30], 10) ?? Plan { width: 0, depth: 9, boxes: [] }
+    assert plan.width == 170 && plan.depth == 2 && [box.level for box in plan.boxes] == [1, 2, 2, 1, 0]
+    assert plan.boxes[0].x == 0 && plan.boxes[1].x == 50 && plan.boxes[2].x == 110 && plan.boxes[3].x == 100 && plan.boxes[4].x == 70
+}
+
+test "Hidden boxes hand their children to the box above" {
+    let boxes = boxes([2, 2, 3, 4], [30, 30, 0, 50], 10)
+    assert boxes[0].parent == .Some(3) && boxes[1].parent == .Some(3) && boxes[0].level == 1 && boxes[1].x == 40
+}
+
+test "Broken trees are refused" {
+    assert arrange([], [], 10).is_none() && arrange([1], [0], 10).is_none() && arrange([0, 2], [10, 10], 10).is_none()
+    assert arrange([5, 2], [10, 10], 10).is_none() && arrange([1, 2], [10], 10).is_none()
+}
+
+test "Random trees keep rows apart" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..40 {
+        let count = 1 + rng.below(40)
+        let parents = [if id + 1 == count { count.to_u32() } else { rng.range_u64(id + 1, count).to_u32() } for id in 0..count]
+        let open: Vec<u32> = [count.to_u32()]
+        for back in 1..count {
+            let id = count - 1 - back
+            while open.len() > 1 && rng.below(3) == 0 { open.truncate(open.len() - 1) }
+            open.push((id + 1).to_u32())
+            parents[id] = if parents[id + 1] == (id + 1).to_u32() { parents[id] } else { (id + 1).to_u32() }
+        }
+        let widths = [if id + 1 < count && rng.below(5) == 0 { 0 } else { (10 + rng.below(90)).to_u32() } for id in 0..count]
+        let plan = arrange(parents, widths, 8) ?? continue
+        let ends: Map<u64, u64> = Map.new()
+        for id in 0..count {
+            if widths[id] == 0 { continue }
+            let box = plan.boxes[id]
+            assert box.x >= (ends.lookup(box.level) ?? 0) && box.x + widths[id].to_u64() <= plan.width
+            ends.insert(box.level, box.x + widths[id].to_u64() + 8)
+        }
+    }
+}
+
+test "The exports answer with JSON for good and bad grammars" {
+    assert described("s: t;") == "{\"error\":{\"at\":3,\"message\":\"undefined symbol 't'\"}}"
+    assert described(OPERATORS).contains("\"algorithm\":\"slr\"") && traced(OPERATORS, "x+x").contains("\"error\":null")
+    assert traced("s:", "x").starts_with("{\"error\":") && written(OPERATORS).starts_with("\"// https://")
+    let short: [u8; 4] = [0; 4]
+    assert write("hello", mut short) == 5 && short[0] == 0 && write("hey", mut short) == 3 && short[0] == 'h'
+}

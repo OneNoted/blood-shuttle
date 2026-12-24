@@ -1,0 +1,113 @@
+namespace loom
+
+const MAX_STEPS: u64 = 65536
+
+@derive(std.Json)
+struct Fault {
+    at: u64
+    message: str
+}
+
+@derive(Copy, std.Json)
+struct Piece {
+    symbol: u64
+    start: u64
+    end: u64
+    mode: u64
+    skipped: bool
+}
+
+@derive(Copy, std.Json)
+struct Step {
+    operation: Operation
+    state: u64
+    target: u64
+    rule: u64 = 0
+    token: u64
+    depth: u64
+}
+
+@derive(Copy, Eq, std.Json)
+enum Operation { @std.Json(rename: "shift") Shift, @std.Json(rename: "reduce") Reduce, @std.Json(rename: "accept") Accept }
+
+@derive(Copy, std.Json)
+struct NodeInfo {
+    symbol: u64
+    rule: u64
+    start: u64
+    end: u64
+    parent: Option<u64>
+}
+
+@derive(std.Json)
+struct Trace {
+    tokens: Vec<Piece> = []
+    steps: Vec<Step> = []
+    nodes: Vec<NodeInfo> = []
+    expected: Vec<u64> = []
+    state: u64 = 0
+    error: Option<Fault> = .None
+}
+
+fn Trace.scan(mut trace: Trace, language: runtime.Language, source: str) fails { runtime.Error } {
+    let budget = runtime.scan_budget(source)?
+    let modes = runtime.Modes {}
+    let at: u64 = 0
+    while at < source.len() {
+        let mode = modes.active()
+        let token = language.scanner.longest(source, at, mode, mut budget)?.token
+        let terminal = language.terminals[token.symbol]
+        trace.tokens.push(Piece { symbol: token.symbol, start: token.start, end: token.end, mode, skipped: terminal.skipped })
+        modes.turn(terminal.turn, at)?
+        at = token.end
+    }
+    modes.finish(language)?
+}
+
+fn Trace.record(mut trace: Trace, language: runtime.Language, mut states: Vec<u64>, plan: runtime.Plan, action: runtime.Action, token: u64) {
+    for rule in plan.rules {
+        let state = states[states.len() - 1]
+        states.truncate(states.len() - language.rules[rule].body.len())
+        if language.table.find(states[states.len() - 1], language.rules[rule].head) is .Some(.Goto(next)) { states.push(next) }
+        trace.steps.push(Step { operation: .Reduce, state, target: states[states.len() - 1], rule, token, depth: states.len() - 1 })
+    }
+    let state = states[states.len() - 1]
+    if action is .Shift(next) { states.push(next) }
+    let operation: Operation = if action == .Accept { .Accept } else { .Shift }
+    trace.steps.push(Step { operation, state, target: states[states.len() - 1], token, depth: states.len() - 1 })
+}
+
+fn Trace.parse(mut trace: Trace, language: runtime.Language, mut session: runtime.Session, source: str) fails { runtime.Error } {
+    let states: Vec<u64> = [0]
+    let plan = runtime.Plan {}
+    for i in 0..=trace.tokens.len() {
+        let token = runtime.Token { symbol: 0, start: source.len(), end: source.len() }
+        if i < trace.tokens.len() {
+            if trace.tokens[i].skipped { continue }
+            token = runtime.Token { symbol: trace.tokens[i].symbol, start: trace.tokens[i].start, end: trace.tokens[i].end }
+        }
+        trace.state = states[states.len() - 1]
+        trace.expected = language.expected(states) ?? []
+        let action = session.step(language, source, token, mut plan)?
+        if trace.steps.len() + plan.rules.len() >= MAX_STEPS { fail runtime.Error.limit(token.start, "trace exceeds 65536 steps") }
+        trace.record(language, mut states, plan, action, i)
+    }
+}
+
+fn trace(language: runtime.Language, source: str) -> Trace {
+    let trace = Trace {}
+    let session = runtime.Session {}
+    let scanned = try { trace.scan(language, source)? }
+    let parsed = if scanned.is_err() { scanned } else { try { trace.parse(language, mut session, source)? } }
+    if parsed is .Err(error) { trace.error = .Some(Fault { at: error.at, message: error.message() }) }
+    let parents: Vec<Option<u64>> = Vec.filled(session.nodes.len(), .None)
+    for id in 0..session.nodes.len() {
+        let node = session.nodes[id]
+        for child in session.links.view_of()[node.first..node.first + node.count] { parents[child] = .Some(id) }
+    }
+    for id in 0..session.nodes.len() {
+        let node = session.nodes[id]
+        trace.nodes.push(NodeInfo { symbol: node.symbol, rule: node.rule, start: node.start, end: node.end, parent: parents[id] })
+    }
+    trace
+}

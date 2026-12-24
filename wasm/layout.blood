@@ -1,0 +1,52 @@
+namespace loom
+
+@derive(Copy, Eq, std.Json)
+pub struct Box {
+    pub parent: Option<u64>
+    pub x: u64 = 0
+    pub level: u64 = 0
+    pub span: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Plan {
+    pub width: u64
+    pub depth: u64
+    pub boxes: Vec<Box>
+}
+
+fn shown_parent(parents: [u32], widths: [u32], id: u64) -> Option<u64> {
+    let parent = parents[id].to_u64()
+    while parent < widths.len() && widths[parent] == 0 { parent = parents[parent].to_u64() }
+    if parent < widths.len() { .Some(parent) } else { .None }
+}
+
+pub fn arrange(parents: [u32], widths: [u32], gap: u64) -> Option<Plan> {
+    let count = parents.len()
+    if count == 0 || widths.len() != count || widths[count - 1] == 0 { return .None }
+    for id in 0..count - 1 { if parents[id].to_u64() <= id || parents[id].to_u64() >= count { return .None } }
+    let boxes = [Box { parent: if id + 1 == count { .None } else { shown_parent(parents, widths, id) } } for id in 0..count]
+    let inner = Vec.filled(count, 0u64)
+    for id in 0..count {
+        if widths[id] == 0 { continue }
+        boxes[id].span = std.num.max(inner[id], widths[id].to_u64())
+        if boxes[id].parent is .Some(parent) { inner[parent] += boxes[id].span + if inner[parent] > 0 { gap } else { 0 } }
+    }
+    let next = Vec.filled(count, 0u64)
+    let depth: u64 = 0
+    for back in 1..=count {
+        let id = count - back
+        if widths[id] == 0 { continue }
+        let left: u64 = 0
+        if boxes[id].parent is .Some(parent) {
+            next[parent] -= boxes[id].span
+            left = next[parent]
+            if left >= gap { next[parent] -= gap }
+            boxes[id].level = boxes[parent].level + 1
+        }
+        depth = std.num.max(depth, boxes[id].level)
+        boxes[id].x = left + (boxes[id].span - widths[id].to_u64()) / 2
+        next[id] = left + (boxes[id].span + inner[id]) / 2
+    }
+    .Some(Plan { width: boxes[count - 1].span, depth, boxes })
+}
