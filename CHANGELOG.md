@@ -8,14 +8,17 @@ Shuttle now builds with Blood itself, and it has a [page](https://onenoted.githu
 - **New:** generated parsers have one enum case for each label of the grammar, with its children, instead of text labels and callbacks. The tables are constants, so there is nothing to load. The JSON parser went from 2,897 lines to about 730.
 - **New:** `emit --with` adds completion, repair, live documents, selection, formatting, a language server or all readings of a text. A parser contains only what you ask for.
 - **New:** the WebAssembly library reads grammars, writes parsers, repairs text and lists readings. It is the same engine as the command line.
-- **Changed:** 22 commands with options and `--help` replace more than 60 words. `-` and `-t TEXT` work wherever a file is read.
+- **Changed:** 22 commands with options and `--help` replace more than 60 words. `-` reads standard input, and commands that take one text also take it as `-t TEXT`.
   - `tokens` was lex, scan, all and scan-trace. `parse` was tree, parse, flat, parse-text and validate. `states --json` was automaton. `conflicts` includes examples.
   - `complete -t` was suggest, `repair -t` was repair-text. `coverage` and `samples --suite` were corpus and misses.
   - `readings` and `ambiguity` were derive, best, forest and chart. `select --replace` was rewrite, `layout --check` was layout-check.
   - `emit --form program` was emit-cli, `--form server` was emit-server, `--with forest` was emit-general. `serve` was lsp.
 - **Changed:** most commands print text. JSON comes from `parse --show json` and `states --json`. Wrong options end with exit code 2.
+  - `rename` calls a rule a rule and no longer a production.
 - **Changed:** the examples are ordinary packages that you can build and copy.
 - **Changed:** higher limits. Texts can have 64 MiB, and a language server takes 64 documents of 1 MiB.
+- **Fixed:** the language servers take positions behind the end of a line as the end of that line, as the protocol says, and stay fast in files with very long lines.
+- **Fixed:** a style with a misspelt field is refused, and a misspelt directive is named where it stands.
 - **Gone:** replay, hooks, emit-fold, emit-hooks, bootstrap, outline, bindings, lookup, concrete, cursor, layout-edits, chart, trace, compact, web and explore. Typed cases, `serve`, the page and the library do their work.
 
 ## Earlier versions

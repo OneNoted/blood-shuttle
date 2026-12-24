@@ -14,7 +14,7 @@ const {accepted, tree, steps, error, expected} = shuttle.parse(grammar, "24/(3+5
 | Method | Answer |
 | --- | --- |
 | `describe(source)` | The grammar: `symbols`, `rules`, `states`, `examples`, `conflicts`. Or `error` with `at` and `message` |
-| `parse(grammar, text)` | `tree` if the text is correct, else `error` and what was `expected`. Always `tokens`, `steps` and `nodes` |
+| `parse(grammar, text)` | `tree` if the text is correct, else `error` and what was `expected`. Always `tokens`, `steps` and `nodes`. It stops after 65,536 steps |
 | `readings(grammar, text)` | All trees of a grammar with conflicts: how many (`count`, null for infinitely many) and the 12 smallest in `trees` |
 | `repair(source, text)` | A corrected `text`, or null, and the `changes` |
 | `emit(source)` | The parser as Blood code |
