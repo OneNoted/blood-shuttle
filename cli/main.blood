@@ -139,7 +139,11 @@ fn Command.output(command: Command) -> str needs { std.sys.Fs, std.sys.Stdio } f
             sample_text(load_machine(path)?, covered(load(path)?, inputs)?, suite)
         }
         .Check { grammar: path } => Source.read(path)?.summary()?
-        .States { grammar: path } => {
+        .States { grammar: path, json } => {
+            if json {
+                let source = Source.read(path)?
+                return source.accept(try { "${std.json.encode(study.describe(source.text)?)}\n" })?
+            }
             let machine = load_machine(path)?
             machine.table.report(machine.grammar, machine.automaton)
         }

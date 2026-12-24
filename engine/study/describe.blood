@@ -1,0 +1,130 @@
+namespace study
+
+const MAX_EXAMPLES: u64 = 24
+
+@derive(std.Json)
+struct RuleInfo {
+    head: u64
+    body: Vec<u64>
+    label: str
+    at: u64
+}
+
+@derive(std.Json)
+struct ItemInfo {
+    rule: u64
+    dot: u64
+    lookahead: Vec<u64>
+}
+
+@derive(std.Json)
+struct ActionInfo {
+    symbol: u64
+    operation: str
+    target: u64
+}
+
+@derive(std.Json)
+struct StateInfo {
+    parent: u64
+    via: u64
+    items: Vec<ItemInfo>
+    actions: Vec<ActionInfo>
+    conflicts: Vec<Contest>
+}
+
+@derive(std.Json)
+struct Contest {
+    symbol: u64
+    choices: Vec<ActionInfo>
+}
+
+@derive(std.Json)
+struct Relation {
+    symbol: u64
+    nullable: bool
+    first: Vec<u64>
+    follow: Vec<u64>
+}
+
+@derive(std.Json)
+struct Example {
+    title: str
+    text: str
+}
+
+@derive(std.Json)
+pub struct Description {
+    algorithm: str
+    start: u64
+    symbols: Vec<str>
+    modes: Vec<str>
+    samples: Vec<str>
+    places: Vec<u64>
+    rules: Vec<RuleInfo>
+    visible: Vec<bool>
+    states: Vec<StateInfo>
+    relations: Vec<Relation>
+    examples: Vec<Example>
+    covered: u64
+    conflicts: Vec<str>
+}
+
+fn action(symbol: u64, action: runtime.Action) -> ActionInfo {
+    let (operation, target) = match action {
+        .Shift(state) => ("shift", state)
+        .Goto(state) => ("goto", state)
+        .Reduce(rule) => ("reduce", rule)
+        .Accept => ("accept", 0u64)
+    }
+    ActionInfo { symbol, operation, target }
+}
+
+fn state_infos(machine: shuttle.Machine) -> Vec<StateInfo> {
+    let states: Vec<StateInfo> = []
+    for id in 0..machine.automaton.states.len() {
+        let state = machine.automaton.states[id]
+        let items = [ItemInfo {
+            rule: state.items[i].rule, dot: state.items[i].dot
+            lookahead: if state.lookahead.is_empty() { [] } else { state.lookahead[i].members(machine.grammar.terminals) }
+        } for i in 0..state.items.len()]
+        states.push(StateInfo {
+            parent: state.parent, via: state.via, items, actions: [action(cell.symbol, cell.action) for cell in machine.table.rows[id]]
+            conflicts: [Contest {
+                symbol: conflict.symbol, choices: [action(conflict.symbol, choice) for choice in conflict.choices]
+            } for conflict in machine.table.conflicts if conflict.state == id]
+        })
+    }
+    states
+}
+
+fn example(machine: shuttle.Machine, sample: Sample) -> Example {
+    let rule = machine.grammar.rules[sample.rule]
+    let name = if rule.label == "" { machine.grammar.name(rule.head) } else { rule.label.clone() }
+    Example { title: if machine.grammar.is_spliced(sample.rule) { "Rule ${sample.rule}" } else { "Rule ${sample.rule} · $name" }, text: sample.text.clone() }
+}
+
+pub fn describe(source: str) -> Description fails { grammar.Error } {
+    let spec = grammar.Spec.read(source)?
+    let machine = shuttle.Machine.of(spec)?
+    let g = machine.grammar
+    let sets = lr.Sets.of(g)?
+    let places: Vec<u64> = [0]
+    for token in spec.tokens { places.push(token.at) }
+    let nothing = Coverage.new(machine.language())
+    let found = if machine.table.conflicts.is_empty() { samples(machine, nothing) } else { [] }
+    let suite = smallest_suite(found, nothing)
+    let rules = std.Set.new<u64>()
+    for i in suite { for rule in found[i].covers { let _ = rules.insert(rule) } }
+    Description {
+        algorithm: machine.algorithm.name(), start: g.start, symbols: g.symbols.clone(), modes: machine.lexer.modes.clone()
+        samples: [terminal.sample.clone() for terminal in machine.lexer.terminals], places
+        rules: [RuleInfo { head: rule.head, body: rule.body.clone(), label: rule.label.clone(), at: rule.at } for rule in g.rules]
+        visible: [!g.is_spliced(id) for id in 0..g.rules.len()], states: state_infos(machine)
+        relations: [Relation {
+            symbol: id, nullable: sets.nullable[id], first: sets.first[id].members(g.terminals), follow: sets.follow[id].members(g.terminals)
+        } for id in g.terminals + 1..g.symbols.len()]
+        examples: [example(machine, found[i]) for i in suite.view_of()[..std.num.min(suite.len(), MAX_EXAMPLES)]], covered: rules.len()
+        conflicts: [conflict.text(g, machine.automaton) for conflict in machine.table.conflicts]
+    }
+}

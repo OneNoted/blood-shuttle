@@ -115,6 +115,8 @@ pub enum Command {
     States {
         @cli.Command(positional: true, help: "Grammar file")
         grammar: str
+        @cli.Command(help: "Print the whole automaton as JSON")
+        json: bool
     }
     @cli.Command(help: "Explain each conflict with an input that reaches it")
     Conflicts {
