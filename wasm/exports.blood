@@ -21,6 +21,16 @@ pub fn traced(source: str, input: str) -> str {
     }
 }
 
+pub fn read(source: str, input: str) -> str {
+    let language = try { shuttle.general(source)? } catch { error => return refused(error.at, error.message) }
+    try { std.json.encode(readings(language, input)?) } catch { error => refused(error.at, error.message()) }
+}
+
+pub fn repaired(source: str, input: str) -> str {
+    let language = try { shuttle.compile(source)? } catch { error => return refused(error.at, error.message) }
+    try { std.json.encode(advice(language, input)?) } catch { error => refused(error.at, error.message()) }
+}
+
 pub fn written(source: str) -> str {
     match try { emit.parser(source, emit.Options {})? } {
         .Ok(parser) => std.json.encode(parser)
@@ -34,6 +44,16 @@ fn export_describe(source: [u8], mut out: [u8]) -> u32 { write(described(std.tex
 @export("shuttle_trace")
 fn export_trace(source: [u8], input: [u8], mut out: [u8]) -> u32 {
     write(traced(std.text.from_utf8_lossy(source), std.text.from_utf8_lossy(input)), mut out)
+}
+
+@export("shuttle_readings")
+fn export_readings(source: [u8], input: [u8], mut out: [u8]) -> u32 {
+    write(read(std.text.from_utf8_lossy(source), std.text.from_utf8_lossy(input)), mut out)
+}
+
+@export("shuttle_repair")
+fn export_repair(source: [u8], input: [u8], mut out: [u8]) -> u32 {
+    write(repaired(std.text.from_utf8_lossy(source), std.text.from_utf8_lossy(input)), mut out)
 }
 
 @export("shuttle_emit")

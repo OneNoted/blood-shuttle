@@ -84,3 +84,22 @@ test "The exports answer with JSON for good and bad grammars" {
     let short: [u8; 4] = [0; 4]
     assert write("hello", mut short) == 5 && short[0] == 0 && write("hey", mut short) == 3 && short[0] == 'h'
 }
+
+test "An ambiguous line comes back with all its readings" {
+    let ambiguous = shuttle.general("e: e \"+\" e @add | \"x\" @x;")?
+    let found = readings(ambiguous, "x+x+x")?
+    assert found.count == .Some(2) && found.exact && found.trees.len() == 2
+    for tree in found.trees { assert tree.len() == 9 && tree[8].parent.is_none() && tree[8].start == 0 && tree[8].end == 5 }
+    assert readings(ambiguous, "x")?.trees.len() == 1
+    let endless = readings(shuttle.general("s: s @again | \"x\" @x;")?, "x")?
+    assert endless.count.is_none() && endless.trees.len() == SHOWN_READINGS
+    assert read("e: e \"+\" e | \"x\";", "x+").starts_with("{\"error\":{\"at\":2,")
+}
+
+test "A repair names its changes and a correct line needs none" {
+    let language = shuttle.compile(OPERATORS)?
+    let fixed = advice(language, "x x")?
+    let _ = language.parse(fixed.text ?? "")?
+    assert fixed.changes.len() == 1 && fixed.changes[0].insert.is_some()
+    assert repaired(OPERATORS, "x") == "{\"text\":null,\"changes\":[]}" && repaired(OPERATORS, "?").starts_with("{\"error\":")
+}

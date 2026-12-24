@@ -54,6 +54,12 @@ struct Example {
 }
 
 @derive(std.Json)
+struct ConflictInfo {
+    text: str
+    input: Option<str>
+}
+
+@derive(std.Json)
 pub struct Description {
     algorithm: str
     start: u64
@@ -67,7 +73,7 @@ pub struct Description {
     relations: Vec<Relation>
     examples: Vec<Example>
     covered: u64
-    conflicts: Vec<str>
+    conflicts: Vec<ConflictInfo>
 }
 
 fn action(symbol: u64, action: runtime.Action) -> ActionInfo {
@@ -116,6 +122,8 @@ pub fn describe(source: str) -> Description fails { grammar.Error } {
     let suite = smallest_suite(found, nothing)
     let rules = std.Set.new<u64>()
     for i in suite { for rule in found[i].covers { let _ = rules.insert(rule) } }
+    let inputs: Vec<Option<str>> = Vec.filled(machine.table.conflicts.len(), .None)
+    for witness in witnesses(machine).found { inputs[witness.conflict] = witness.text.clone() }
     Description {
         algorithm: machine.algorithm.name(), start: g.start, symbols: g.symbols.clone(), modes: machine.lexer.modes.clone()
         samples: [terminal.sample.clone() for terminal in machine.lexer.terminals], places
@@ -125,6 +133,8 @@ pub fn describe(source: str) -> Description fails { grammar.Error } {
             symbol: id, nullable: sets.nullable[id], first: sets.first[id].members(g.terminals), follow: sets.follow[id].members(g.terminals)
         } for id in g.terminals + 1..g.symbols.len()]
         examples: [example(machine, found[i]) for i in suite.view_of()[..std.num.min(suite.len(), MAX_EXAMPLES)]], covered: rules.len()
-        conflicts: [conflict.text(g, machine.automaton) for conflict in machine.table.conflicts]
+        conflicts: [ConflictInfo {
+            text: machine.table.conflicts[i].text(g, machine.automaton), input: inputs[i].clone()
+        } for i in 0..machine.table.conflicts.len()]
     }
 }

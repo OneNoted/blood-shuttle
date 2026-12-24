@@ -1,0 +1,37 @@
+namespace loom
+
+const SHOWN_READINGS: u64 = 12
+
+@derive(std.Json)
+struct Readings {
+    count: Option<u64>
+    exact: bool
+    trees: Vec<Vec<NodeInfo>>
+}
+
+@derive(std.Json)
+struct Advice {
+    text: Option<str> = .None
+    changes: Vec<runtime.Change> = []
+}
+
+fn readings(language: runtime.Language, source: str) -> Readings fails { runtime.Error } {
+    let forest = language.forest(source)?
+    let count = forest.counts()[0]
+    let best = forest.best(language, [], SHOWN_READINGS)?
+    Readings {
+        count: match count {
+            .Exactly(n) => .Some(n)
+            .Over(n) => .Some(n)
+            .Infinite => .None
+        }
+        exact: count is .Exactly(_), trees: [placed(reading.tree.nodes, reading.tree.links) for reading in best]
+    }
+}
+
+fn advice(language: runtime.Language, source: str) -> Advice fails { runtime.Error } {
+    match language.repair(source, 3)? {
+        .Found { changes, source: text, .. } => Advice { text, changes }
+        _ => Advice {}
+    }
+}

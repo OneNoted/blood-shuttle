@@ -48,6 +48,21 @@ export class Shuttle {
 
     emit(source) { return this.call("shuttle_emit",[encoder.encode(source)]) }
 
+    repair(source,text) { return this.call("shuttle_repair",[encoder.encode(source),encoder.encode(text)]) }
+
+    readings(grammar,text) {
+        const bytes = encoder.encode(text)
+        const found = this.call("shuttle_readings",[encoder.encode(grammar.source),bytes])
+        return found.error ? found : {...found,trees:found.trees.map(nodes=>this.name(grammar,bytes,nodes))}
+    }
+
+    name(grammar,bytes,nodes) {
+        return nodes.map(node=>({
+            ...node,symbol:grammar.symbols[node.symbol],label:grammar.rules[node.rule].label,children:[],
+            text:node.rule ? "" : decoder.decode(bytes.subarray(node.start,node.end))
+        }))
+    }
+
     parse(grammar,text) {
         const bytes = encoder.encode(text)
         const trace = this.call("shuttle_trace",[encoder.encode(grammar.source),bytes])
@@ -57,10 +72,7 @@ export class Shuttle {
             const token = tokens[step.token] ?? end
             return {...step,lookahead:token.symbol,start:token.start,end:token.end}
         })
-        const nodes = trace.nodes.map(node=>({
-            ...node,symbol:grammar.symbols[node.symbol],label:grammar.rules[node.rule].label,children:[],
-            text:node.rule ? "" : decoder.decode(bytes.subarray(node.start,node.end))
-        }))
+        const nodes = this.name(grammar,bytes,trace.nodes)
         for (const [id,node] of nodes.entries()) if (node.parent!==null) nodes[node.parent].children.push(id)
         const error = trace.error && {...trace.error,state:trace.state}
         const tree = error ? null : {root:nodes.length-1,nodes:nodes.map(({parent,...node})=>node)}

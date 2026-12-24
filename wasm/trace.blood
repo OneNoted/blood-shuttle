@@ -94,20 +94,18 @@ fn Trace.parse(mut trace: Trace, language: runtime.Language, mut session: runtim
     }
 }
 
+fn placed(nodes: Vec<runtime.Node>, links: Vec<u64>) -> Vec<NodeInfo> {
+    let parents: Vec<Option<u64>> = Vec.filled(nodes.len(), .None)
+    for id in 0..nodes.len() { for child in links.view_of()[nodes[id].first..nodes[id].first + nodes[id].count] { parents[child] = .Some(id) } }
+    [NodeInfo { symbol: nodes[id].symbol, rule: nodes[id].rule, start: nodes[id].start, end: nodes[id].end, parent: parents[id] } for id in 0..nodes.len()]
+}
+
 fn trace(language: runtime.Language, source: str) -> Trace {
     let trace = Trace {}
     let session = runtime.Session {}
     let scanned = try { trace.scan(language, source)? }
     let parsed = if scanned.is_err() { scanned } else { try { trace.parse(language, mut session, source)? } }
     if parsed is .Err(error) { trace.error = .Some(Fault { at: error.at, message: error.message() }) }
-    let parents: Vec<Option<u64>> = Vec.filled(session.nodes.len(), .None)
-    for id in 0..session.nodes.len() {
-        let node = session.nodes[id]
-        for child in session.links.view_of()[node.first..node.first + node.count] { parents[child] = .Some(id) }
-    }
-    for id in 0..session.nodes.len() {
-        let node = session.nodes[id]
-        trace.nodes.push(NodeInfo { symbol: node.symbol, rule: node.rule, start: node.start, end: node.end, parent: parents[id] })
-    }
+    trace.nodes = placed(session.nodes, session.links)
     trace
 }
