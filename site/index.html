@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'">
+<title>Shuttle: parser generator with live parse trees</title>
+<meta name="description" content="Write a grammar, type a line and watch the parse tree change. Shuttle explains conflicts, repairs syntax errors and writes the finished parser.">
+<link rel="canonical" href="https://onenoted.github.io/blood-shuttle/">
+<meta name="theme-color" content="#2b1c86">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shuttle">
+<meta property="og:title" content="Shuttle: parser generator with live parse trees">
+<meta property="og:description" content="Write a grammar, type a line and watch the parse tree change. Conflicts are explained with both readings of your line.">
+<meta property="og:url" content="https://onenoted.github.io/blood-shuttle/">
+<meta property="og:image" content="https://onenoted.github.io/blood-shuttle/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The line 8 + 4 * (7 - 2) in large letters, with ribbons below that show which rule reads which part">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="spline-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+<noscript><style>.loom, .steps, .rules, .acts { display: none }</style></noscript>
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "SoftwareApplication",
+            "@id": "https://onenoted.github.io/blood-shuttle/#shuttle",
+            "name": "Shuttle",
+            "description": "A parser generator with SLR, LALR and LR(1) tables, conflict explanations, error repair, formatting and language servers.",
+            "url": "https://onenoted.github.io/blood-shuttle/",
+            "image": "https://onenoted.github.io/blood-shuttle/card.png",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Linux, macOS, any web browser",
+            "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"}
+        },
+        {
+            "@type": "SoftwareSourceCode",
+            "name": "blood-shuttle",
+            "codeRepository": "https://github.com/OneNoted/blood-shuttle",
+            "programmingLanguage": "Blood",
+            "targetProduct": {"@id": "https://onenoted.github.io/blood-shuttle/#shuttle"}
+        }
+    ]
+}
+</script>
+</head>
+<body>
+<div class="indigo">
+<header>
+    <a class="brand" href="./"><svg viewBox="0 0 36 36" width="30" height="30" aria-hidden="true"><path fill="#9c8cff" d="M4 13 16 1h16L20 13z"/><path fill="#fff" d="M4 13h16l12 10H16z"/><path fill="#33c9b7" d="m4 35 12-12h16L20 35z"/></svg>Shuttle</a>
+    <nav aria-label="Main">
+        <a href="explorer/">Explorer</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/OneNoted/blood-shuttle/tree/main/docs">Docs</a>
+        <a href="https://github.com/OneNoted/blood-shuttle">Source</a>
+    </nav>
+</header>
+<main id="top">
+<section class="bench">
+    <div class="intro">
+        <h1>Watch a grammar read what you type</h1>
+        <p>Shuttle is a parser generator. Change the line or the rules, and the tree follows. When the rules are right, take the parser with you.</p>
+    </div>
+    <div class="cloth">
+        <div class="tabs" id="examples" role="group" aria-label="Examples"></div>
+        <div class="loom" id="loom">
+            <div class="beam" id="beam">
+                <div id="span"></div>
+                <div class="type"><input id="line" aria-label="Line to parse" value="8 + 4 * (7 - 2)" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></div>
+                <div id="weave" role="group" aria-label="Parse tree"></div>
+            </div>
+        </div>
+        <noscript><p>This is a picture. With JavaScript on, you can type into it.</p><img src="loom.webp" width="1920" height="1050" alt="The line 8 + 4 * (7 - 2). A ribbon named subtract lies under 7 - 2, group under the parentheses, multiply under 4 * (7 - 2) and add under the whole line."></noscript>
+        <div class="verdict" id="verdict" role="status"></div>
+        <div class="steps" id="steps">
+            <button id="play" type="button">Play the steps</button>
+            <input id="step" type="range" min="0" max="18" value="18" aria-label="Parser step">
+            <output id="action" for="step"></output>
+        </div>
+    </div>
+    <div class="rules">
+        <div class="paper">
+            <pre id="tint" aria-hidden="true"></pre>
+            <textarea id="grammar" aria-label="Rules" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">%skip Space /\s+/;
+%token Number /\d+(\.\d+)?/;
+
+%left "+" "-";
+%left "*" "/";
+
+expr: expr "+" expr @add
+    | expr "-" expr @subtract
+    | expr "*" expr @multiply
+    | expr "/" expr @divide
+    | "(" expr ")" @group
+    | Number @number;
+</textarea>
+        </div>
+        <p class="fault" id="fault" role="status"></p>
+        <div class="tries" id="tries" role="group" aria-label="Try a change"></div>
+        <p class="onward"><button type="button" class="plain" id="again">Start over</button><button type="button" class="plain" id="link">Copy link</button><a id="explore" href="explorer/">Open in the explorer</a></p>
+    </div>
+</section>
+</main>
+</div>
+
+<div class="page">
+<section class="take">
+    <h2><span>Take the parser with you</span></h2>
+    <div class="pair">
+        <div class="prose">
+            <p>The rules above become one Blood file of <b id="lines">659 lines</b>. In it are the scanner, the parsing table and a type with one case for each name you gave with <code>@</code>. It uses nothing outside itself, and it doesn't need the grammar when it runs.</p>
+            <p class="acts"><button type="button" id="copy">Copy the parser</button><button type="button" id="save">Download parser.blood</button></p>
+            <p>A program that uses it matches on those cases, and the compiler tells you when one is missing:</p>
+            <pre class="code">fn value(tree: parser.Tree, id: u64) -&gt; f64 {
+    match parser.Case.of(tree, id) {
+        .Add(a, _, b) =&gt; value(tree, a) + value(tree, b)
+        .Subtract(a, _, b) =&gt; value(tree, a) - value(tree, b)
+        .Multiply(a, _, b) =&gt; value(tree, a) * value(tree, b)
+        .Divide(a, _, b) =&gt; value(tree, a) / value(tree, b)
+        .Group(_, a, _) =&gt; value(tree, a)
+        .Number(n) =&gt; std.num.parse_f64(tree.text(n)) ?? 0.0
+        .Token(_) =&gt; 0.0
+    }
+}</pre>
+        </div>
+        <pre class="code tall" tabindex="0" aria-label="Generated parser"><code id="parser">pub enum Case {
+    Token(Symbol)
+    Add(u64, u64, u64)
+    Subtract(u64, u64, u64)
+    Multiply(u64, u64, u64)
+    Divide(u64, u64, u64)
+    Group(u64, u64, u64)
+    Number(u64)
+}
+
+pub fn parse(source: str) -&gt; Tree fails { Error } { LANGUAGE.parse(source)? }</code></pre>
+    </div>
+    <h3>From JavaScript</h3>
+    <div class="pair">
+        <p class="prose">You don't need Blood to use a grammar in a web page or in Node. This page runs on two files that you can take too: <a href="shuttle.wasm" download>shuttle.wasm</a>, which imports nothing, and <a href="runtime.mjs" download>runtime.mjs</a>. They read grammars and give you trees, repairs and all readings of a line. The <a href="https://github.com/OneNoted/blood-shuttle/blob/main/docs/wasm.md">guide</a> has the rest.</p>
+        <pre class="code">import {Shuttle} from "./runtime.mjs"
+
+const file = await fetch("shuttle.wasm")
+const shuttle = new Shuttle(await file.arrayBuffer())
+const grammar = shuttle.describe(rules)
+const {tree, error} = shuttle.parse(grammar, "8 + 4 * (7 - 2)")</pre>
+    </div>
+</section>
+
+<section class="inside">
+    <h2><span>Look inside it</span></h2>
+    <div class="pair">
+        <div class="prose">
+            <p>A parser like this reads one token at a time and keeps a stack. A <em>shift</em> puts the token on the stack. A <em>reduce</em> ties the top of the stack into a rule. The loose threads you see while the steps play are that stack.</p>
+            <p>The explorer lets you stop at any step, open the state the parser is in and see each choice it had. It has seven languages to start from, from JSON to a ferry timetable, and opens your own <code>.shuttle</code> file.</p>
+            <p><a class="strong" href="explorer/">Open the explorer</a></p>
+        </div>
+        <a href="explorer/"><img src="explorer.webp" width="1280" height="820" loading="lazy" alt="The explorer with a line of arithmetic, its tokens, its tree and the buttons that step through the parse"></a>
+    </div>
+</section>
+
+<section class="shell">
+    <h2><span>Work with files</span></h2>
+    <p class="prose">The command line program does what this page does, on whole files, and more. These are real answers.</p>
+    <dl>
+        <div>
+            <dt>Find out why rules are ambiguous</dt>
+            <dd><pre class="code"><kbd>shuttle conflicts examples/ambiguous.shuttle</kbd>
+4 conflicts
+
+shift/reduce conflict in state 5 on "+"
+  viable prefix: expr "+" expr
+  shift to 3
+  reduce 1: expr : expr "+" expr @add
+  reached by "x+x+"</pre></dd>
+        </div>
+        <div>
+            <dt>Repair a file with the fewest changed tokens</dt>
+            <dd><pre class="code"><kbd>shuttle repair examples/json.shuttle -t '{"dock": [1 2]}'</kbd>
+&lt;text&gt;:1:12: insert ","
+{"dock": [1, 2]}</pre></dd>
+        </div>
+        <div>
+            <dt>Find and replace by syntax</dt>
+            <dd><pre class="code"><kbd>shuttle select examples/json.shuttle examples/manifest.json '@entry/@number/Number'</kbd>
+examples/manifest.json:5:43: "2"
+examples/manifest.json:6:43: "4"
+examples/manifest.json:7:39: "15"
+examples/manifest.json:10:14: "-3.1e-4"</pre></dd>
+        </div>
+        <div>
+            <dt>Pick the smallest table that has no conflicts</dt>
+            <dd><pre class="code"><kbd>shuttle compare examples/split.shuttle</kbd>
+         states   items  actions  conflicts
+SLR          13      24       18          2 (2 reduce/reduce)
+LALR         13      24       18          2 (2 reduce/reduce)
+LR(1)        14      26       22          0</pre></dd>
+        </div>
+        <div>
+            <dt>Give your language an editor</dt>
+            <dd><pre class="code"><kbd>shuttle emit examples/json.shuttle --form server &gt; server.blood</kbd></pre>
+            <p>This writes a language server with error messages, completion, hover, folding and quick fixes, and with formatting if you add a style. <a href="https://github.com/OneNoted/blood-shuttle/blob/main/docs/servers.md">Editor guide</a></p></dd>
+        </div>
+    </dl>
+</section>
+
+<section class="made">
+    <h2><span>Languages made with it</span></h2>
+    <ul>
+        <li><a href="https://github.com/OneNoted/blood-shuttle/tree/main/examples/calculator">Calculator</a>, the smallest useful one. <code>2 ** 3 ** 2 - 4</code> gives <code>508.0</code>.</li>
+        <li><a href="https://github.com/OneNoted/blood-shuttle/tree/main/examples/worksheet">Worksheet</a> calculates with units. <code>24 [V] * 7 [Ah] as [Wh]</code> gives <code>168.0 Wh</code>, and metres plus seconds is an error.</li>
+        <li><a href="https://github.com/OneNoted/blood-shuttle/tree/main/examples/jsonc">Jsonc</a> edits, patches, merges and compares JSON files and keeps their comments.</li>
+        <li><a href="https://github.com/OneNoted/blood-shuttle/tree/main/examples/postcard">Postcard</a> fills in templates such as <code>Your ferry leaves {{port | upper}}</code>.</li>
+        <li><a href="https://github.com/OneNoted/blood-shuttle/tree/main/examples/readings">Readings</a> prints the five ways to read <q>I saw the guide with the telescope near the station</q>.</li>
+    </ul>
+</section>
+
+<section class="install" id="install">
+    <h2><span>Install</span></h2>
+    <div class="pair">
+        <div class="prose">
+            <p>Take a program for Linux (x86-64 or arm64) or macOS (Apple silicon) from the <a href="https://github.com/OneNoted/blood-shuttle/releases/latest">latest release</a>. The examples above are in the repository.</p>
+            <pre class="code">tar xzf shuttle-linux-x86_64.tar.gz
+shuttle/shuttle --help</pre>
+        </div>
+        <div class="prose">
+            <p>Or build it. You need Clang and <a href="https://blood-lang.org">Blood</a>. There is nothing else to fetch.</p>
+            <pre class="code">git clone https://github.com/OneNoted/blood-shuttle
+cd blood-shuttle
+mkdir -p build
+blood build -o build/shuttle
+build/shuttle parse examples/operators.shuttle -t "1 + 2 * 3"</pre>
+        </div>
+    </div>
+</section>
+
+<section class="notes">
+    <div>
+        <h2><span>How it works</span></h2>
+        <p>Shuttle turns the tokens into one automaton for scanning and the rules into an SLR, LALR or LR(1) table. In the generated file both are constants that the compiler lays out, so a parser has nothing to load when it starts.</p>
+        <p>It reads your grammar with a parser it wrote itself, from <a href="https://github.com/OneNoted/blood-shuttle/blob/main/examples/shuttle.shuttle">a grammar of grammars</a>. The same engine is behind the command line and this page.</p>
+        <p>The tables of 20 parsers are compared with GNU Bison, state by state. Random grammars, damaged inputs and repairs are tested against slow, simple definitions.</p>
+    </div>
+    <div>
+        <h2><span>What it doesn't do</span></h2>
+        <p>Generated parsers are Blood code and nothing else, and Blood is pre-alpha: expect its next release to break something.</p>
+        <p>Table parsers see one token ahead. For rules that need more, <code>emit --with forest</code> writes a parser that keeps every reading, but it is slower and stops at 4,096 tokens.</p>
+        <p>Token patterns have no look-around and no back-references. Files can have up to 64 MiB, and the language servers take 1 MiB per file.</p>
+    </div>
+    <div>
+        <h2><span>Close relatives</span></h2>
+        <p><a href="https://onenoted.github.io/blood-spruce/">Spruce</a> is a scripting language whose debugger runs backwards.</p>
+        <p><a href="https://onenoted.github.io/blood-quarry/">Quarry</a> parses SQL and runs it on your CSV files.</p>
+        <p><a href="https://onenoted.github.io/blood-hearth/">Hearth</a> steps through WebAssembly the way the explorer steps through a parse.</p>
+        <p>All are part of <a href="https://github.com/OneNoted/blood-transfusions-boogaloo">one collection of programs in Blood</a>.</p>
+    </div>
+</section>
+</div>
+</body>
+</html>
