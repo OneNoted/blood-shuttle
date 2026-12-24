@@ -64,8 +64,10 @@ h1 { margin-bottom: 10px; font-size: clamp(27px, 2.4vw, 36px); line-height: 1.1;
 .thread.white { background: #fff }
 .thread.violet { background: var(--violet) }
 .thread.loose::after { content: ""; position: absolute; bottom: -7px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit }
+#weave p { padding: 24px 28px }
 .ribbon { position: absolute; color: var(--ink) }
 .ribbon span { display: grid; place-items: center; height: 100%; overflow: hidden; white-space: nowrap; clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%) }
+.ribbon .small { font-size: 10px }
 .ribbon.teal span { background: var(--teal) }
 .ribbon.white span { background: #fff; clip-path: polygon(0 0, calc(100% - var(--lean)) 0, 100% 100%, var(--lean) 100%) }
 .ribbon.violet span { background: var(--violet) }
@@ -78,7 +80,7 @@ h1 { margin-bottom: 10px; font-size: clamp(27px, 2.4vw, 36px); line-height: 1.1;
 @keyframes drop { from { transform: scaleY(0) } }
 @keyframes blink { 50% { opacity: 0 } }
 
-.verdict { min-height: 3.2em; margin-top: 10px; color: #e5e0ff }
+.verdict { min-height: 3.2em; margin-top: 10px; color: #e5e0ff; overflow-wrap: anywhere }
 .verdict strong { color: #fff; font-weight: 600 }
 .verdict.bad strong { color: var(--rose) }
 .verdict button { color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; text-align: left }
@@ -129,7 +131,7 @@ h3 { margin: 40px 0 10px; font-size: 20px; letter-spacing: -.01em }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px clamp(28px, 5vw, 72px); align-items: start }
 .prose { max-width: 62ch }
 .prose > * + * { margin-top: 14px }
-.code { overflow: auto; padding: 14px 18px; background: var(--mist); font-size: 14px; line-height: 21px; scrollbar-width: thin }
+.code { overflow: auto; padding: 14px 18px; background: var(--mist); font-size: 13.5px; line-height: 21px; scrollbar-width: thin }
 .code code { font: inherit }
 .tall { height: 560px }
 kbd { font: inherit; font-weight: 600 }

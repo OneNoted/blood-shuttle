@@ -49,6 +49,7 @@ function widen(pieces, measure) {
             const after = next ? Math.max(gap / 2 - 2, gap - 4 - Math.max(wanted[i + 1], (next.right - next.left) / 2)) : Infinity
             const half = Math.max(own, Math.min(wanted[i], before, after), SLANT)
             piece.fits = half >= wanted[i] - 4
+            piece.squeezes = !piece.fits && half >= measure(piece.label) * 10 / 14 / 2 + SLANT / 2 - 1
             piece.left = piece.middle - half
             piece.right = piece.middle + half
         }

@@ -6,6 +6,7 @@ const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(element
 const encoder = new TextEncoder()
 const sizes = [112, 98, 86, 78, 71, 64, 57, 49, 42, 36, 31, 26, 22, 18, 16]
 const margin = 28
+const mostNodes = 8000
 const shades = ["violet", "teal", "white"]
 const colors = [
     [/#.*/y, "comment"], [/%\w+/y, "directive"], [/"(?:[^"\\]|\\.)*"/y, "literal"], [/\/(?:[^/\\]|\\.)*\//y, "pattern"],
@@ -63,6 +64,10 @@ function draw(fresh = false) {
     const index = indexes(line)
     const nodes = readings ? readings.trees?.[reading] ?? [] : result.nodes
     const count = readings ? nodes.length : Math.min(cursor, nodes.length)
+    if (count > mostNodes) {
+        ui.weave.style.height = ""
+        return ui.weave.replaceChildren(make("p", `${count.toLocaleString("en")} nodes are too many to draw here.`))
+    }
     const plan = weave({
         nodes, visible: grammar.visible, count, room: +getComputedStyle(ui.weave).getPropertyValue("--room"),
         place: byte => margin + letters(line.slice(0, index(byte))),
@@ -79,7 +84,7 @@ function draw(fresh = false) {
         const element = button("", () => choose(piece), "ribbon " + shades[piece.level % 3])
         element.classList.toggle("fresh", fresh && piece.id === count - 1)
         Object.assign(element.style, {left: piece.left + "px", top: piece.top + "px", width: piece.right - piece.left + "px", height: plan.height + "px"})
-        element.append(make("span", piece.fits ? piece.label : ""))
+        element.append(make("span", piece.fits || piece.squeezes ? piece.label : "", piece.squeezes ? "small" : ""))
         element.setAttribute("aria-label", `${piece.label} reads ${line.slice(index(piece.start), index(piece.end)) || "nothing"}`)
         element.dataset.id = piece.id
         element.tabIndex = i === length - 1 ? 0 : -1
@@ -250,7 +255,7 @@ function read() {
         stale = Boolean(next.error)
         if (stale) {
             const line = ui.grammar.value.slice(0, indexes(ui.grammar.value)(next.error.at)).split("\n").length
-            ui.fault.replaceChildren(make("strong", `Line ${line}.`), ` ${next.error.message}`)
+            ui.fault.replaceChildren(make("strong", `Line ${line}:`), ` ${next.error.message}`)
         } else {
             grammar = next
             compiled = ui.grammar.value
@@ -269,6 +274,7 @@ function read() {
     fit()
     judge()
     ui.explore.href = "explorer/" + address()
+    ui.explore.hidden = Boolean(readings)
     if (readings) return draw()
     ui.step.max = result.steps.length
     seek(result.steps.length)
@@ -347,15 +353,20 @@ function connect() {
     }).observe(ui.loom)
 }
 
+function share() {
+    const shared = new URLSearchParams(location.hash.slice(1))
+    if (shared.has("grammar")) load({grammar: shared.get("grammar"), line: shared.get("line") ?? ""})
+    return shared.has("grammar")
+}
+
 async function start() {
     const fonts = ["500", "600"].map(weight => document.fonts.load(`${weight} 80px "Spline Sans Mono"`))
     const [bytes] = await Promise.all([fetch("shuttle.wasm").then(reply => reply.arrayBuffer()), ...fonts])
     engine = new Shuttle(bytes)
     connect()
     pick(examples[0])
-    const shared = new URLSearchParams(location.hash.slice(1))
-    if (shared.has("grammar")) return load({grammar: shared.get("grammar"), line: shared.get("line") ?? ""})
-    if (!calm.matches) play(80)
+    addEventListener("hashchange", share)
+    if (!share() && !calm.matches) play(80)
 }
 
 start().catch(error => {
