@@ -1,4 +1,4 @@
-import {spawn,execFileSync} from "node:child_process"
+import {spawn} from "node:child_process"
 import {mkdtempSync,writeFileSync,rmSync} from "node:fs"
 import {pathToFileURL} from "node:url"
 import {tmpdir} from "node:os"
@@ -120,20 +120,17 @@ async function interact() {
 }
 
 async function upload() {
-    const path=join(profile,"sample.shuttle")
-    writeFileSync(path,'s: "tick" ("!" | "?");')
-    const data=execFileSync("transfusion",["run","--","explore",path],{encoding:"utf8",timeout:10000})
     const open=async text=>{
         await evaluate(`(async()=>{
             const transfer = new DataTransfer()
-            transfer.items.add(new File([${JSON.stringify(text)}],"sample.json",{type:"application/json"}))
+            transfer.items.add(new File([${JSON.stringify(text)}],"sample.shuttle",{type:"text/plain"}))
             const input=pick("#file")
             input.files=transfer.files
             await input.onchange()
             return pick("#grammar").value
         })()`)
     }
-    await open(data)
+    await open('s: "tick" ("!" | "?");')
     assert.equal(await evaluate('pick("#status b").textContent'),"Accepted")
     assert.equal(await evaluate('pick("#example").options.length'),2)
     await evaluate('edit("tick?")')
