@@ -90,7 +90,7 @@ pub fn Lexer.language(lexer: Lexer) -> runtime.Language {
 }
 
 pub fn Lexer.summary(lexer: Lexer) -> str {
-    let text = "${lexer.names.len() - 1} declarations, ${lexer.dfa.states.len()} states, ${lexer.dfa.arcs()} transitions"
+    let text = "${grammar.counted(lexer.names.len() - 1, "declaration")}, ${grammar.counted(lexer.dfa.states.len(), "state")}, ${grammar.counted(lexer.dfa.arcs(), "transition")}"
     for name in lexer.unused { text.push("\nwarning: unused regex fragment $name") }
     let wins = lexer.winners()
     for i in 1..wins.len() {

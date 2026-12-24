@@ -56,7 +56,7 @@ pub fn general(source: str) -> runtime.Language fails { grammar.Error } {
 pub fn Machine.summary(machine: Machine) -> str {
     let g = machine.grammar
     let text = machine.lexer.summary()
-    text.push("\n${machine.algorithm.title()} start ${g.symbols[g.start]}, ${g.rules.len() - 1} rules, ")
+    text.push("\n${machine.algorithm.title()} start ${g.symbols[g.start]}, ${grammar.counted(g.rules.len() - 1, "rule")}, ")
     text.push("${machine.automaton.states.len()} states, ${machine.table.cells()} entries${machine.table.resolution_summary()}")
     for warning in g.warnings { text.push("\nwarning: $warning") }
     text

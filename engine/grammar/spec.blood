@@ -12,6 +12,8 @@ pub fn Error.report(error: Error, path: str, source: str) -> str {
     runtime.diagnostic(path, source, error.at, error.message)
 }
 
+pub fn counted(count: u64, noun: str) -> str { "$count $noun${if count == 1 { "" } else { "s" }}" }
+
 @derive(Eq)
 pub struct Word {
     pub text: str

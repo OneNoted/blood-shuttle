@@ -45,7 +45,7 @@ If you pass a slice of a string, write `parse(line[..n].clone())`. Blood refuses
 
 ## Add more
 
-`--with` adds features, separated by commas. Without it, a parser contains nothing it doesn't use.
+`--with` adds features, separated by commas. Without it, a parser scans, parses and prints trees, and that is all.
 
 | Feature | What you get |
 | --- | --- |

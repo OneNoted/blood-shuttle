@@ -72,7 +72,7 @@ pub fn witnesses(machine: shuttle.Machine) -> Witnesses {
 }
 
 pub fn Witnesses.report(witnesses: Witnesses, machine: shuttle.Machine) -> str {
-    let out = "${machine.table.conflicts.len()} conflicts\n"
+    let out = "${grammar.counted(machine.table.conflicts.len(), "conflict")}\n"
     let next: u64 = 0
     for i in 0..machine.table.conflicts.len() {
         out.push("\n${machine.table.conflicts[i].text(machine.grammar, machine.automaton)}\n")

@@ -48,7 +48,7 @@ pub fn Table.error(table: Table, g: grammar.Grammar, automaton: Automaton) -> Op
         }
     }
     let message = first.text(g, automaton)
-    if table.conflicts.len() > 1 { message.push("\n  ${table.conflicts.len() - 1} more conflicts") }
+    if table.conflicts.len() > 1 { message.push("\n  ${grammar.counted(table.conflicts.len() - 1, "more conflict")}") }
     .Some(grammar.Error { at, message })
 }
 
@@ -58,7 +58,7 @@ pub fn Table.resolution_summary(table: Table) -> str {
 }
 
 pub fn Table.report(table: Table, g: grammar.Grammar, automaton: Automaton) -> str {
-    let out = "${automaton.states.len()} states, ${table.cells()} entries, ${table.conflicts.len()} conflicts${table.resolution_summary()}\n"
+    let out = "${automaton.states.len()} states, ${table.cells()} entries, ${grammar.counted(table.conflicts.len(), "conflict")}${table.resolution_summary()}\n"
     for id in 0..automaton.states.len() {
         let state = automaton.states[id]
         out.push("\nstate $id\n")
