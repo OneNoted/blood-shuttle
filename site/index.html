@@ -114,7 +114,7 @@ expr: expr "+" expr @add
     <h2><span>Take the parser with you</span></h2>
     <div class="pair">
         <div class="prose">
-            <p>The rules above become one Blood file<b id="lines"> of 659 lines</b>. In it are the scanner, the parsing table and a type with one case for each name you gave with <code>@</code>. It uses nothing outside itself, and it doesn't need the grammar when it runs.</p>
+            <p>The rules above become one Blood file<b id="lines"> of 663 lines</b>. In it are the scanner, the parsing table and a type with one case for each name you gave with <code>@</code>. It uses nothing outside itself, and it doesn't need the grammar when it runs.</p>
             <p class="acts"><button type="button" id="copy">Copy the parser</button><button type="button" id="save">Download parser.blood</button></p>
             <p>A program that uses it goes through the tree from the leaves up and matches on those cases. The compiler tells you when one is missing:</p>
             <pre class="code">fn calculate(line: str) -&gt; f64 fails { parser.Error } {

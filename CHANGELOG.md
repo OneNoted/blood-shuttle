@@ -5,7 +5,7 @@
 Shuttle now builds with Blood itself, and it has a [page](https://onenoted.github.io/blood-shuttle/) where you can type a grammar and see it read.
 
 - **New:** the page. It draws the tree under the line you type, plays the parser step by step, shows every reading if the rules are ambiguous, and gives you the finished parser. The explorer opens your grammar files directly and saves their parsers.
-- **New:** generated parsers have one enum case for each label of the grammar, with its children, instead of text labels and callbacks. The tables are constants, so there is nothing to load. The JSON parser went from 2,897 lines to 726.
+- **New:** generated parsers have one enum case for each label of the grammar, with its children, instead of text labels and callbacks. The tables are constants, so there is nothing to load. The JSON parser went from 2,897 lines to about 730.
 - **New:** `emit --with` adds completion, repair, live documents, selection, formatting, a language server or all readings of a text. A parser contains only what you ask for.
 - **New:** the WebAssembly library reads grammars, writes parsers, repairs text and lists readings. It is the same engine as the command line.
 - **Changed:** 22 commands with options and `--help` replace more than 60 words. `-` and `-t TEXT` work wherever a file is read.

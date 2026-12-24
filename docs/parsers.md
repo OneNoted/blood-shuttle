@@ -67,6 +67,6 @@ You can also feed tokens one at a time. Take them from `LANGUAGE.tokenize(source
 
 ## Size and speed
 
-The parser for JSON has 726 lines, of which the language itself takes 100 and the rest is the same for every parser. The tables are constants that the compiler lays out, so nothing is built when the program starts. A JSON file of 7 MB becomes a tree in about 0.4 seconds with `shuttle parse`. A text can have up to 64 MiB, a tree up to 16,777,216 nodes.
+The parser for JSON has about 730 lines. The language itself takes 170 of them, and the rest is the same for every parser. The tables are constants that the compiler lays out, so nothing is built when the program starts. A JSON file of 7 MB becomes a tree in about 0.4 seconds with `shuttle parse`. A text can have up to 64 MiB, a tree up to 16,777,216 nodes.
 
 `mise run emitted` checks, lints, builds and runs parsers of every form and compares their output with that of Shuttle.
