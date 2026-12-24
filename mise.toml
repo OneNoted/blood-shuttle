@@ -1,141 +1,48 @@
-[tools]
-rust = "1.96.1"
-python = "3.14.7"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+description = "Check types and ownership in every package"
+run = "blood check"
+
+[tasks.lint]
+description = "Run the Blood lints"
+run = "blood lint"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+description = "Run all tests"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
-[tasks.demo]
-run = "transfusion run -- lex examples/pulse.shuttle examples/dawn.pulse"
+[tasks.build]
+description = "Build the command line program as build/shuttle"
+run = "blood build shuttle.main -o build/shuttle"
 
-[tasks.oracle]
-run = "python tools/oracle.py"
-
-[tasks.parse]
-run = "python tools/parse.py"
-
-[tasks.automata]
-run = "python tools/automata.py"
-
-[tasks.generated]
-run = "python tools/generated.py"
-
-[tasks.precedence]
-run = "python tools/precedence.py"
-
-[tasks.ebnf]
-run = "python tools/ebnf.py"
-
-[tasks.bootstrap]
-run = "python tools/bootstrap.py"
-
-[tasks.prefix]
-run = "python tools/prefix.py"
-
-[tasks.repairs]
-run = "python tools/repairs.py"
-
-[tasks.scanner]
-run = "python tools/scanner.py"
-
-[tasks.modes]
-run = "python tools/modes.py"
-
-[tasks.postcard]
-run = "python tools/postcard.py"
-
-[tasks.semantics]
-run = "python tools/semantics.py"
-
-[tasks.coverage]
-run = "python tools/coverage.py"
-
-[tasks.editor]
-run = "python tools/editor.py"
+[tasks.generate]
+description = "Rebuild every parser in this repository from its grammar"
+run = "sh generate.sh"
 
 [tasks.wasm]
-run = "mkdir -p build && transfusion build loom.verify --target wasm32-unknown-unknown -o build/shuttle.wasm"
-
-[tasks.interop]
-depends = ["wasm"]
-run = "node tools/wasm.mjs"
+description = "Build the library for the browser as build/shuttle.wasm"
+run = "blood build shuttle-wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/shuttle.wasm"
 
 [tasks.explorer]
+description = "Pack the explorer into one page, build/shuttle.html"
 depends = ["wasm"]
-run = "python tools/explorer.py"
+run = ["blood build page.main -o build/page", "build/page build/shuttle.wasm build/shuttle.html"]
+
+[tasks.emitted]
+description = "Emit parsers in every form, then check, lint, build and run them"
+depends = ["build"]
+run = "sh tests/emitted.sh"
 
 [tasks.browser]
+description = "Drive the explorer in Chromium (needs Node.js)"
 depends = ["explorer"]
-run = "node tools/browser.mjs"
-
-[tasks.navigation]
-run = "python tools/navigation.py"
-
-[tasks.lsp]
-run = "transfusion run -- lsp"
-
-[tasks.protocol]
-run = "python tools/lsp.py"
+run = "node tests/browser.mjs"
 
 [tasks.neovim]
-run = "XDG_STATE_HOME=$PWD/build/state XDG_CACHE_HOME=$PWD/build/cache nvim --clean --headless -i NONE -n -l tools/editor.lua"
+description = "Use both language servers from Neovim 0.11 or newer"
+depends = ["build"]
+run = "nvim --headless -u NONE -i NONE -l tests/neovim.lua"
 
-[tasks.format]
-run = "python tools/format.py"
-
-[tasks.minimum]
-run = "python tools/minimum.py"
-
-[tasks.forests]
-run = "python tools/forests.py"
-
-[tasks.weighted]
-run = "python tools/weighted.py"
-
-[tasks.readings]
-run = "python tools/readings.py"
-
-[tasks.general]
-run = "python tools/general.py"
-
-[tasks.worksheet]
-run = "python tools/worksheet.py"
-
-[tasks.quantities]
-run = "python tools/quantities.py"
-
-[tasks.concrete]
-run = "python tools/concrete.py"
-
-[tasks.config]
-run = "python tools/config.py"
-
-[tasks.configuration]
-run = "python tools/configuration.py"
-
-[tasks.differences]
-run = "python tools/differences.py"
-
-[tasks.layout]
-run = "python tools/layout.py"
-
-[tasks.target]
-run = "python tools/target.py"
-
-[tasks.station]
-run = "python tools/station.py"
-
-[tasks.station-editor]
-depends = ["station"]
-run = "XDG_STATE_HOME=$PWD/build/state XDG_CACHE_HOME=$PWD/build/cache nvim --clean --headless -i NONE -n -l tools/station.lua"
+[tasks.bison]
+description = "Compare automata with GNU Bison (needs Python)"
+depends = ["build"]
+run = "python3 tests/oracle/bison.py"
