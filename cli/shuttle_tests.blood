@@ -37,6 +37,7 @@ test "Good input prints to standard output and exits with 0" {
             ("states list.shuttle", "0 conflicts"), ("conflicts double.shuttle", "reached by \"xxx\""), ("compare double.shuttle", "1 shift/reduce")
             ("sets list.shuttle", "  first  \"[\"\n"), ("scanner list.shuttle", "token 4 S (skipped) \" \"\n"), ("diff-lexer list.shuttle list.shuttle", "the same way")
             ("format double.shuttle", "s: s s @join\n    | \"x\" @leaf;\n"), ("expand list.shuttle", "%parser slr;\n"), ("rename double.shuttle label leaf word", "@word")
+            ("rename double.shuttle rule s start", "start: start start @join")
             ("emit list.shuttle --name lists", "namespace lists\n"), ("emit double.shuttle --with forest --form program", "fn main()")
         ] {
             let outcome = shuttle(line)?
@@ -83,6 +84,7 @@ test "Wrong commands and missing files are explained" {
             ("check none.shuttle", 1, "none.shuttle"), ("nope", 2, "nope"), ("check", 2, "GRAMMAR"), ("coverage list.shuttle", 2, "at least one file")
             ("layout list.shuttle good.txt list.shuttle", 2, "expected a layout style"), ("emit list.shuttle --name 9", 2, "lower-case names")
             ("layout list.shuttle good.txt style.json --check", 1, "good.txt needs formatting"), ("readings list.shuttle good.txt -l 0", 2, "1 through 128")
+            ("rename list.shuttle rule N M", 2, "list.shuttle has no rule 'N'"), ("rename list.shuttle word N M", 2, "invalid value 'word'")
             ("repair list.shuttle good.txt --edits 5", 2, "0 through 4"), ("readings list.shuttle good.txt --rank 1", 2, "rank outside 0..0")
         ] {
             let outcome = shuttle(line)?

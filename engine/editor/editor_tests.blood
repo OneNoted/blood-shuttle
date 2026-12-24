@@ -14,7 +14,7 @@ test "Tokens, modes, labels and fragments with one name stay apart" {
 test "Literals and precedence lead to the token they spell" {
     let index = Index.read("%token Op \"-\"; %left \"-\"; %precedence U; %start s; s: \"-\" s %prec U @negative; s: Op;")?
     assert names(index, .Token, "Op")? == ["Op", "\"-\"", "\"-\"", "\"-\"", "Op"]
-    assert names(index, .Production, "s")?.len() == 4 && names(index, .Precedence, "U")?.len() == 2
+    assert names(index, .Rule, "s")?.len() == 4 && names(index, .Precedence, "U")?.len() == 2
     let late = Index.read("s: \"x\" %prec U; %precedence U;")?
     assert late.bindings.any({ binding => binding.name == "U" && binding.kind == .Precedence && binding.is_defined() })
 }
@@ -45,6 +45,11 @@ test "Labels, fragments and modes are described" {
     for text in ["%fragment X /x/;", "Lexer mode M", "Case .HelloThere for one alternative"] { assert texts.contains(text) }
 }
 
+fn rename(source: str, kind: Kind, name: str, replacement: str) -> str fails { grammar.Error, std.NotFound } {
+    let index = Index.read(source)?
+    index.renamed(index.named(kind, name).get()?, replacement)?
+}
+
 test "Renaming keeps comments, literals and equal labels" {
     let source = "# λ Op\n%token Op \"-\"; %left Op; s: \"-\" s %prec Op @Op | Op;"
     let renamed = rename(source, .Symbol, "Op", "Minus")?
@@ -54,7 +59,7 @@ test "Renaming keeps comments, literals and equal labels" {
 
 test "Renaming reaches nested uses and repeated declarations" {
     let source = "%start item; item: \"a\"; item: \"(\" %list(item, \",\", trailing) \")\";"
-    let language = shuttle.compile(rename(source, .Production, "item", "element")?)?
+    let language = shuttle.compile(rename(source, .Rule, "item", "element")?)?
     let tree = language.parse("(a,(a,),)")?
     assert language.symbols[tree.nodes[tree.root()].symbol] == "element"
 }
@@ -69,7 +74,10 @@ test "Fragments and modes are renamed apart from tokens of the same name" {
 test "Renaming refuses names that are taken, unknown or not names" {
     let source = "%mode INITIAL; %token A /a/; s: A missing @s;"
     for name in ["s", "missing", "9x", "a b", "x;", "λ", ""] { assert (try rename(source, .Token, "A", name)).is_err() }
-    assert (try rename(source, .Symbol, "missing", "X")).is_err() && (try rename(source, .Mode, "INITIAL", "X")).is_err()
+    assert (try rename(source, .Mode, "INITIAL", "X")).is_err()
+    let index = Index.read(source)?
+    assert index.named(.Symbol, "absent").is_none() && index.named(.Rule, "A").is_none() && index.named(.Symbol, "A").is_some()
+    assert (try rename(source, .Symbol, "missing", "X")).is_err()
     assert rename(source, .Label, "s", "s")? == source
 }
 

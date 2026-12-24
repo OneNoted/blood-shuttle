@@ -1,14 +1,14 @@
 namespace editor
 
 @derive(Copy, Eq, std.Name, cli.Value)
-pub enum Kind { Symbol, Token, Skip, Production, Precedence, Fragment, Mode, Label, @cli.Value(hidden: true) Literal }
+pub enum Kind { Symbol, Token, Skip, Rule, Precedence, Fragment, Mode, Label, @cli.Value(hidden: true) Literal }
 
 @derive(Copy, Eq, Hash, std.Name)
 enum Domain { Symbol, Fragment, Mode, Label, Literal }
 
 fn Kind.domain(kind: Kind) -> Domain {
     match kind {
-        .Symbol | .Token | .Skip | .Production | .Precedence => .Symbol
+        .Symbol | .Token | .Skip | .Rule | .Precedence => .Symbol
         .Fragment => .Fragment
         .Mode => .Mode
         .Label => .Label
@@ -121,7 +121,7 @@ pub fn Index.of(move tree: runtime.Tree) -> Index fails { grammar.Error } {
     for id in declarations {
         match notation.Case.of(index.tree, id) {
             .Lexical(kids) => index.define_lexical(kids.to_vec(), initial)?
-            .Production(head, _, _, _) => index.define(.Production, head)
+            .Production(head, _, _, _) => index.define(.Rule, head)
             .Mode(_, name, _) => {
                 initial = index.tree.text(name) == "INITIAL"
                 index.define(.Mode, name)

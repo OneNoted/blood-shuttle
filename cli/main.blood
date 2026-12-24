@@ -184,7 +184,9 @@ fn Command.output(command: Command) -> str needs { std.sys.Fs, std.sys.Stdio } f
         }
         .Rename { grammar: path, kind, old, new } => {
             let source = Source.read(path)?
-            source.accept(try { editor.rename(source.text, kind, old, new)? })?
+            let index = source.accept(try { editor.Index.read(source.text)? })?
+            let id = index.named(kind, old) ?? fail .Usage("${source.path} has no ${kind.name()} '$old'")
+            source.accept(try { index.renamed(id, new)? })?
         }
         .Serve { .. } => ""
     }

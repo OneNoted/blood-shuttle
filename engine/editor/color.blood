@@ -4,7 +4,7 @@ const TOKEN_TYPES: str = "[\"comment\",\"keyword\",\"string\",\"regexp\",\"opera
 
 fn Kind.color(kind: Kind) -> u64 {
     match kind {
-        .Production => 6
+        .Rule => 6
         .Token | .Skip | .Precedence => 7
         .Mode => 8
         .Fragment => 9

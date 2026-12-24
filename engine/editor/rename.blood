@@ -22,12 +22,14 @@ pub fn Index.rename(index: Index, id: u64, name: str) -> Vec<runtime.Edit> fails
     [runtime.Edit { start: site.start, end: site.end, text: name.clone() } for site in binding.sites if site.editable]
 }
 
-pub fn rename(source: str, kind: Kind, name: str, replacement: str) -> str fails { grammar.Error } {
-    let index = Index.read(source)?
-    let id = index.find(kind, name) ?? fail grammar.Error.new(0, "unknown ${kind.name()} '$name'")
-    if kind != .Symbol && index.bindings[id].kind != kind { fail grammar.Error.new(0, "'$name' is not a ${kind.name()}") }
-    let edits = index.rename(id, replacement)?
-    try { runtime.apply_edits(source, edits)? } catch {
+pub fn Index.named(index: Index, kind: Kind, name: str) -> Option<u64> {
+    let id = index.find(kind, name)?
+    if kind == .Symbol || index.bindings[id].kind == kind { .Some(id) } else { .None }
+}
+
+pub fn Index.renamed(index: Index, id: u64, name: str) -> str fails { grammar.Error } {
+    let edits = index.rename(id, name)?
+    try { runtime.apply_edits(index.tree.source, edits)? } catch {
         runtime.Error { at, reason } => fail grammar.Error { at, message: runtime.Error { at, reason }.message() }
     }
 }

@@ -55,7 +55,7 @@ fn symbols(uri: str, index: Index, lines: runtime.Lines) -> Vec<Symbol> fails { 
     let tree = index.tree
     for binding in index.bindings {
         let kind: u64 = match binding.kind {
-            .Production => 12
+            .Rule => 12
             .Mode => 3
             .Fragment => 14
             .Skip => 15

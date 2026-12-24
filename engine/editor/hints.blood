@@ -47,11 +47,11 @@ fn Context.admits(context: Context, kind: Kind) -> bool {
     match context.previous {
         "%push" | "%switch" | "%mode" => kind == .Mode
         "@" => kind == .Label
-        "%start" => kind == .Production
+        "%start" => kind == .Rule
         "%prec" => kind == .Precedence || kind == .Token
         "%token" | "%skip" | "%fragment" | "%parser" => false
-        _ => if context.declaration == "" { kind == .Production } else {
-            kind == .Token || (kind == .Production && !context.declaration.starts_with("%"))
+        _ => if context.declaration == "" { kind == .Rule } else {
+            kind == .Token || (kind == .Rule && !context.declaration.starts_with("%"))
         }
     }
 }
@@ -72,7 +72,7 @@ fn Context.offer_names(context: Context, mut hints: Vec<runtime.Hint>, source: s
     let index = Index.read(source) ?? Index.read(source[..context.parsed].clone()) ?? return
     for binding in index.bindings {
         if binding.name == "INITIAL" || !binding.is_defined() || !context.admits(binding.kind) { continue }
-        context.offer(mut hints, binding.name, binding.kind.name(), if binding.kind == .Production { 3 } else { 20 })
+        context.offer(mut hints, binding.name, binding.kind.name(), if binding.kind == .Rule { 3 } else { 20 })
     }
 }
 
