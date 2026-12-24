@@ -12,19 +12,39 @@ pub struct Range {
     pub end: Point
 }
 
+@derive(Copy, Eq)
+struct Excess {
+    end: u64
+    bytes: u64
+}
+
 @derive(Eq)
 pub struct Lines {
     pub source: str
     starts: Vec<u64>
+    wide: Vec<Excess>
 }
 
 pub fn Lines.of(source: str) -> Lines {
     let starts: Vec<u64> = [0]
+    let wide: Vec<Excess> = []
+    let excess: u64 = 0
     for i in 0..source.len() {
         let byte = source.byte(i)
         if byte == '\n' || (byte == '\r' && (i + 1 == source.len() || source.byte(i + 1) != '\n')) { starts.push(i + 1) }
+        if byte < 0xc0 { continue }
+        let char = source.decode_char(i)
+        excess += char.len - units(char.c)
+        wide.push(Excess { end: i + char.len, bytes: excess })
     }
-    Lines { source: source.clone(), starts }
+    Lines { source: source.clone(), starts, wide }
+}
+
+fn units(char: u32) -> u64 { if char > 0xffff { 2 } else { 1 } }
+
+fn Lines.units_before(lines: Lines, offset: u64) -> u64 {
+    let count = std.slice.partition_point(lines.wide) { wide => wide.end <= offset }
+    if count == 0 { offset } else { offset - lines.wide[count - 1].bytes }
 }
 
 fn is_break(source: str, at: u64) -> bool { at < source.len() && (source.byte(at) == '\n' || source.byte(at) == '\r') }
@@ -33,22 +53,19 @@ pub fn Lines.point(lines: Lines, offset: u64) -> Point fails { Error } {
     if offset > lines.source.len() || !lines.source.is_char_boundary(offset) { fail Error.invalid(0, "invalid UTF-8 byte position") }
     if splits_newline(lines.source, offset) { fail Error.invalid(offset, "cannot split a line ending") }
     let line = std.slice.partition_point(lines.starts) { start => start <= offset } - 1
-    let character: u64 = 0
-    for char in lines.source[lines.starts[line]..offset].chars() { character += if char > 0xffff { 2 } else { 1 } }
-    Point { line, character }
+    Point { line, character: lines.units_before(offset) - lines.units_before(lines.starts[line]) }
 }
 
 pub fn Lines.offset(lines: Lines, point: Point) -> u64 fails { Error } {
-    if point.line >= lines.starts.len() { fail Error.invalid(lines.source.len(), "line outside document") }
+    if point.line >= lines.starts.len() { return lines.source.len() }
     let at = lines.starts[point.line]
-    let units: u64 = 0
-    while units < point.character && at < lines.source.len() && !is_break(lines.source, at) {
+    let passed: u64 = 0
+    while passed < point.character && at < lines.source.len() && !is_break(lines.source, at) {
         let char = lines.source.decode_char(at)
-        units += if char.c > 0xffff { 2 } else { 1 }
-        if units > point.character { fail Error.invalid(at, "cannot split a surrogate pair") }
+        passed += units(char.c)
+        if passed > point.character { fail Error.invalid(at, "cannot split a surrogate pair") }
         at += char.len
     }
-    if units != point.character { fail Error.invalid(at, "character outside line") }
     at
 }
 

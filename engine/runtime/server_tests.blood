@@ -56,7 +56,33 @@ test "Positions count UTF-16 units and know three kinds of line ends" {
 test "Positions inside characters, surrogate pairs and CRLF are refused" {
     let lines = Lines.of("a🍎é\r\nb")
     for offset in [2u64, 3, 4, 6, 8, 11] { assert (try lines.point(offset)).is_err() }
-    for (line, character) in [(0u64, 2u64), (1, 2), (2, 0)] { assert (try lines.offset(Point { line, character })).is_err() }
+    assert (try lines.offset(Point { line: 0, character: 2 })).is_err()
+}
+
+test "Positions behind the end of a line or of the text mean that end" {
+    let lines = Lines.of("a🍎é\r\nb")
+    for (line, character, offset) in [(0u64, 5u64, 7u64), (0, 99, 7), (1, 2, 10), (2, 0, 10), (99, 99, 10)] {
+        assert lines.offset(Point { line, character })? == offset
+    }
+    assert lines.edit(Range { start: Point { line: 0, character: 0 }, end: Point { line: 2, character: 0 } }, "")?.end == lines.source.len()
+}
+
+test "Positions agree with counting the characters before them" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let pieces = ["a", "é", "百", "🍎", "\n", "\r\n", "\r"]
+    for _ in 0..30 {
+        let source = std.text.join([pieces[rng.below(pieces.len())].clone() for _ in 0..rng.below(40)], "|")
+        let lines = Lines.of(source)
+        let expected = Point { line: 0, character: 0 }
+        for (at, char) in source.char_indices() {
+            let splits = char == '\n' && at > 0 && source.byte(at - 1) == '\r'
+            if !splits { assert lines.point(at)? == expected && lines.offset(expected)? == at }
+            let ends = char == '\n' || (char == '\r' && (at + 1 == source.len() || source.byte(at + 1) != '\n'))
+            expected = if ends { Point { line: expected.line + 1, character: 0 } } else {
+                Point { line: expected.line, character: expected.character + if char > 0xffff { 2 } else { 1 } }
+            }
+        }
+    }
 }
 
 test "Messages arrive in pieces and in batches" {
