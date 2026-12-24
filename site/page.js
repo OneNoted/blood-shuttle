@@ -4,7 +4,7 @@ import {examples} from "./examples.js"
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(element => [element.id, element]))
 const encoder = new TextEncoder()
-const sizes = [112, 98, 86, 78, 71, 64, 57, 49, 42, 36, 31, 26, 22, 18]
+const sizes = [112, 98, 86, 78, 71, 64, 57, 49, 42, 36, 31, 26, 22, 18, 16]
 const margin = 28
 const shades = ["violet", "teal", "white"]
 const colors = [
@@ -276,8 +276,9 @@ function read() {
 
 function write() {
     const parser = grammar.conflicts.length ? null : engine.emit(grammar.source)
-    ui.parser.textContent = parser ?? "These rules have conflicts, so there is no parser yet."
-    ui.lines.textContent = parser ? `${parser.trimEnd().split("\n").length} lines` : "no lines"
+    ui.parser.textContent = parser ?? "These rules have conflicts.\nSettle them, and the parser is here."
+    ui.lines.hidden = !parser
+    ui.lines.textContent = parser ? ` of ${parser.trimEnd().split("\n").length} lines` : ""
     ui.copy.disabled = ui.save.disabled = !parser
     ui.parser.parentElement.scrollTop = parser ? parser.slice(0, parser.indexOf("pub enum Case")).split("\n").length * 21 - 42 : 0
 }

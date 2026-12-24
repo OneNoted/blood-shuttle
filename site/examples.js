@@ -42,8 +42,8 @@ step: "k" Count @knit
 const plans = String.raw`%skip Space /\s+/;
 %token Word /[a-z]+/;
 
-plan: "if" Word "then" plan @if
-    | "if" Word "then" plan
+plan: "if" Word ":" plan @if
+    | "if" Word ":" plan
       "else" plan @if_else
     | Word @do;
 `
@@ -72,7 +72,7 @@ export const examples = [
         ]
     },
     {
-        title: "Dangling else", grammar: plans, line: "if wet then if cold then tea else walk",
-        tries: [{title: "Give else to the nearest if", grammar: plans.replace("\nplan:", '%precedence "then";\n%precedence "else";\n\nplan:')}]
+        title: "Dangling else", grammar: plans, line: "if wet: if cold: tea else walk",
+        tries: [{title: "Give else to the nearest if", grammar: plans.replace("\nplan:", '%precedence ":";\n%precedence "else";\n\nplan:')}]
     }
 ]
