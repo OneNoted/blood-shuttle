@@ -34,6 +34,14 @@ test "Repairs change as few tokens as possible" {
     assert extra.changes.len() == 1 && extra.changes[0].insert.is_none() && extra.source == "(x)"
 }
 
+test "An inserted token has the same space on both sides" {
+    let grammar = "%skip S / +/; %left \"+\"; e: e \"+\" e | \"(\" e \")\" | \"0\";"
+    for (broken, whole) in [("0 + + 0", "0 + 0 + 0"), ("0++0", "0+0+0"), ("(0 + )", "(0 + 0)"), ("0 0", "0 + 0"), ("0 +  + 0", "0 +  0 + 0")] {
+        assert fixed(grammar, broken, 1)?.source == whole
+    }
+    assert fixed("%token S / /; s: \"a\" S \"x\" \"b\";", "a b", 1)?.source == "a xb"
+}
+
 test "Long inputs are searched from shortly before the error" {
     let repair = fixed("s: \"a\"* \"b\";", "a".repeat(80), 1)?
     assert repair.changes[0].start == 80 && repair.source.ends_with("ab")

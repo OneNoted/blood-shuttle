@@ -836,15 +836,22 @@ fn hug_punctuation(mut changes: Vec<Change>, edits: Vec<TokenEdit>, tokens: Vec<
     moved
 }
 
-fn write_changes(source: str, mut changes: Vec<Change>, edits: Vec<TokenEdit>, language: Language, gap: str) -> str {
+fn fitting_gap(before: str, after: str) -> str {
+    match after.byte(0) {
+        ' ' | '\t' | '\n' | '\r' | ',' | ';' | ':' | ')' | ']' | '}' => ""
+        _ => if before.ends_with(" ") { " " } else { "" }
+    }
+}
+
+fn write_changes(source: str, mut changes: Vec<Change>, edits: Vec<TokenEdit>, language: Language, gap: Option<str>) -> str {
     let out = ""
     let at: u64 = 0
     for i in 0..changes.len() {
         out.push(source[at..changes[i].start])
-        let text = if out == "" { "" } else { gap.clone() }
+        let text = if out == "" { "" } else { (gap ?? "").clone() }
         if edits[i].insert is .Some(symbol) {
             text.push(language.terminals[symbol].sample)
-            if changes[i].end < source.len() { text.push(gap) }
+            if changes[i].end < source.len() { text.push(gap ?? fitting_gap(out, source[changes[i].end..])) }
         }
         out.push(text)
         changes[i].text = text
@@ -870,7 +877,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
     for hug in [true, false] {
         let placed = changes.clone()
         if hug && !hug_punctuation(mut placed, edits, tokens, language) { continue }
-        for gap in ["", " ", "\n", "\t"] {
+        for gap in [Option<str>.None, .Some(""), .Some(" "), .Some("\n"), .Some("\t")] {
             let text = write_changes(source, mut placed, edits, language, gap)
             let tree = try { language.parse(text)? } catch { Error { .. } => continue }
             let leaves = [tree.text(id) for id in 0..tree.nodes.len() if tree.is_leaf(id)]
