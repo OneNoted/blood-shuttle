@@ -16,6 +16,7 @@ fn shuttle(line: str) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdi
     std.sys.write_text("rows.txt", "[1,\n 23,\n\n4]")?
     std.sys.write_text("bad.txt", "[1 23]")?
     std.sys.write_text("style.json", "{\"groups\":[{\"label\":\"list\",\"open\":0,\"separator\":\",\"}],\"left\":[\",\",\"]\"],\"right\":[\"[\"]}")?
+    std.sys.write_text("typo.json", "{\"widht\":40}")?
     std.sys.Stdio.CaptureControl.clear_stdout()
     std.sys.Stdio.CaptureControl.clear_stderr()
     let code = run(line.split(" "))
@@ -82,7 +83,8 @@ test "Wrong commands and missing files are explained" {
         for (line, code, expected) in [
             ("parse list.shuttle", 2u8, "give a file, - for standard input, or --text"), ("parse list.shuttle good.txt -t x", 2, "not both")
             ("check none.shuttle", 1, "none.shuttle"), ("nope", 2, "nope"), ("check", 2, "GRAMMAR"), ("coverage list.shuttle", 2, "at least one file")
-            ("layout list.shuttle good.txt list.shuttle", 2, "expected a layout style"), ("emit list.shuttle --name 9", 2, "lower-case names")
+            ("layout list.shuttle good.txt list.shuttle", 2, "list.shuttle:1:1: not a layout style"), ("layout list.shuttle good.txt typo.json", 2, "typo.json:1:2: not a layout style, expected a known field")
+            ("emit list.shuttle --name 9", 2, "lower-case names")
             ("layout list.shuttle good.txt style.json --check", 1, "good.txt needs formatting"), ("readings list.shuttle good.txt -l 0", 2, "1 through 128")
             ("rename list.shuttle rule N M", 2, "list.shuttle has no rule 'N'"), ("rename list.shuttle word N M", 2, "invalid value 'word'")
             ("repair list.shuttle good.txt --edits 5", 2, "0 through 4"), ("readings list.shuttle good.txt --rank 1", 2, "rank outside 0..0")

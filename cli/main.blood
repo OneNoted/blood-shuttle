@@ -76,7 +76,7 @@ fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
 fn Source.style(path: str, language: runtime.Language) -> runtime.Style needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
     let source = Source.read(path)?
     let style = std.json.decode<runtime.Style>(source.text) catch {
-        std.json.Bad { at, .. } => fail source.refuse(grammar.Error.new(at, "expected a layout style"))
+        std.json.Bad { at, expected, .. } => fail source.refuse(grammar.Error.new(at, "not a layout style, expected $expected"))
     }
     if (try style.check(language)) is .Err(error) { fail .Usage("$path: ${error.message()}") }
     style

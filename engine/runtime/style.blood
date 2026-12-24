@@ -3,6 +3,7 @@ namespace runtime
 const MAX_INDENT: u64 = 4096
 
 @derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
 pub struct Group {
     pub label: str
     pub open: u64 = 0
@@ -10,6 +11,7 @@ pub struct Group {
 }
 
 @derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
 pub struct Style {
     pub width: u64 = 80
     pub indent: u64 = 2
