@@ -3,7 +3,7 @@
 `shuttle emit` writes a parser as one Blood file. It has no dependencies and doesn't need the grammar when it runs.
 
 ```sh
-shuttle emit examples/json.shuttle --name route --form program > route.blood
+shuttle emit examples/json.shuttle --name route --form program > build/route.blood
 ```
 
 `--name` is the namespace. Give each parser in a package its own. `--form` is `library` by default. `program` adds a `main` that reads a file and prints its tree, `server` one that [talks to editors](servers.md).

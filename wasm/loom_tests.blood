@@ -89,7 +89,7 @@ test "An ambiguous line comes back with all its readings" {
     let ambiguous = shuttle.general("e: e \"+\" e @add | \"x\" @x;")?
     let found = readings(ambiguous, "x+x+x")?
     assert found.count == .Some(2) && found.exact && found.trees.len() == 2
-    for tree in found.trees { assert tree.len() == 9 && tree[8].parent.is_none() && tree[8].start == 0 && tree[8].end == 5 }
+    for tree in found.trees { assert tree.len() == 10 && tree[9].parent.is_none() && tree[9].start == 0 && tree[9].end == 5 }
     assert readings(ambiguous, "x")?.trees.len() == 1
     let endless = readings(shuttle.general("s: s @again | \"x\" @x;")?, "x")?
     assert endless.count.is_none() && endless.trees.len() == SHOWN_READINGS
