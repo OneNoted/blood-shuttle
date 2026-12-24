@@ -49,6 +49,19 @@ struct Search {
     found: Option<Vec<TokenEdit>> = .None
 }
 
+pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
+    states.truncate(plan.keep)
+    states.append_copy(plan.added)
+    if action is .Some(.Shift(state)) { states.push(state) }
+}
+
+fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    let plan = Plan {}
+    let action = language.plan(states, symbol, mut plan, mut budget)?
+    plan.apply(mut states, action)
+    action
+}
+
 fn Search.symbol(search: Search, index: u64) -> u64 { if index < search.tokens.len() { search.tokens[index].symbol } else { 0 } }
 
 fn Search.follow(mut search: Search, move candidate: Candidate, save: bool) fails { Exhausted } {
@@ -186,7 +199,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
     for hug in [true, false] {
         let placed = changes.clone()
         if hug && !hug_punctuation(mut placed, edits, tokens, language) { continue }
-        for gap in GAPS {
+        for gap in ["", " ", "\n", "\t"] {
             let text = write_changes(source, mut placed, edits, language, gap)
             let tree = try { language.parse(text)? } catch { Error { .. } => continue }
             let leaves = [tree.text(id) for id in 0..tree.nodes.len() if tree.is_leaf(id)]

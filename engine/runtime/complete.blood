@@ -33,7 +33,7 @@ fn Tail.of(language: Language, source: str, matches: Vec<Match>) -> Tail fails {
 fn Tail.insertion(tail: Tail, language: Language, symbol: u64) -> Option<str> {
     let sample = language.terminals[symbol].sample
     if sample == "" { return .None }
-    for gap in GAPS {
+    for gap in ["", " ", "\n", "\t"] {
         let modes = tail.modes.clone()
         let matches = try { language.scan_from("${tail.source}$gap$sample", 0, mut modes)? } catch { Error { .. } => continue }
         let symbols = [found.token.symbol for found in matches if language.is_visible(found.token.symbol)]

@@ -430,8 +430,6 @@ pub fn Tree.to_json(tree: Tree, language: Language) -> str {
 }
 "## }
     Part { file: "parse", text: r##"
-const GAPS: [str; 4] = ["", " ", "\n", "\t"]
-
 @derive(Copy)
 pub struct Exhausted {}
 
@@ -465,19 +463,6 @@ pub fn Language.plan(language: Language, states: Vec<u64>, symbol: u64, mut plan
         plan.added.push(state)
         plan.rules.push(id)
     }
-}
-
-pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
-    states.truncate(plan.keep)
-    states.append_copy(plan.added)
-    if action is .Some(.Shift(state)) { states.push(state) }
-}
-
-pub fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
-    let plan = Plan {}
-    let action = language.plan(states, symbol, mut plan, mut budget)?
-    plan.apply(mut states, action)
-    action
 }
 
 pub fn Language.expected(language: Language, states: Vec<u64>) -> Vec<u64> fails { Exhausted } {
@@ -645,7 +630,7 @@ fn Tail.of(language: Language, source: str, matches: Vec<Match>) -> Tail fails {
 fn Tail.insertion(tail: Tail, language: Language, symbol: u64) -> Option<str> {
     let sample = language.terminals[symbol].sample
     if sample == "" { return .None }
-    for gap in GAPS {
+    for gap in ["", " ", "\n", "\t"] {
         let modes = tail.modes.clone()
         let matches = try { language.scan_from("${tail.source}$gap$sample", 0, mut modes)? } catch { Error { .. } => continue }
         let symbols = [found.token.symbol for found in matches if language.is_visible(found.token.symbol)]
@@ -729,6 +714,19 @@ struct Search {
     frontier: Vec<Candidate> = []
     seen: std.Set<Place> = std.Set.new()
     found: Option<Vec<TokenEdit>> = .None
+}
+
+pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
+    states.truncate(plan.keep)
+    states.append_copy(plan.added)
+    if action is .Some(.Shift(state)) { states.push(state) }
+}
+
+fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    let plan = Plan {}
+    let action = language.plan(states, symbol, mut plan, mut budget)?
+    plan.apply(mut states, action)
+    action
 }
 
 fn Search.symbol(search: Search, index: u64) -> u64 { if index < search.tokens.len() { search.tokens[index].symbol } else { 0 } }
@@ -868,7 +866,7 @@ fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Ve
     for hug in [true, false] {
         let placed = changes.clone()
         if hug && !hug_punctuation(mut placed, edits, tokens, language) { continue }
-        for gap in GAPS {
+        for gap in ["", " ", "\n", "\t"] {
             let text = write_changes(source, mut placed, edits, language, gap)
             let tree = try { language.parse(text)? } catch { Error { .. } => continue }
             let leaves = [tree.text(id) for id in 0..tree.nodes.len() if tree.is_leaf(id)]

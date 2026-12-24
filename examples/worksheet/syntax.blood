@@ -678,8 +678,6 @@ pub fn Tree.to_json(tree: Tree, language: Language) -> str {
     out.finish()
 }
 
-const GAPS: [str; 4] = ["", " ", "\n", "\t"]
-
 @derive(Copy)
 pub struct Exhausted {}
 
@@ -713,19 +711,6 @@ pub fn Language.plan(language: Language, states: Vec<u64>, symbol: u64, mut plan
         plan.added.push(state)
         plan.rules.push(id)
     }
-}
-
-pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
-    states.truncate(plan.keep)
-    states.append_copy(plan.added)
-    if action is .Some(.Shift(state)) { states.push(state) }
-}
-
-pub fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
-    let plan = Plan {}
-    let action = language.plan(states, symbol, mut plan, mut budget)?
-    plan.apply(mut states, action)
-    action
 }
 
 pub fn Language.expected(language: Language, states: Vec<u64>) -> Vec<u64> fails { Exhausted } {
