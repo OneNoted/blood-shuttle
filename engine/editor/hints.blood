@@ -3,8 +3,8 @@ namespace editor
 struct Context {
     range: runtime.Range
     prefix: str = ""
-    previous: str = ""
-    declaration: str = ""
+    previous: Option<notation.Symbol> = .None
+    declaration: Option<notation.Symbol> = .None
     expected: Vec<u64> = []
     parsed: u64 = 0
 }
@@ -32,11 +32,11 @@ fn Context.at(lines: runtime.Lines, offset: u64) -> Option<Context> {
         at = found.token.end
         if !language.is_visible(found.token.symbol) { continue }
         if (try session.feed(language, source, found.token)).is_err() { return .None }
-        context.previous = source[found.token.start..at].clone()
-        if context.declaration == "" { context.declaration = context.previous.clone() }
-        if context.previous == ";" {
+        context.previous = .Some(kind)
+        if context.declaration.is_none() { context.declaration = .Some(kind) }
+        if kind == .Semicolon {
             context.parsed = at
-            context.declaration = ""
+            context.declaration = .None
         }
     }
     context.expected = language.expected(session.states) ?? []
@@ -45,13 +45,15 @@ fn Context.at(lines: runtime.Lines, offset: u64) -> Option<Context> {
 
 fn Context.admits(context: Context, kind: Kind) -> bool {
     match context.previous {
-        "%push" | "%switch" | "%mode" => kind == .Mode
-        "@" => kind == .Label
-        "%start" => kind == .Rule
-        "%prec" => kind == .Precedence || kind == .Token
-        "%token" | "%skip" | "%fragment" | "%parser" => false
-        _ => if context.declaration == "" { kind == .Rule } else {
-            kind == .Token || (kind == .Rule && !context.declaration.starts_with("%"))
+        .Some(.PercentPush) | .Some(.PercentSwitch) | .Some(.PercentMode) => kind == .Mode
+        .Some(.At) => kind == .Label
+        .Some(.PercentStart) => kind == .Rule
+        .Some(.PercentPrec) => kind == .Precedence || kind == .Token
+        .Some(.PercentToken) | .Some(.PercentSkip) | .Some(.PercentFragment) | .Some(.PercentParser) => false
+        _ => match context.declaration {
+            .None => kind == .Rule
+            .Some(.Name) => kind == .Rule || kind == .Token
+            _ => kind == .Token
         }
     }
 }
@@ -64,7 +66,7 @@ fn Context.offer(context: Context, mut hints: Vec<runtime.Hint>, name: str, deta
 }
 
 fn Context.offer_names(context: Context, mut hints: Vec<runtime.Hint>, source: str) {
-    if context.previous == "%parser" {
+    if context.previous == .Some(.PercentParser) {
         for name in ["lalr", "lr1", "slr"] { context.offer(mut hints, name, "parser strategy", 13) }
         return
     }

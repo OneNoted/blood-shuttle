@@ -4,35 +4,36 @@ struct Tidy {
     indent: str
     newline: str
     out: str = ""
-    previous: str = ""
+    previous: Option<notation.Symbol> = .None
     depth: u64 = 0
     breaks: u64 = 0
     after_comment: bool = false
 }
 
-fn hugs(previous: str, next: str) -> bool {
+fn hugs(previous: Option<notation.Symbol>, next: notation.Symbol) -> bool {
     match previous {
-        "(" | "@" | "%list" | "%list1" => return true
+        .Some(.LeftParen) | .Some(.At) | .Some(.PercentList) | .Some(.PercentList1) => return true
         _ => {}
     }
     match next {
-        ":" | ";" | ")" | "," | "?" | "+" | "*" => true
+        .Colon | .Semicolon | .RightParen | .Comma | .Question | .Plus | .Star => true
         _ => false
     }
 }
 
-fn Tidy.gap(mut tidy: Tidy, text: str, comment: bool) {
+fn Tidy.gap(mut tidy: Tidy, next: notation.Symbol) {
     if tidy.out == "" { return }
+    let comment = next == .Comment
     if comment && tidy.breaks == 0 && !tidy.after_comment {
         tidy.out.push("  ")
         return
     }
-    let ends = tidy.previous == ";"
-    if tidy.after_comment || comment || ends || (tidy.depth == 0 && text == "|") {
+    let ends = tidy.previous == .Some(.Semicolon)
+    if tidy.after_comment || comment || ends || (tidy.depth == 0 && next == .Pipe) {
         tidy.out.push(tidy.newline)
         if tidy.breaks >= 2 && (ends || tidy.after_comment) { tidy.out.push(tidy.newline) }
-        if tidy.previous != "" && !ends { tidy.out.push(tidy.indent) }
-    } else if !hugs(tidy.previous, text) {
+        if tidy.previous.is_some() && !ends { tidy.out.push(tidy.indent) }
+    } else if !hugs(tidy.previous, next) {
         tidy.out.push(" ")
     }
 }
@@ -50,13 +51,13 @@ pub fn tidy(source: str, indent: str) -> str fails { grammar.Error } {
             tidy.breaks = runtime.Lines.of(text).count() - 1
             continue
         }
-        tidy.gap(text, kind == .Comment)
+        tidy.gap(kind)
         tidy.out.push(if kind == .Comment { text.trim_end() } else { text.clone() })
-        if text == "(" { tidy.depth += 1 }
-        if text == ")" { tidy.depth -= 1 }
+        if kind == .LeftParen { tidy.depth += 1 }
+        if kind == .RightParen { tidy.depth -= 1 }
         tidy.after_comment = kind == .Comment
         tidy.breaks = 0
-        if kind != .Comment { tidy.previous = text }
+        if kind != .Comment { tidy.previous = .Some(kind) }
     }
     if tidy.out != "" { tidy.out.push(tidy.newline) }
     tidy.out

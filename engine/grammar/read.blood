@@ -58,6 +58,8 @@ fn unquote(text: str, at: u64) -> str fails { Error } {
     out
 }
 
+pub fn token(tree: runtime.Tree, id: u64) -> notation.Symbol { notation.Symbol.of(tree.nodes[id].symbol) }
+
 fn word(tree: runtime.Tree, id: u64) -> Word { Word { text: tree.text(id), at: tree.nodes[id].start } }
 
 fn operand(tree: runtime.Tree, id: u64) -> Operand fails { Error } {
@@ -80,7 +82,7 @@ pub fn Spec.of(tree: runtime.Tree) -> Spec fails { Error } {
     let mode: u64 = 0
     for id in tree.children(tree.root()) {
         match notation.Case.of(tree, id) {
-            .Lexical(kids) => if tree.text(kids[0]) == "%fragment" {
+            .Lexical(kids) => if token(tree, kids[0]) == .PercentFragment {
                 read_fragment(mut spec, tree, kids)?
             } else {
                 read_token(mut spec, tree, kids, mode)?
@@ -98,10 +100,8 @@ pub fn Spec.of(tree: runtime.Tree) -> Spec fails { Error } {
                 spec.algorithm = .Some(Algorithm.from_name(tree.text(name)) ?? fail Error.new(at, "expected slr, lalr or lr1"))
             }
             .Level(kids) => {
-                let name = tree.text(kids[0])
-                let associativity = Associativity.from_directive(name)
                 let operands = [operand(tree, kid)? for kid in kids[1..kids.len() - 1]]
-                spec.levels.push(Level { associativity, operands })
+                spec.levels.push(Level { associativity: associativity_of(token(tree, kids[0])), operands })
             }
             .Production(head, _, choices, _) => read_choices(mut spec, tree, choices, word(tree, head), 0)?
             _ => fail Error.new(tree.nodes[id].start, "unknown directive '${tree.text(id)}'")
@@ -112,11 +112,11 @@ pub fn Spec.of(tree: runtime.Tree) -> Spec fails { Error } {
     spec
 }
 
-priv fn Associativity.from_directive(name: str) -> Associativity {
-    match name {
-        "%left" => .Left
-        "%right" => .Right
-        "%nonassoc" => .Nonassoc
+priv fn associativity_of(directive: notation.Symbol) -> Associativity {
+    match directive {
+        .PercentLeft => .Left
+        .PercentRight => .Right
+        .PercentNonassoc => .Nonassoc
         _ => .Undecided
     }
 }
@@ -134,10 +134,10 @@ priv fn read_fragment(mut spec: Spec, tree: runtime.Tree, kids: [u64]) fails { E
 priv fn read_token(mut spec: Spec, tree: runtime.Tree, kids: [u64], mode: u64) fails { Error } {
     let name = word(tree, kids[1])
     if spec.tokens.len() >= MAX_TOKENS { fail Error.new(name.at, "more than 511 token declarations") }
-    let turn: Turn = match tree.text(kids[3]) {
-        "%push" => .Push(word(tree, kids[4]))
-        "%switch" => .Switch(word(tree, kids[4]))
-        "%pop" => .Pop
+    let turn: Turn = match token(tree, kids[3]) {
+        .PercentPush => .Push(word(tree, kids[4]))
+        .PercentSwitch => .Switch(word(tree, kids[4]))
+        .PercentPop => .Pop
         _ => .Stay
     }
     spec.tokens.push(Token {
@@ -145,7 +145,7 @@ priv fn read_token(mut spec: Spec, tree: runtime.Tree, kids: [u64], mode: u64) f
         at: name.at
         body: body(tree, kids[2])?
         body_at: tree.nodes[kids[2]].start
-        skipped: tree.text(kids[0]) == "%skip"
+        skipped: token(tree, kids[0]) == .PercentSkip
         mode
         turn
     })
@@ -192,7 +192,7 @@ priv fn read_branch(mut spec: Spec, tree: runtime.Tree, id: u64, head: Word, dep
 priv fn read_factor(mut spec: Spec, tree: runtime.Tree, parts: [u64], depth: u64) -> Operand fails { Error } {
     let atom = read_atom(mut spec, tree, parts[0], depth)?
     if parts.len() == 1 { return atom }
-    lower_repeat(mut spec, atom, word(tree, parts[1]))?
+    lower_repeat(mut spec, atom, word(tree, parts[1]), token(tree, parts[1]))?
 }
 
 priv fn read_atom(mut spec: Spec, tree: runtime.Tree, id: u64, depth: u64) -> Operand fails { Error } {
@@ -212,7 +212,7 @@ priv fn read_atom(mut spec: Spec, tree: runtime.Tree, id: u64, depth: u64) -> Op
             if trailing && tree.text(kids[6]) != "trailing" {
                 fail Error.new(tree.nodes[kids[6]].start, "expected trailing after list separator")
             }
-            lower_list(mut spec, List { directive: word(tree, kids[0]), item, separator, trailing })?
+            lower_list(mut spec, List { directive: word(tree, kids[0]), item, separator, optional: token(tree, kids[0]) == .PercentList, trailing })?
         }
         _ => {
             let atom = operand(tree, id)?

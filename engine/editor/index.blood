@@ -80,9 +80,9 @@ fn Index.use_operand(mut index: Index, node: u64) fails { grammar.Error } {
 }
 
 fn Index.define_lexical(mut index: Index, kids: Vec<u64>, initial: bool) fails { grammar.Error } {
-    let kind: Kind = match index.tree.text(kids[0]) {
-        "%fragment" => .Fragment
-        "%skip" => .Skip
+    let kind: Kind = match grammar.token(index.tree, kids[0]) {
+        .PercentFragment => .Fragment
+        .PercentSkip => .Skip
         _ => .Token
     }
     index.define(kind, kids[1])
@@ -156,9 +156,9 @@ fn Index.use_node(mut index: Index, id: u64) fails { grammar.Error } {
         .Literal(name) => index.use_operand(name)?
         .Start(_, name, _) => index.use_operand(name)?
         .Branch(_) => for i in 0..kids.len() {
-            match index.tree.text(kids[i]) {
-                "@" => index.define(.Label, kids[i + 1])
-                "%prec" => index.use_operand(kids[i + 1])?
+            match notation.Case.of(index.tree, kids[i]) {
+                .Token(.At) => index.define(.Label, kids[i + 1])
+                .Token(.PercentPrec) => index.use_operand(kids[i + 1])?
                 _ => {}
             }
         }
