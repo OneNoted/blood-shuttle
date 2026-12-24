@@ -295,15 +295,19 @@ pub struct Position {
 
 pub fn Position.of(source: str, offset: u64) -> Position {
     let position = Position {}
-    for (at, char) in source.char_indices() {
-        if at >= offset { break }
+    position.pass(source, 0, offset)
+    position
+}
+
+pub fn Position.pass(mut position: Position, source: str, from: u64, to: u64) {
+    for (at, char) in source[from..].char_indices() {
+        if from + at >= to { break }
         if char == '\n' {
-            position = Position { line: position.line + 1, column: 1, start: at + 1 }
+            position = Position { line: position.line + 1, column: 1, start: from + at + 1 }
         } else {
             position.column += 1
         }
     }
-    position
 }
 
 pub fn diagnostic(path: str, source: str, at: u64, message: str) -> str {

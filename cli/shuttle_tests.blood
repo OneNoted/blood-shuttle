@@ -13,6 +13,7 @@ fn shuttle(line: str) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdi
     std.sys.write_text("list.shuttle", LIST)?
     std.sys.write_text("double.shuttle", DOUBLE)?
     std.sys.write_text("good.txt", "[1, 23]")?
+    std.sys.write_text("rows.txt", "[1,\n 23,\n\n4]")?
     std.sys.write_text("bad.txt", "[1 23]")?
     std.sys.write_text("style.json", "{\"groups\":[{\"label\":\"list\",\"open\":0,\"separator\":\",\"}],\"left\":[\",\",\"]\"],\"right\":[\"[\"]}")?
     std.sys.Stdio.CaptureControl.clear_stdout()
@@ -28,6 +29,7 @@ test "Good input prints to standard output and exits with 0" {
             ("parse list.shuttle --text [] --show json", "{\"root\":2,"), ("tokens list.shuttle good.txt", "1..2 N \"1\"\n")
             ("tokens list.shuttle good.txt --show all", "3..4 S \" \"\n"), ("tokens list.shuttle good.txt --show trace", "states 0 ")
             ("complete list.shuttle --text [1", "\"]\" \"]\"\n"), ("select list.shuttle good.txt /list/N", "good.txt:1:5: \"23\"\n")
+            ("select list.shuttle rows.txt N", "rows.txt:1:2: \"1\"\nrows.txt:2:2: \"23\"\nrows.txt:4:1: \"4\"\n")
             ("select list.shuttle good.txt N[3] --replace 4", "[1, 4]"), ("layout list.shuttle good.txt style.json", "[1, 23]\n")
             ("readings double.shuttle --text xxx --limit 2", "cost 0, 8 nodes"), ("readings double.shuttle --text xxx --rank 1", "s @join  0..3\n")
             ("ambiguity double.shuttle --text xxx", "2 readings\n0..3 s \"xxx\"\n"), ("coverage list.shuttle good.txt", "tokens  5 of 5\n")

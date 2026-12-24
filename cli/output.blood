@@ -90,9 +90,12 @@ fn Source.selected(source: Source, language: runtime.Language, path: str, replac
         return source.allow(try { syntax.rewrite(language, replacements)?.tree.source.clone() })?
     }
     let out = ""
+    let place = runtime.Position {}
+    let at: u64 = 0
     for id in nodes {
-        let node = syntax.tree.nodes[id]
-        let place = runtime.Position.of(source.text, node.start)
+        let start = syntax.tree.nodes[id].start
+        place.pass(source.text, at, start)
+        at = start
         out.push("${source.path}:${place.line}:${place.column}: ${std.json.encode(syntax.tree.text(id))}\n")
     }
     out
