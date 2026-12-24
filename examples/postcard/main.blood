@@ -1,0 +1,32 @@
+namespace postcard
+
+@derive(cli.Command)
+@cli.Command(name: "postcard")
+struct Arguments {
+    @cli.Command(positional: true, help: "Template to fill in")
+    template: str
+    @cli.Command(positional: true, value_name: "NAME=VALUE", help: "Fields of the template")
+    fields: Vec<str>
+}
+
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
+    let fields: Map<str, str> = Map.new()
+    for field in arguments.fields {
+        let pair = field.split_once("=") ?? return complain("expected NAME=VALUE instead of '$field'", 2)
+        fields.insert(pair.before, pair.after)
+    }
+    let path = arguments.template
+    let source = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => return complain("$path: $kind", 1)
+        std.Malformed { .. } => return complain("$path is not UTF-8 text", 1)
+    }
+    let text = render(source, fields) catch { Error { at, message } => return complain(postcard.syntax.diagnostic(path, source, at, message), 2) }
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { kind, .. } => return complain("standard output: $kind", 1) }
+    0
+}

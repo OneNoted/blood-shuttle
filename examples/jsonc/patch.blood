@@ -1,0 +1,232 @@
+namespace jsonc
+
+const MAX_OPERATIONS: u64 = 128
+const MAX_CELLS: u64 = 262144
+
+@derive(Eq)
+pub enum Operation {
+    Test { path: Pointer, value: str }
+    Add { path: Pointer, value: str }
+    Replace { path: Pointer, value: str }
+    Remove(Pointer)
+    Copy { from: Pointer, path: Pointer }
+    Move { from: Pointer, path: Pointer }
+}
+
+pub fn Operation.text(operation: Operation) -> str {
+    let (name, path, more) = match operation {
+        .Test { path, value } => ("test", path.text(), ",\"value\":$value")
+        .Add { path, value } => ("add", path.text(), ",\"value\":$value")
+        .Replace { path, value } => ("replace", path.text(), ",\"value\":$value")
+        .Remove(path) => ("remove", path.text(), "")
+        .Copy { from, path } => ("copy", path.text(), ",\"from\":${std.json.encode(from.text())}")
+        .Move { from, path } => ("move", path.text(), ",\"from\":${std.json.encode(from.text())}")
+    }
+    "{\"op\":\"$name\",\"path\":${std.json.encode(path)}$more}"
+}
+
+pub fn patch_text(operations: Vec<Operation>) -> str {
+    if operations.is_empty() { return "[]\n" }
+    "[\n  ${std.text.join([operation.text() for operation in operations], ",\n  ")}\n]\n"
+}
+
+fn File.field(file: File, id: u64, name: str) -> str fails { Error } {
+    let .String(text) = file.case(file.child(id, name)?) else { fail Error.new(file.start(id), "'$name' must be a string") }
+    file.string(text)?
+}
+
+fn File.operation(file: File, id: u64) -> Operation fails { Error } {
+    if file.kind(id) != "object" { fail Error.new(file.start(id), "expected a patch operation object") }
+    let path = Pointer.parse(file.field(id, "path")?)?
+    let name = file.field(id, "op")?
+    match name {
+        "test" => .Test { path, value: file.text(file.child(id, "value")?) }
+        "add" => .Add { path, value: file.text(file.child(id, "value")?) }
+        "replace" => .Replace { path, value: file.text(file.child(id, "value")?) }
+        "remove" => .Remove(path)
+        "copy" => .Copy { from: Pointer.parse(file.field(id, "from")?)?, path }
+        "move" => .Move { from: Pointer.parse(file.field(id, "from")?)?, path }
+        _ => fail Error.new(file.start(id), "unknown patch operation '$name'")
+    }
+}
+
+pub fn File.operations(file: File) -> Vec<Operation> fails { Error } {
+    if file.kind(file.root()) != "array" { fail Error.new(0, "expected an array of operations") }
+    let items = file.items(file.root())
+    if items.len() > MAX_OPERATIONS { fail Error.new(0, "patch exceeds 128 operations") }
+    [file.operation(item)? for item in items]
+}
+
+fn File.apply(file: File, operation: Operation) -> File fails { Error } {
+    match operation {
+        .Test { path, value } => {
+            let wanted = File.open(value)?
+            let id = file.at(path)?
+            if !file.equals(id, wanted, wanted.root())? { fail Error.new(file.start(id), "test failed at ${std.json.encode(path.text())}") }
+            file.clone()
+        }
+        .Add { path, value } => file.add(path, value)?
+        .Replace { path, value } => file.replace(path, value)?
+        .Remove(path) => file.remove(path)?
+        .Copy { from, path } => file.add(path, file.text(file.at(from)?))?
+        .Move { from, path } => {
+            if from.contains(path) { fail Error.new(0, "cannot move into a descendant") }
+            let value = file.text(file.at(from)?)
+            if from == path { return file.clone() }
+            if path.parts.is_empty() { file.replace(path, value)? } else { file.remove(from)?.add(path, value)? }
+        }
+    }
+}
+
+pub fn File.patch(file: File, operations: Vec<Operation>) -> File fails { Error } {
+    let current = file.clone()
+    for i in 0..operations.len() {
+        current = current.apply(operations[i]) catch { Error { message, .. } => fail Error.new(0, "operation $i: $message") }
+    }
+    current
+}
+
+@derive(Copy, Eq)
+struct Gap {
+    old_start: u64
+    old_end: u64
+    new_start: u64
+    new_end: u64
+}
+
+fn align(old: Vec<str>, new: Vec<str>) -> Vec<Gap> {
+    let start: u64 = 0
+    while start < old.len() && start < new.len() && old[start] == new[start] { start += 1 }
+    let old_end = old.len()
+    let new_end = new.len()
+    while old_end > start && new_end > start && old[old_end - 1] == new[new_end - 1] {
+        old_end -= 1
+        new_end -= 1
+    }
+    let width = new_end - start + 1
+    let rows = old_end - start + 1
+    if width == 1 && rows == 1 { return [] }
+    if width == 1 || rows == 1 || width * rows > MAX_CELLS { return [Gap { old_start: start, old_end, new_start: start, new_end }] }
+    let common = Vec.filled(width * rows, 0u64)
+    for up in 2..=rows {
+        for left in 2..=width {
+            let cell = (rows - up) * width + width - left
+            common[cell] = if old[old_end + 1 - up] == new[new_end + 1 - left] { common[cell + width + 1] + 1 } else { std.num.max(common[cell + width], common[cell + 1]) }
+        }
+    }
+    let gaps: Vec<Gap> = []
+    let gap = Gap { old_start: start, old_end: start, new_start: start, new_end: start }
+    while gap.old_end < old_end || gap.new_end < new_end {
+        let (i, j) = (gap.old_end, gap.new_end)
+        let cell = (i - start) * width + j - start
+        if i < old_end && j < new_end && old[i] == new[j] {
+            if gap.old_start < i || gap.new_start < j { gaps.push(gap) }
+            gap = Gap { old_start: i + 1, old_end: i + 1, new_start: j + 1, new_end: j + 1 }
+        } else if i == old_end || (j < new_end && common[cell + 1] >= common[cell + width]) {
+            gap.new_end += 1
+        } else {
+            gap.old_end += 1
+        }
+    }
+    if gap.old_start < gap.old_end || gap.new_start < gap.new_end { gaps.push(gap) }
+    gaps
+}
+
+struct Difference {
+    path: Pointer
+    old: Option<u64>
+    new: Option<u64>
+}
+
+struct Planner {
+    old: File
+    new: File
+    old_values: Vec<str>
+    new_values: Vec<str>
+    pending: Vec<Difference> = []
+    operations: Vec<Operation> = []
+}
+
+fn Planner.schedule(mut planner: Planner, move difference: Difference) {
+    if difference.old is .Some(a) && difference.new is .Some(b) && planner.old_values[a] == planner.new_values[b] { return }
+    planner.pending.push(difference)
+}
+
+fn Planner.compare_objects(mut planner: Planner, path: Pointer, a: u64, b: u64) {
+    let wanted = [(planner.new.keys.lookup(entry) ?? "", planner.new.value_of(entry)) for entry in planner.new.items(b)]
+    wanted.reverse()
+    for (key, value) in wanted { planner.schedule(Difference { path: path.child(key), old: planner.old.member(a, key), new: .Some(value) }) }
+    let present = [(planner.old.keys.lookup(entry) ?? "", planner.old.value_of(entry)) for entry in planner.old.items(a)]
+    present.reverse()
+    for (key, value) in present {
+        if planner.new.member(b, key).is_none() { planner.schedule(Difference { path: path.child(key), old: .Some(value), new: .None }) }
+    }
+}
+
+fn Planner.compare_arrays(mut planner: Planner, path: Pointer, a: u64, b: u64) {
+    let old = planner.old.items(a)
+    let new = planner.new.items(b)
+    let gaps = align([planner.old_values[id].clone() for id in old], [planner.new_values[id].clone() for id in new])
+    while gaps.try_pop() is .Some(gap) {
+        let removed = gap.old_end - gap.old_start
+        let added = gap.new_end - gap.new_start
+        for back in 1..=std.num.max(removed, added) {
+            let i = std.num.max(removed, added) - back
+            planner.schedule(Difference {
+                path: path.child("${std.num.min(gap.new_start + i, gap.new_end)}")
+                old: if i < removed { .Some(old[gap.old_start + i]) } else { .None }
+                new: if i < added { .Some(new[gap.new_start + i]) } else { .None }
+            })
+        }
+    }
+}
+
+fn Planner.settle(mut planner: Planner, difference: Difference) {
+    let path = difference.path.clone()
+    match (difference.old, difference.new) {
+        (.Some(a), .Some(b)) => match (planner.old.kind(a), planner.new.kind(b)) {
+            ("object", "object") => planner.compare_objects(path, a, b)
+            ("array", "array") => planner.compare_arrays(path, a, b)
+            _ => planner.operations.push(.Replace { path, value: planner.new.strict(b) })
+        }
+        (.None, .Some(b)) => planner.operations.push(.Add { path, value: planner.new.strict(b) })
+        _ => planner.operations.push(.Remove(path))
+    }
+}
+
+pub fn File.diff(file: File, target: File) -> Vec<Operation> fails { Error } {
+    let planner = Planner { old: file.clone(), new: target.clone(), old_values: file.canonical()?, new_values: target.canonical()? }
+    planner.schedule(Difference { path: Pointer {}, old: .Some(file.root()), new: .Some(target.root()) })
+    while planner.pending.try_pop() is .Some(difference) {
+        planner.settle(difference)
+        if planner.operations.len() + planner.pending.len() > MAX_OPERATIONS { fail Error.new(0, "diff exceeds 128 operations") }
+    }
+    planner.operations
+}
+
+struct Overlay {
+    path: Pointer
+    changes: u64
+}
+
+pub fn File.merge(file: File, changes: File) -> File fails { Error } {
+    let current = file.clone()
+    let pending: Vec<Overlay> = [Overlay { path: Pointer {}, changes: changes.root() }]
+    while pending.try_pop() is .Some(overlay) {
+        let existing = (try current.at(overlay.path)).ok()
+        let id = overlay.changes
+        if changes.kind(id) == "object" {
+            let kept = existing is .Some(known) && current.kind(known) == "object"
+            if !kept { current = current.add(overlay.path, "{}")? }
+            let entries = changes.items(id)
+            entries.reverse()
+            for entry in entries { pending.push(Overlay { path: overlay.path.child(changes.keys.lookup(entry) ?? ""), changes: changes.value_of(entry) }) }
+        } else if changes.kind(id) == "null" && !overlay.path.parts.is_empty() {
+            if existing.is_some() { current = current.remove(overlay.path)? }
+        } else {
+            let same = existing is .Some(known) && current.equals(known, changes, id)?
+            if !same { current = current.add(overlay.path, changes.text(id))? }
+        }
+    }
+    current
+}

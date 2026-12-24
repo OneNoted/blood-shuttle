@@ -1,0 +1,35 @@
+namespace postcard
+
+fn filled(template: str, pairs: Vec<(str, str)>) -> str fails { Error } {
+    let fields: Map<str, str> = Map.new()
+    for (name, value) in pairs { fields.insert(name.clone(), value.clone()) }
+    render(template, fields)?
+}
+
+fn refusal(template: str) -> str { if (try filled(template, [("x", "Ann")])) is .Err(error) { "${error.at} ${error.message}" } else { "" } }
+
+test "The greeting card is filled in" {
+    provide { std.sys.Host } {
+        let card = std.sys.Fs.read_text("examples/postcard/greeting.card")?
+        let fields: Vec<(str, str)> = [("traveler.name", "Sam"), ("desk", "B"), ("departure", "08:30"), ("port", "Skagen"), ("route", "North")]
+        assert filled(card, fields)? == "Welcome, Sam!\nYour ferry leaves SKAGEN at 08:30.\nCabin see desk B • North\n"
+    }
+}
+
+test "Filters run from left to right" {
+    assert filled("{{x | trim | upper}} {{x | json}} {{\"A{{x}}\" | lower}}", [("x", " Ann ")])? == "ANN \" Ann \" a ann "
+}
+
+test "A fallback counts only when the field is missing" {
+    assert filled("{{x ?? \"no {{y}}\"}}", [("x", "yes")])? == "yes" && filled("{{x ?? \"no {{y}}\"}}", [("y", "way")])? == "no way"
+    assert refusal("Hi {{x}} {{y ?? \"{{z}}\"}}") == "19 missing field 'z'"
+}
+
+test "Escapes, notes and single braces are text" {
+    assert filled("{# a {# b #} #}{ {{\"\\\" \\{ \\\\\"}}", [])? == "{ \" { \\"
+}
+
+test "Mistakes are reported where they are" {
+    assert refusal("{{x | shout}}") == "6 unknown filter 'shout'" && refusal("{{y}}") == "2 missing field 'y'"
+    assert refusal("{{x").contains("unexpected end of input") || refusal("{{x").contains("unclosed lexer mode")
+}

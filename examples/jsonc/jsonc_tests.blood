@@ -1,0 +1,186 @@
+namespace jsonc
+
+fn value(source: str, pointer: str) -> str fails { Error } {
+    let file = File.open(source)?
+    file.text(file.at(Pointer.parse(pointer)?)?)
+}
+
+fn added(source: str, pointer: str, value: str) -> str fails { Error } { File.open(source)?.add(Pointer.parse(pointer)?, value)?.source() }
+
+fn removed(source: str, pointer: str) -> str fails { Error } { File.open(source)?.remove(Pointer.parse(pointer)?)?.source() }
+
+fn patched(source: str, program: str) -> str fails { Error } { File.open(source)?.patch(File.open(program)?.operations()?)?.source() }
+
+fn merged(source: str, changes: str) -> str fails { Error } { File.open(source)?.merge(File.open(changes)?)?.source() }
+
+fn same(left: str, right: str) -> bool fails { Error } {
+    let a = File.open(left)?
+    let b = File.open(right)?
+    a.equals(a.root(), b, b.root())?
+}
+
+fn example(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("examples/jsonc/$name")? }
+
+test "Pointers escape slashes and tildes and keep empty names" {
+    assert Pointer.parse("")? == Pointer {} && Pointer.parse("/")?.parts == [""]
+    assert Pointer.parse("/~01/a~1b//")?.parts == ["~1", "a/b", "", ""]
+    for part in ["🍎", "~/", "a/b", "百分", ""] { assert Pointer.parse(Pointer {}.child(part).text())?.parts == [part.clone()] }
+    for text in ["#fragment", "/~/", "/~3", "/a~"] { assert (try Pointer.parse(text)).is_err() }
+}
+
+test "Values are found below comments, trailing commas and escaped names" {
+    let source = "/* head */ {\"a/b\": [true, // line\n {\"\\u007e\":-0.12300e5,},],\"\":\"//\",}"
+    assert value(source, "/a~1b/1/~0")? == "-0.12300e5" && value(source, "/")? == "\"//\""
+    for pointer in ["/missing", "/a~1b/00", "/a~1b/-", "/a~1b/2", "/a~1b/0/key"] { assert (try value(source, pointer)).is_err() }
+}
+
+test "Equal names in one object are refused, also when they are escaped" {
+    assert (try File.open("{\"a\":1,\"\\u0061\":2}")) is .Err(error) && error.at == 7 && error.message.contains("duplicate")
+    assert value("[{\"a\":1},{\"a\":2}]", "/1/a")? == "2"
+}
+
+test "Numbers are compared exactly" {
+    for (a, b) in [("1.23400E+3", "1234"), ("-0.0000e-5", "0"), ("-0.0030", "-3e-3"), ("1e50000", "100e49998"), ("100", "1e2"), ("0.5", "5e-1")] { assert same(a, b)? }
+    assert !same("9007199254740993", "9007199254740992")? && !same("10", "1")? && !same("-1", "1")? && (try same("1e123456789012345", "1")).is_err()
+}
+
+test "Order of names, comments and escapes do not matter for equality" {
+    let source = "{\"a\":[1,null,\"\\u0041\"],\"b\":true}"
+    assert same(source, "{\"b\": true, /* keep */ \"\\u0061\": [10e-1, null, \"A\",],}")?
+    for other in ["{\"a\":[1,null,\"A\"],\"b\":false}", "{\"a\":[null,1,\"A\"],\"b\":true}", "{\"a\":[1,null,\"A\"],\"c\":true}"] { assert !same(source, other)? }
+    assert !same("[1]", "[\"1\"]")? && !same("[]", "{}")? && !same("\"null\"", "null")?
+}
+
+test "Replacing touches no other byte" {
+    let file = File.open("/*first*/ {\"x\" : [true, 2,], } // end\r\n")?
+    let next = file.replace(Pointer.parse("/x/0")?, " null ")?
+    assert next.source() == "/*first*/ {\"x\" : [null, 2,], } // end\r\n"
+    assert next.replace(Pointer {}, "[ ]")?.source() == "/*first*/ [ ] // end\r\n"
+    assert (try next.replace(Pointer.parse("/bad")?, "0")).is_err() && (try next.replace(Pointer.parse("/x")?, "1,2")).is_err()
+}
+
+test "Inserting follows the commas and spacing that are there" {
+    let source = added(added(added("{\"x\":[1,2,]}", "/x/0", "false")?, "/x/-", "3")?, "/a~1b", "true")?
+    assert source == "{\"x\":[false,1,2,3,],\"a/b\":true}" && value(added(source, "/a~1b", "0")?, "/a~1b")? == "0"
+}
+
+test "Comments around removed and added items stay" {
+    let source = added("[\r\n  1, /* before */ 2 // after\r\n]", "/-", "3")?
+    assert source == "[\r\n  1, /* before */ 2, // after\r\n  3\r\n]"
+    let shorter = removed(source, "/1")?
+    assert value(shorter, "/1")? == "3" && shorter.contains("/* before */") && shorter.contains("// after")
+    let empty = File.open(removed(removed(shorter, "/0")?, "/0")?)?
+    assert empty.items(empty.root()).is_empty()
+}
+
+test "A patch runs in order and leaves its source alone" {
+    let program = "[{\"op\":\"move\",\"from\":\"/a/0\",\"path\":\"/a/2\"}, {\"op\":\"test\",\"path\":\"/a\",\"value\":[1,2,0]}, {\"op\":\"copy\",\"from\":\"/a/0\",\"path\":\"/a/-\"}, {\"op\":\"replace\",\"path\":\"/b\",\"value\":null}, {\"op\":\"add\",\"path\":\"/c\",\"value\":1.0e2}, {\"op\":\"remove\",\"path\":\"/a/1\"}]"
+    assert patched("{\"a\":[0,1,2],\"b\":true}", program)? == "{\"a\":[1,0,1],\"b\":null,\"c\":1.0e2}"
+    let failing = "[{\"op\":\"add\",\"path\":\"/-\",\"value\":2},{\"op\":\"test\",\"path\":\"/0\",\"value\":true}]"
+    assert (try patched("[1]", failing)) is .Err(error) && error.message.contains("operation 1: test failed")
+}
+
+test "A value cannot move into itself but may replace the root" {
+    let source = "{\"a/b\":{\"x\":1}}"
+    assert (try patched(source, "[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/a~1b/y\"}]")) is .Err(error) && error.message.contains("descendant")
+    assert patched(source, "[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/a~1b\"}]")? == source
+    assert patched(source, "[{\"op\":\"move\",\"from\":\"/a~1b/x\",\"path\":\"\"}]")? == "1"
+}
+
+test "Every address of a migrated board leads to its value" {
+    provide { std.sys.Host } {
+        let file = File.open(patched(example("board.jsonc")?, example("weekend.patch.json")?)?)?
+        for (pointer, expected) in [
+            ("/display/banner", "\"God tur!\""), ("/display/brightness", "0.750"), ("/schedule/weekend/refresh", "90"), ("/display/lines/3", "\"M4\"")
+        ] {
+            assert file.text(file.at(Pointer.parse(pointer)?)?) == expected
+        }
+        for address in file.addresses() { assert file.at(Pointer.parse(address.pointer.text())?)? == address.node }
+        let names = [address.pointer.text() for address in File.open("{\"\":{\"/~\":[1,null]}}")?.addresses()]
+        assert names == ["", "/", "//~1~0", "//~1~0/0", "//~1~0/1"]
+    }
+}
+
+test "Aligned lists keep equal items in place" {
+    assert align(["1", "2", "1", "3"], ["4", "1", "1", "5", "3"]) == [
+        Gap { old_start: 0, old_end: 0, new_start: 0, new_end: 1 }, Gap { old_start: 1, old_end: 2, new_start: 2, new_end: 2 }
+        Gap { old_start: 3, old_end: 3, new_start: 3, new_end: 4 }
+    ]
+    assert align(["1", "2"], ["1", "2"]).is_empty()
+    assert align(["1", "2"], ["1", "3", "2"]) == [Gap { old_start: 1, old_end: 1, new_start: 1, new_end: 2 }]
+    assert align(["9"], []) == [Gap { old_start: 0, old_end: 1, new_start: 0, new_end: 0 }]
+}
+
+test "A diff ignores spelling and changes as little as possible" {
+    let base = File.open("[1.20, {\"a\":1, \"b\":2}, 45, 99]")?
+    let target = File.open("[0, 1.2, {\"b\":2,\"a\":1}, 99, 100,]")?
+    let operations = base.diff(target)?
+    assert patch_text(operations) == "[\n  {\"op\":\"add\",\"path\":\"/0\",\"value\":0},\n  {\"op\":\"remove\",\"path\":\"/3\"},\n  {\"op\":\"add\",\"path\":\"/4\",\"value\":100}\n]\n"
+    let result = base.patch(operations)?
+    assert result.source().contains("1.20") && result.source().contains("{\"a\":1, \"b\":2}") && result.diff(target)?.is_empty()
+}
+
+test "A diff reaches into lists and drops comments from new values" {
+    let base = File.open("{\"~\":[{\"x/y\":0},1,2],\"old\":1}")?
+    let target = File.open("{\"~\":[{\"x/y\":1}],\"new\":[true,/*note*/],}")?
+    let text = patch_text(base.diff(target)?)
+    assert text.contains("/~0/0/x~1y") && !text.contains("note") && text.contains("[true]")
+    assert base.patch(File.open(text)?.operations()?)?.diff(target)?.is_empty()
+    assert (try File.open("[]")?.diff(File.open("[${"1,".repeat(129)}]")?)).is_err()
+}
+
+test "Random documents are turned into each other by their diff" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let pieces = ["1", "1.0", "true", "null", "\"a\"", "[]", "{}", "[1,2,3]", "[2,1]", "{\"a\":1}", "{\"a\":[1,{\"b\":2}],\"c\":null}", "{\"b\":2,\"a\":1}"]
+    for _ in 0..40 {
+        let sides: Vec<File> = []
+        for _ in 0..2 {
+            let items = [pieces[rng.below(pieces.len())].clone() for _ in 0..rng.below(7)]
+            let members = ["\"k$i\":${items[i]}" for i in 0..items.len()]
+            sides.push(File.open("{\"list\":[${std.text.join(items, ", ")}],${std.text.join(members, ",")}}")?)
+        }
+        let result = sides[0].patch(sides[0].diff(sides[1])?)?
+        assert result.equals(result.root(), sides[1], sides[1].root())?
+    }
+}
+
+test "The merge examples of RFC 7386 hold" {
+    for (source, changes, expected) in [
+        ("{\"a\":\"b\"}", "{\"a\":\"c\"}", "{\"a\":\"c\"}"), ("{\"a\":\"b\"}", "{\"b\":\"c\"}", "{\"a\":\"b\",\"b\":\"c\"}")
+        ("{\"a\":\"b\"}", "{\"a\":null}", "{}"), ("{\"a\":\"b\",\"b\":\"c\"}", "{\"a\":null}", "{\"b\":\"c\"}")
+        ("{\"a\":[\"b\"]}", "{\"a\":\"c\"}", "{\"a\":\"c\"}"), ("{\"a\":\"c\"}", "{\"a\":[\"b\"]}", "{\"a\":[\"b\"]}")
+        ("{\"a\":{\"b\":\"c\"}}", "{\"a\":{\"b\":\"d\",\"c\":null}}", "{\"a\":{\"b\":\"d\"}}"), ("{\"a\":[{\"b\":\"c\"}]}", "{\"a\":[1]}", "{\"a\":[1]}")
+        ("[\"a\",\"b\"]", "[\"c\",\"d\"]", "[\"c\",\"d\"]"), ("{\"a\":\"b\"}", "[\"c\"]", "[\"c\"]"), ("{\"a\":\"foo\"}", "null", "null")
+        ("{\"a\":\"foo\"}", "\"bar\"", "\"bar\""), ("{\"e\":null}", "{\"a\":1}", "{\"e\":null,\"a\":1}")
+        ("[1,2]", "{\"a\":\"b\",\"c\":null}", "{\"a\":\"b\"}"), ("{}", "{\"a\":{\"bb\":{\"ccc\":null}}}", "{\"a\":{\"bb\":{}}}")
+    ] {
+        assert same(merged(source, changes)?, expected)?
+    }
+}
+
+test "Merging equal values changes nothing" {
+    let source = "{\"x\": /* note */ [1.200,], \"y\":{\"z\":null}}"
+    let changes = "{\"x\":[1.2],\"y\":{\"z\":null}}"
+    let once = merged(source, changes)?
+    assert once == "{\"x\": /* note */ [1.200,], \"y\":{}}" && merged(once, changes)? == once
+}
+
+test "A night overlay keeps local settings and a guarded diff knows its base" {
+    provide { std.sys.Host } {
+        let base = File.open(example("board.jsonc")?)?
+        let local = base.replace(Pointer.parse("/display/language")?, "\"en\"")?
+        let night = local.merge(File.open(example("night.jsonc")?)?)?
+        for (pointer, expected) in [("/display/language", "\"en\""), ("/display/lines/1", "\"M3\""), ("/schedule/weekday/refresh", "120")] {
+            assert night.text(night.at(Pointer.parse(pointer)?)?) == expected
+        }
+        let operations: Vec<Operation> = [.Test { path: Pointer {}, value: local.strict(local.root()) }]
+        operations.append_move(local.diff(night)?)
+        assert operations.len() == 5 && (try base.patch(operations)).is_err() && local.patch(operations)?.diff(night)?.is_empty()
+    }
+}
+
+test "Strict output drops only comments and trailing commas" {
+    let file = File.open("/* top */ { \"a\": [\"// ] ,\", // line\n -1.200E+99, /* note */ { \"\\u0041\" : null, },],\"b\": [ /* empty */ ],}")?
+    let list = "[\"// ] ,\",-1.200E+99,{\"\\u0041\":null}]"
+    assert file.strict(file.at(Pointer.parse("/a")?)?) == list && file.strict(file.root()) == "{\"a\":$list,\"b\":[]}"
+}

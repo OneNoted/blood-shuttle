@@ -1,0 +1,37 @@
+namespace worksheet
+
+@derive(cli.Command)
+@cli.Command(name: "worksheet")
+struct Arguments {
+    @cli.Command(positional: true, help: "Worksheet to evaluate")
+    file: Option<str>
+    @cli.Command(short: "e", allow_hyphen_values: true, conflicts: "file", help: "Evaluate one expression instead")
+    expr: Option<str>
+    @cli.Command(help: "Print the results as JSON")
+    json: bool
+}
+
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
+    let path = arguments.file.clone() ?? "<expression>"
+    let source = "show result = ${arguments.expr ?? ""};"
+    if arguments.file.is_some() {
+        source = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { kind, .. } => return complain("$path: $kind", 1)
+            std.Malformed { .. } => return complain("$path is not UTF-8 text", 1)
+        }
+    } else if arguments.expr.is_none() {
+        return complain("give a file or --expr EXPRESSION", 2)
+    }
+    let rows = evaluate(source) catch {
+        Error { at, message } => return complain(worksheet.syntax.diagnostic(path, source, at, message), 1)
+    }
+    let output = if arguments.json { "${std.json.encode(rows)}\n" } else { table(rows) }
+    std.sys.Stdio.write_out(output) catch { std.sys.IoError { kind, .. } => return complain("standard output: $kind", 1) }
+    0
+}

@@ -1,0 +1,49 @@
+namespace jsonc
+
+const MAX_PARTS: u64 = 256
+
+@derive(Eq)
+pub struct Pointer { pub parts: Vec<str> = [] }
+
+fn unescape(text: str) -> str fails { Error } {
+    let out = ""
+    let pieces = text.split("~")
+    for i in 0..pieces.len() {
+        if i == 0 {
+            out.push(pieces[0])
+            continue
+        }
+        let sign = if pieces[i].starts_with("0") { "~" } else if pieces[i].starts_with("1") { "/" } else { fail Error.new(0, "expected ~0 or ~1 in JSON pointer") }
+        out.push(sign)
+        out.push(pieces[i][1..])
+    }
+    out
+}
+
+pub fn Pointer.parse(text: str) -> Pointer fails { Error } {
+    if text == "" { return Pointer {} }
+    if !text.starts_with("/") { fail Error.new(0, "expected a JSON pointer starting with /") }
+    let parts = text[1..].clone().split("/")
+    if parts.len() > MAX_PARTS { fail Error.new(0, "pointer exceeds 256 segments") }
+    Pointer { parts: [unescape(part)? for part in parts] }
+}
+
+pub fn Pointer.text(pointer: Pointer) -> str {
+    let out = ""
+    for part in pointer.parts { out.push("/${part.replace("~", "~0").replace("/", "~1")}") }
+    out
+}
+
+pub fn Pointer.child(pointer: Pointer, part: str) -> Pointer {
+    let parts = pointer.parts.clone()
+    parts.push(part.clone())
+    Pointer { parts }
+}
+
+pub fn Pointer.parent(pointer: Pointer) -> Pointer { Pointer { parts: pointer.parts.slice(0, pointer.parts.len() - 1) } }
+
+pub fn Pointer.last(pointer: Pointer) -> str { pointer.parts[pointer.parts.len() - 1].clone() }
+
+pub fn Pointer.contains(pointer: Pointer, other: Pointer) -> bool {
+    other.parts.len() > pointer.parts.len() && other.parts.view_of()[..pointer.parts.len()] == pointer.parts.view_of()
+}

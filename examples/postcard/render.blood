@@ -1,0 +1,85 @@
+namespace postcard
+
+const MAX_WORK: u64 = 16_777_216
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub message: str
+}
+
+@derive(Eq)
+enum Value {
+    Text(str)
+    Missing { at: u64, field: str }
+}
+
+struct Renderer {
+    fields: Map<str, str>
+    values: Vec<Value> = []
+    work: u64 = 0
+}
+
+fn Renderer.join(renderer: Renderer, kids: [u64]) -> Value {
+    let out = ""
+    for kid in kids {
+        match renderer.values[kid] {
+            .Text(text) => out.push(text)
+            .Missing { at, field } => return .Missing { at, field: field.clone() }
+        }
+    }
+    .Text(out)
+}
+
+fn filtered(text: str, filter: str, at: u64) -> str fails { Error } {
+    match filter {
+        "upper" => text.upper()
+        "lower" => text.lower()
+        "trim" => text.trim()
+        "json" => std.json.encode(text)
+        _ => fail Error { at, message: "unknown filter '$filter'" }
+    }
+}
+
+fn Renderer.node(renderer: Renderer, tree: postcard.syntax.Tree, id: u64) -> Value fails { Error } {
+    let at = tree.nodes[id].start
+    match postcard.syntax.Case.of(tree, id) {
+        .Token(.Text) | .Token(.Literal) => .Text(tree.text(id))
+        .Token(.Escape) => .Text(tree.text(id)[1..].clone())
+        .Token(_) => .Text("")
+        .Field(name) => {
+            let field = tree.text(name)
+            if renderer.fields.lookup(field) is .Some(value) { .Text(value) } else { .Missing { at, field } }
+        }
+        .Default(name, _, fallback) => .Text(renderer.fields.lookup(tree.text(name)) ?? return renderer.values[fallback].clone())
+        .Constant(text) => renderer.values[text].clone()
+        .Filter(kids) => {
+            let value = renderer.values[kids[0]].clone()
+            for i in 1..kids.len() {
+                if i % 2 == 1 { continue }
+                let result = filtered(if value is .Text(text) { text } else { "" }, tree.text(kids[i]), tree.nodes[kids[i]].start)?
+                if value is .Text(_) { value = .Text(result) }
+            }
+            value
+        }
+        .String(kids) => renderer.join(kids)
+        .Document(kids) => renderer.join(kids)
+    }
+}
+
+pub fn render(template: str, fields: Map<str, str>) -> str fails { Error } {
+    let tree = postcard.syntax.parse(template) catch {
+        postcard.syntax.Error { at, reason } => fail Error { at, message: postcard.syntax.Error { at, reason }.message() }
+    }
+    let renderer = Renderer { fields: fields.clone() }
+    for id in 0..tree.nodes.len() {
+        let value = renderer.node(tree, id)?
+        if value is .Text(text) { renderer.work += text.len() }
+        if renderer.work > MAX_WORK { fail Error { at: tree.nodes[id].start, message: "template work exceeds 16 MiB" } }
+        renderer.values.push(value)
+    }
+    match renderer.values[tree.root()] {
+        .Text(text) => text.clone()
+        .Missing { at, field } => fail Error { at, message: "missing field '$field'" }
+    }
+}

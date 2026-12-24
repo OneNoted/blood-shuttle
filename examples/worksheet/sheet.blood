@@ -1,0 +1,159 @@
+namespace worksheet
+
+const MAX_NAMES: u64 = 4096
+const MAX_UNITS: u64 = 256
+
+@derive(Eq, std.Json)
+pub struct Row {
+    pub name: str
+    pub value: f64
+    pub unit: str
+    pub start: u64
+    pub end: u64
+}
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub message: str
+}
+
+pub struct Sheet {
+    units: Map<str, Quantity> = Map.new()
+    variables: Map<str, Quantity> = Map.new()
+    pub rows: Vec<Row> = []
+}
+
+pub fn Sheet.unit(sheet: Sheet, name: str) -> Quantity fails { Fault } {
+    sheet.units.lookup(name) ?? standard_unit(name) ?? fail .UnknownUnit(name.clone())
+}
+
+pub fn Sheet.variable(sheet: Sheet, name: str) -> Quantity fails { Fault } {
+    match name {
+        "pi" => Quantity { value: 3.141592653589793 }
+        "tau" => Quantity { value: 6.283185307179586 }
+        _ => sheet.variables.lookup(name) ?? fail .UnknownVariable(name.clone())
+    }
+}
+
+pub fn Sheet.define(mut sheet: Sheet, name: str, scale: Quantity) fails { Fault } {
+    if scale.value <= 0.0 { fail .NotPositive }
+    if (try sheet.unit(name)).is_ok() { fail .NameTaken(name.clone()) }
+    if sheet.units.len() >= MAX_UNITS { fail .TooMany("units") }
+    sheet.units.insert(name.clone(), scale)
+}
+
+pub fn Sheet.assign(mut sheet: Sheet, name: str, value: Quantity) fails { Fault } {
+    if (try sheet.variable(name)).is_ok() { fail .NameTaken(name.clone()) }
+    if sheet.variables.len() >= MAX_NAMES { fail .TooMany("names") }
+    sheet.variables.insert(name.clone(), value)
+}
+
+struct Evaluation {
+    sheet: Sheet = Sheet {}
+    values: Vec<Quantity> = []
+}
+
+fn Evaluation.node(mut run: Evaluation, tree: worksheet.syntax.Tree, id: u64) -> Quantity fails { Fault } {
+    let values = run.values
+    match worksheet.syntax.Case.of(tree, id) {
+        .Number(number) => Quantity.parse(tree.text(number))?
+        .NegativePower(_, number) => Quantity.parse(tree.text(number))?.negated()
+        .Quantity(number, _, units, _) => Quantity.parse(tree.text(number))?.times(values[units])?
+        .Reference(name) => run.sheet.variable(tree.text(name))?
+        .Symbol(name) => run.sheet.unit(tree.text(name))?
+        .Negative(_, value) => values[value].negated()
+        .Raised(base, _, exponent) => values[base].raised(values[exponent])?
+        .Parentheses(_, inner, _) => values[inner]
+        .Binary(left, operator, right) => match tree.text(operator) {
+            "+" => values[left].plus(values[right])?
+            "-" => values[left].minus(values[right])?
+            "*" => values[left].times(values[right])?
+            _ => values[left].over(values[right])?
+        }
+        .Call(kids) => {
+            let args = [values[kids[i]] for i in 2..kids.len() - 1 if i % 2 == 0]
+            call(tree.text(kids[0]), args)?
+        }
+        .Expression(value) => values[value]
+        .Product(value) => values[value]
+        .Unary(value) => values[value]
+        .Units(value) => values[value]
+        .Factor(value) => values[value]
+        .Book(_) | .Assign(_, _, _, _, _) | .Define(_, _, _, _, _) | .Show(_) | .Token(_) => Quantity {}
+    }
+}
+
+fn Evaluation.statement(mut run: Evaluation, tree: worksheet.syntax.Tree, id: u64) fails { Fault } {
+    match worksheet.syntax.Case.of(tree, id) {
+        .Assign(_, name, _, value, _) => run.sheet.assign(tree.text(name), run.values[value])?
+        .Define(_, name, _, value, _) => run.sheet.define(tree.text(name), run.values[value])?
+        .Show(kids) => {
+            let value = run.values[kids[3]]
+            let node = tree.nodes[id]
+            let row = Row { name: tree.text(kids[1]), value: value.value, unit: value.dimension(), start: node.start, end: node.end }
+            if kids.len() == 9 {
+                row.value = value.convert(run.values[kids[6]])?
+                row.unit = std.text.join([word.clone() for word in tree.text(kids[6]).split_whitespace()], "")
+            }
+            run.sheet.assign(row.name, value)?
+            run.sheet.rows.push(row)
+        }
+        _ => {}
+    }
+}
+
+fn blame(tree: worksheet.syntax.Tree, id: u64) -> u64 {
+    match worksheet.syntax.Case.of(tree, id) {
+        .Assign(_, name, _, _, _) => tree.nodes[name].start
+        .Define(_, name, _, _, _) => tree.nodes[name].start
+        .Binary(_, operator, _) => tree.nodes[operator].start
+        .Raised(_, operator, _) => tree.nodes[operator].start
+        .Show(kids) if kids.len() == 9 => tree.nodes[kids[6]].start
+        .Show(kids) => tree.nodes[kids[1]].start
+        _ => tree.nodes[id].start
+    }
+}
+
+pub fn evaluate(source: str) -> Vec<Row> fails { Error } {
+    let tree = try { worksheet.syntax.parse(source)? } catch {
+        worksheet.syntax.Error { at, reason } => fail Error { at, message: worksheet.syntax.Error { at, reason }.message() }
+    }
+    let run = Evaluation {}
+    for id in 0..tree.nodes.len() {
+        let value = try {
+            run.statement(tree, id)?
+            run.node(tree, id)?
+        } catch { fault => fail Error { at: blame(tree, id), message: fault.message() } }
+        run.values.push(value)
+    }
+    run.sheet.rows
+}
+
+fn number_text(value: f64) -> str {
+    if value == 0.0 { return "0" }
+    let size = value.abs()
+    if size >= 1e-4 && size < 1e8 { return "${(value * 1e6).round() / 1e6}" }
+    let exponent = size.log10().floor()
+    let digits = (value / 10.0f64.pow(exponent) * 1e6).round() / 1e6
+    if digits.abs() >= 10.0 { "${digits / 10.0}e${exponent.to_i64() + 1}" } else { "${digits}e${exponent.to_i64()}" }
+}
+
+pub fn table(rows: Vec<Row>) -> str {
+    let numbers = [number_text(row.value) for row in rows]
+    let left: u64 = 0
+    let right: u64 = 0
+    for i in 0..rows.len() {
+        left = std.num.max(left, std.num.min(rows[i].name.len(), 48))
+        right = std.num.max(right, numbers[i].len())
+    }
+    let out = ""
+    for i in 0..rows.len() {
+        out.push_pad_end(rows[i].name, left, std.text.Char(' '))
+        out.push("  ")
+        out.push_pad_start(numbers[i], right, std.text.Char(' '))
+        if rows[i].unit != "1" { out.push("  ${rows[i].unit}") }
+        out.push("\n")
+    }
+    out
+}

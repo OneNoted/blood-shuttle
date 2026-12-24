@@ -1,0 +1,70 @@
+namespace readings
+
+@derive(cli.Command)
+@cli.Command(name: "readings")
+struct Arguments {
+    @cli.Command(positional: true, help: "File with one sentence")
+    sentence: str
+    @cli.Command(positional: true, help: "Costs of labels as JSON")
+    costs: Option<str>
+}
+
+@derive(Eq)
+pub struct Interpretation {
+    pub cost: u64
+    pub text: str
+    pub verbs: u64 = 0
+    pub nouns: u64 = 0
+}
+
+fn interpret(reading: readings.syntax.Reading) -> Interpretation {
+    let tree = reading.tree
+    let result = Interpretation { cost: reading.cost, text: "" }
+    let phrases: Vec<str> = []
+    for id in 0..tree.nodes.len() {
+        let words = std.text.join([phrases[kid].clone() for kid in tree.children(id)], " ")
+        phrases.push(match readings.syntax.Case.of(tree, id) {
+            .Token(_) => tree.text(id)
+            .VerbAttachment(_, _) => {
+                result.verbs += 1
+                "[$words]"
+            }
+            .NounAttachment(_, _) => {
+                result.nouns += 1
+                "[$words]"
+            }
+            .Observe(_, _) | .Link(_, _) => "[$words]"
+            _ => words
+        })
+    }
+    result.text = phrases[tree.root()].clone()
+    result
+}
+
+pub fn interpretations(sentence: str, costs: Vec<readings.syntax.Penalty>) -> Vec<Interpretation> fails { readings.syntax.Error } {
+    [interpret(reading) for reading in readings.syntax.read(sentence, costs, 10)?]
+}
+
+fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    1
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
+    let path = arguments.sentence
+    try {
+        let sentence = std.sys.Fs.read_text(path)?
+        let costs: Vec<readings.syntax.Penalty> = []
+        if arguments.costs is .Some(file) { costs = std.json.decode<Vec<readings.syntax.Penalty>>(std.sys.Fs.read_text(file)?)? }
+        for reading in interpretations(sentence, costs)? {
+            std.sys.Stdio.write_out("cost ${reading.cost}, ${reading.verbs} on the verb, ${reading.nouns} on a noun: ${reading.text}\n")?
+        }
+        0
+    } catch {
+        readings.syntax.Error { at, reason } => complain("$path byte $at: ${readings.syntax.Error { at, reason }.message()}")
+        std.sys.IoError { path: file, kind } => complain("$file: $kind")
+        std.Malformed { .. } => complain("the files must be UTF-8 text")
+        std.json.Bad { at, .. } => complain("the costs are not a list of labels and costs (byte $at)")
+    }
+}

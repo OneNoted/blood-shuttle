@@ -1,0 +1,167 @@
+namespace worksheet
+
+const BASE: [str; 7] = ["m", "kg", "s", "A", "K", "mol", "cd"]
+const MAX_EXPONENT: i64 = 64
+const MAX_POWER: i64 = 32
+
+@derive(Eq)
+pub enum Fault {
+    Incompatible { left: str, right: str }
+    DivisionByZero
+    OutOfRange
+    Underflow
+    Exponent
+    ZeroPower
+    PowerRange
+    NegativeRoot
+    OddRoot(str)
+    BadNumber
+    UnknownUnit(str)
+    UnknownVariable(str)
+    UnknownFunction(str)
+    Arguments { function: str, expected: str }
+    NameTaken(str)
+    NotPositive
+    TooMany(str)
+}
+
+pub fn Fault.message(fault: Fault) -> str {
+    match fault {
+        .Incompatible { left, right } => "incompatible dimensions $left and $right"
+        .DivisionByZero => "division by zero"
+        .OutOfRange => "quantity exceeds numeric range"
+        .Underflow => "quantity is too small to represent"
+        .Exponent => "dimension exponent outside -64 through 64"
+        .ZeroPower => "zero requires a positive exponent"
+        .PowerRange => "expected an integer power from -32 through 32"
+        .NegativeRoot => "square root of negative quantity"
+        .OddRoot(dimension) => "square root requires even dimensions, found $dimension"
+        .BadNumber => "invalid decimal number"
+        .UnknownUnit(name) => "unknown unit '$name'"
+        .UnknownVariable(name) => "undefined variable '$name'"
+        .UnknownFunction(name) => "unknown function '$name'"
+        .Arguments { function, expected } => "'$function' takes $expected"
+        .NameTaken(name) => "'$name' already exists"
+        .NotPositive => "custom unit must have a positive scale"
+        .TooMany(what) => "worksheet has too many $what"
+    }
+}
+
+@derive(Copy, Eq)
+pub struct Quantity {
+    pub value: f64 = 0.0
+    pub powers: [i64; 7] = [0; 7]
+}
+
+pub fn Quantity.dimension(q: Quantity) -> str {
+    let units: Vec<str> = []
+    for i in 0..7 {
+        match q.powers[i] {
+            0 => {}
+            1 => units.push(BASE[i].clone())
+            n => units.push("${BASE[i]}^$n")
+        }
+    }
+    if units.is_empty() { "1" } else { std.text.join(units, "*") }
+}
+
+fn Quantity.checked(q: Quantity) -> Quantity fails { Fault } {
+    if !q.value.is_finite() { fail .OutOfRange }
+    for power in q.powers { if power.abs() > MAX_EXPONENT { fail .Exponent } }
+    q
+}
+
+fn Quantity.with(q: Quantity, value: f64) -> Quantity fails { Fault } { Quantity { value, ..q }.checked()? }
+
+fn Quantity.match_dimension(q: Quantity, other: Quantity) fails { Fault } {
+    if q.powers != other.powers { fail .Incompatible { left: q.dimension(), right: other.dimension() } }
+}
+
+pub fn Quantity.plus(a: Quantity, b: Quantity) -> Quantity fails { Fault } {
+    a.match_dimension(b)?
+    a.with(a.value + b.value)?
+}
+
+pub fn Quantity.minus(a: Quantity, b: Quantity) -> Quantity fails { Fault } { a.plus(b.negated())? }
+
+pub fn Quantity.negated(q: Quantity) -> Quantity { Quantity { value: -q.value, ..q } }
+
+pub fn Quantity.times(a: Quantity, b: Quantity) -> Quantity fails { Fault } {
+    let product = Quantity { value: a.value * b.value }
+    for i in 0..7 { product.powers[i] = a.powers[i] + b.powers[i] }
+    if product.value == 0.0 && a.value != 0.0 && b.value != 0.0 { fail .Underflow }
+    product.checked()?
+}
+
+pub fn Quantity.over(a: Quantity, b: Quantity) -> Quantity fails { Fault } {
+    if b.value == 0.0 { fail .DivisionByZero }
+    let ratio = Quantity { value: a.value / b.value }
+    for i in 0..7 { ratio.powers[i] = a.powers[i] - b.powers[i] }
+    if ratio.value == 0.0 && a.value != 0.0 { fail .Underflow }
+    ratio.checked()?
+}
+
+pub fn Quantity.raised(q: Quantity, exponent: Quantity) -> Quantity fails { Fault } {
+    exponent.match_dimension(Quantity {})?
+    let n = exponent.value.to_i64()
+    if n.to_f64() != exponent.value || n.abs() > MAX_POWER { fail .PowerRange }
+    if q.value == 0.0 && n <= 0 { fail .ZeroPower }
+    let result = Quantity { value: q.value.pow(n.to_f64()) }
+    for i in 0..7 { result.powers[i] = q.powers[i] * n }
+    if result.value == 0.0 && q.value != 0.0 { fail .Underflow }
+    result.checked()?
+}
+
+pub fn Quantity.root(q: Quantity) -> Quantity fails { Fault } {
+    if q.value < 0.0 { fail .NegativeRoot }
+    let result = Quantity { value: q.value.sqrt() }
+    for i in 0..7 {
+        if q.powers[i] % 2 != 0 { fail .OddRoot(q.dimension()) }
+        result.powers[i] = q.powers[i] / 2
+    }
+    result
+}
+
+pub fn Quantity.convert(q: Quantity, unit: Quantity) -> f64 fails { Fault } {
+    q.match_dimension(unit)?
+    q.over(unit)?.value
+}
+
+pub fn Quantity.parse(text: str) -> Quantity fails { Fault } {
+    let value = std.num.parse_f64(text) ?? fail .BadNumber
+    let digits = text[..text.find_byte_from(0, { byte => byte == 'e' || byte == 'E' }) ?? text.len()]
+    if value == 0.0 && digits.find_byte_from(0, { byte => byte >= '1' && byte <= '9' }).is_some() { fail .Underflow }
+    Quantity {}.with(value)?
+}
+
+fn hypotenuse(a: Quantity, b: Quantity) -> Quantity fails { Fault } {
+    a.match_dimension(b)?
+    let scale = std.num.max(a.value.abs(), b.value.abs())
+    if scale == 0.0 { return a }
+    let x = a.value / scale
+    let y = b.value / scale
+    a.with(scale * (x * x + y * y).sqrt())?
+}
+
+pub fn call(name: str, args: Vec<Quantity>) -> Quantity fails { Fault } {
+    let one = args.len() == 1
+    match name {
+        "abs" if one => return args[0].with(args[0].value.abs())?
+        "sqrt" if one => return args[0].root()?
+        "hypot" if args.len() == 2 => return hypotenuse(args[0], args[1])?
+        "abs" | "sqrt" => fail .Arguments { function: name.clone(), expected: "one argument" }
+        "hypot" => fail .Arguments { function: name.clone(), expected: "two arguments" }
+        "min" | "max" | "sum" | "mean" => {}
+        _ => fail .UnknownFunction(name.clone())
+    }
+    let result = args[0]
+    for arg in args.view_of()[1..] {
+        result.match_dimension(arg)?
+        result = match name {
+            "min" => if arg.value < result.value { arg } else { result }
+            "max" => if arg.value > result.value { arg } else { result }
+            _ => result.plus(arg)?
+        }
+    }
+    if name == "mean" { result.with(result.value / args.len().to_f64())? } else { result }
+}

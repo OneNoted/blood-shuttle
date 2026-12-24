@@ -1,0 +1,183 @@
+namespace jsonc
+
+const MAX_SOURCE: u64 = 1048576
+const MAX_EXPONENT: i64 = 1_000_000_000
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub message: str
+}
+
+pub fn Error.new(at: u64, message: str) -> Error { Error { at, message: message.clone() } }
+
+pub struct File {
+    pub syntax: jsonc.syntax.Syntax
+    members: Map<(u64, str), u64> = Map.new()
+    keys: Map<u64, str> = Map.new()
+}
+
+pub fn File.open(source: str) -> File fails { Error } {
+    if source.len() > MAX_SOURCE { fail Error.new(0, "file exceeds 1 MiB") }
+    let syntax = try { jsonc.syntax.LANGUAGE.syntax(source)? } catch {
+        jsonc.syntax.Error { at, reason } => fail Error { at, message: jsonc.syntax.Error { at, reason }.message() }
+    }
+    let file = File { syntax }
+    for id in 0..file.syntax.tree.nodes.len() {
+        match file.case(id) {
+            .String(text) => {
+                let _ = file.string(text)?
+            }
+            .Entry(name, _, value) => {
+                let key = file.string(name)?
+                let object = file.syntax.links[id].parent ?? 0
+                if file.members.contains((object, key.clone())) { fail Error.new(file.start(id), "duplicate object key ${std.json.encode(key)}") }
+                file.members.insert((object, key.clone()), value)
+                file.keys.insert(id, key)
+            }
+            _ => {}
+        }
+    }
+    file
+}
+
+pub fn File.source(file: File) -> str { file.syntax.tree.source.clone() }
+
+pub fn File.root(file: File) -> u64 { file.syntax.tree.root() }
+
+fn File.case(file: File, id: u64) -> jsonc.syntax.Case from { file } { jsonc.syntax.Case.of(file.syntax.tree, id) }
+
+pub fn File.text(file: File, id: u64) -> str { file.syntax.tree.text(id) }
+
+fn File.start(file: File, id: u64) -> u64 { file.syntax.tree.nodes[id].start }
+
+fn File.end(file: File, id: u64) -> u64 { file.syntax.tree.nodes[id].end }
+
+fn File.string(file: File, id: u64) -> str fails { Error } {
+    std.json.decode<str>(file.text(id)) ?? fail Error.new(file.start(id), "invalid JSON string")
+}
+
+pub fn File.items(file: File, id: u64) -> Vec<u64> {
+    match file.case(id) {
+        .Object(kids) => [kids[i] for i in 1..kids.len() - 1 if i % 2 == 1]
+        .Array(kids) => [kids[i] for i in 1..kids.len() - 1 if i % 2 == 1]
+        _ => []
+    }
+}
+
+pub fn File.kind(file: File, id: u64) -> str {
+    match file.case(id) {
+        .Object(_) => "object"
+        .Array(_) => "array"
+        .String(_) => "string"
+        .Number(_) => "number"
+        .True(_) | .False(_) => "boolean"
+        .Null(_) => "null"
+        .Entry(_, _, _) | .Token(_) => "member"
+    }
+}
+
+pub fn File.value_of(file: File, item: u64) -> u64 {
+    match file.case(item) {
+        .Entry(_, _, value) => value
+        _ => item
+    }
+}
+
+pub fn File.member(file: File, object: u64, key: str) -> Option<u64> { file.members.lookup((object, key.clone())) }
+
+pub fn File.child(file: File, id: u64, part: str) -> u64 fails { Error } {
+    match file.case(id) {
+        .Object(_) => file.member(id, part) ?? fail Error.new(file.start(id), "missing key ${std.json.encode(part)}")
+        .Array(_) => {
+            let items = file.items(id)
+            items[array_index(part, items.len(), file.start(id))?]
+        }
+        _ => fail Error.new(file.start(id), "a ${file.kind(id)} has no children")
+    }
+}
+
+fn array_index(part: str, limit: u64, at: u64) -> u64 fails { Error } {
+    let digits = part != "" && (part.len() == 1 || part.byte(0) != '0') && part.skip_bytes(0) { byte => std.text.is_ascii_digit(byte) } == part.len()
+    if !digits { fail Error.new(at, "invalid array index '$part'") }
+    let index = part.parse_u64() ?? limit
+    if index >= limit { fail Error.new(at, "index $part outside the array") }
+    index
+}
+
+pub fn File.at(file: File, pointer: Pointer) -> u64 fails { Error } {
+    let id = file.root()
+    for part in pointer.parts { id = file.child(id, part)? }
+    id
+}
+
+pub fn File.strict(file: File, id: u64) -> str {
+    let link = file.syntax.links[id]
+    let out = ""
+    for index in link.first..link.last {
+        let leaf = file.syntax.leaves[index] ?? continue
+        let text = file.text(leaf)
+        let own = file.syntax.links[leaf]
+        let siblings = file.syntax.tree.children(own.parent ?? id).len()
+        if text != "," || own.ordinal + 2 != siblings { out.push(text) }
+    }
+    out
+}
+
+fn decimal(text: str, at: u64) -> str fails { Error } {
+    let mantissa = text.split_once("e") ?? text.split_once("E") ?? std.text.Pair { before: text.clone(), after: "0" }
+    let exponent = mantissa.after.strip_prefix("+") ?? mantissa.after.clone()
+    let power = exponent.parse_i64() ?? MAX_EXPONENT + 1
+    if power.abs() > MAX_EXPONENT { fail Error.new(at, "decimal exponent exceeds one billion") }
+    let minus = mantissa.before.starts_with("-")
+    let unsigned = if minus { mantissa.before[1..].clone() } else { mantissa.before.clone() }
+    let point = unsigned.split_once(".") ?? std.text.Pair { before: unsigned.clone(), after: "" }
+    let digits = "${point.before}${point.after}".trim_bytes { byte => byte == '0' }
+    if digits == "" { return "0" }
+    let zeros = "${point.before}${point.after}".rskip_bytes(unsigned.len() - if point.after == "" { 0 } else { 1 }) { byte => byte == '0' }
+    let dropped = (point.before.len() + point.after.len() - zeros).to_i64()
+    "${if minus { "-" } else { "" }}${digits}e${power - point.after.len().to_i64() + dropped}"
+}
+
+pub fn File.canonical(file: File) -> Vec<str> fails { Error } {
+    let values: Vec<str> = []
+    for id in 0..file.syntax.tree.nodes.len() {
+        values.push(match file.case(id) {
+            .String(text) => std.json.encode(file.string(text)?)
+            .Number(_) => decimal(file.text(id), file.start(id))?
+            .Entry(_, _, value) => "${std.json.encode(file.keys.lookup(id) ?? "")}:${values[value]}"
+            .Array(_) => "[${std.text.join([values[item].clone() for item in file.items(id)], ",")}]"
+            .Object(_) => {
+                let members = [values[item].clone() for item in file.items(id)]
+                members.sort()
+                "{${std.text.join(members, ",")}}"
+            }
+            _ => file.text(id)
+        })
+    }
+    values
+}
+
+pub fn File.equals(file: File, id: u64, other: File, other_id: u64) -> bool fails { Error } {
+    file.canonical()?[id] == other.canonical()?[other_id]
+}
+
+pub struct Address {
+    pub pointer: Pointer
+    pub node: u64
+}
+
+pub fn File.addresses(file: File) -> Vec<Address> {
+    let found: Vec<Address> = []
+    let pending: Vec<Address> = [Address { pointer: Pointer {}, node: file.root() }]
+    while pending.try_pop() is .Some(address) {
+        let items = file.items(address.node)
+        for back in 1..=items.len() {
+            let i = items.len() - back
+            let part = file.keys.lookup(items[i]) ?? "$i"
+            pending.push(Address { pointer: address.pointer.child(part), node: file.value_of(items[i]) })
+        }
+        found.push(address)
+    }
+    found
+}

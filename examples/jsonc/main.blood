@@ -1,0 +1,169 @@
+namespace jsonc
+
+@derive(cli.Command)
+@cli.Command(name: "jsonc")
+enum Command {
+    @cli.Command(help: "List every value with its JSON pointer")
+    Paths {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+    }
+    @cli.Command(help: "Print one value as it is written")
+    Get {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "JSON pointer such as /display/lines/0")
+        pointer: str
+    }
+    @cli.Command(help: "Print one value as JSON without comments and trailing commas")
+    Strict {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "JSON pointer (default: the whole file)")
+        pointer: Option<str>
+    }
+    @cli.Command(help: "Find every value equal to this one")
+    Find {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, allow_hyphen_values: true, help: "Value to look for")
+        value: str
+    }
+    @cli.Command(help: "Set a value, or insert it into an array")
+    Add {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "JSON pointer, with - for the end of an array")
+        pointer: str
+        @cli.Command(positional: true, allow_hyphen_values: true, help: "New value")
+        value: str
+    }
+    @cli.Command(help: "Remove a value")
+    Remove {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "JSON pointer")
+        pointer: str
+    }
+    @cli.Command(help: "Apply a JSON Patch (RFC 6902)")
+    Patch {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "File with the operations")
+        operations: str
+    }
+    @cli.Command(help: "Merge another file over this one (RFC 7386)")
+    Merge {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "File with the changes")
+        changes: str
+    }
+    @cli.Command(help: "Print the JSON Patch that turns one file into another")
+    Diff {
+        @cli.Command(positional: true, help: "JSONC file")
+        file: str
+        @cli.Command(positional: true, help: "File it should become")
+        target: str
+        @cli.Command(help: "Begin with a test that the file is unchanged")
+        guard: bool
+    }
+}
+
+enum Fault {
+    Io(str)
+    Refused(str)
+}
+
+struct Loaded {
+    path: str
+    file: File
+}
+
+fn load(path: str) -> Loaded needs { std.sys.Fs } fails { Fault } {
+    let source = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail .Io("$path: $kind")
+        std.Malformed { .. } => fail .Io("$path is not UTF-8 text")
+    }
+    let file = File.open(source) catch { Error { at, message } => fail .Refused(jsonc.syntax.diagnostic(path, source, at, message)) }
+    Loaded { path: path.clone(), file }
+}
+
+fn Loaded.settle<T>(loaded: Loaded, move result: Result<T, Error>) -> T fails { Fault } {
+    match move result {
+        .Ok(value) => value
+        .Err(error) => fail .Refused(jsonc.syntax.diagnostic(loaded.path, loaded.file.source(), error.at, error.message))
+    }
+}
+
+fn Command.output(command: Command) -> str needs { std.sys.Fs } fails { Fault } {
+    match command {
+        .Paths { file: path } => {
+            let file = load(path)?.file
+            std.text.join(["${std.json.encode(address.pointer.text())} ${file.kind(address.node)}\n" for address in file.addresses()], "")
+        }
+        .Get { file: path, pointer } => {
+            let loaded = load(path)?
+            loaded.settle(try { "${loaded.file.text(loaded.file.at(Pointer.parse(pointer)?)?)}\n" })?
+        }
+        .Strict { file: path, pointer } => {
+            let loaded = load(path)?
+            loaded.settle(try { "${loaded.file.strict(loaded.file.at(Pointer.parse(pointer ?? "")?)?)}\n" })?
+        }
+        .Find { file: path, value } => {
+            let loaded = load(path)?
+            loaded.settle(try {
+                let wanted = File.open(value)?.canonical()?
+                let values = loaded.file.canonical()?
+                let found = ["${std.json.encode(address.pointer.text())}\n" for address in loaded.file.addresses() if values[address.node] == wanted[wanted.len() - 1]]
+                std.text.join(found, "")
+            })?
+        }
+        .Add { file: path, pointer, value } => {
+            let loaded = load(path)?
+            loaded.settle(try { loaded.file.add(Pointer.parse(pointer)?, value)?.source() })?
+        }
+        .Remove { file: path, pointer } => {
+            let loaded = load(path)?
+            loaded.settle(try { loaded.file.remove(Pointer.parse(pointer)?)?.source() })?
+        }
+        .Patch { file: path, operations } => {
+            let program = load(operations)?
+            let steps = program.settle(try { program.file.operations()? })?
+            let loaded = load(path)?
+            loaded.settle(try { loaded.file.patch(steps)?.source() })?
+        }
+        .Merge { file: path, changes } => {
+            let loaded = load(path)?
+            let overlay = load(changes)?.file
+            loaded.settle(try { loaded.file.merge(overlay)?.source() })?
+        }
+        .Diff { file: path, target, guard } => {
+            let loaded = load(path)?
+            let wanted = load(target)?.file
+            loaded.settle(try {
+                let operations: Vec<Operation> = []
+                if guard { operations.push(.Test { path: Pointer {}, value: loaded.file.strict(loaded.file.root()) }) }
+                operations.append_move(loaded.file.diff(wanted)?)
+                patch_text(operations)
+            })?
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse<Command>(std.os.args())? } catch { usage => return cli.report(usage) }
+    try {
+        std.sys.Stdio.write_out(command.output()?)?
+        0
+    } catch {
+        Fault.Refused(report) => complain(report, 1)
+        Fault.Io(message) => complain(message, 2)
+        std.sys.IoError { kind, .. } => complain("standard output: $kind", 2)
+    }
+}
+
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}

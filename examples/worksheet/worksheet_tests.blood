@@ -1,0 +1,88 @@
+namespace worksheet
+
+const METER: [i64; 7] = [1, 0, 0, 0, 0, 0, 0]
+
+fn unit(name: str) -> Quantity fails { Fault } { Sheet {}.unit(name)? }
+
+fn value_of(source: str) -> f64 fails { Error } {
+    let rows = evaluate(source)?
+    rows[rows.len() - 1].value
+}
+
+fn error_of(source: str) -> str { if (try evaluate(source)) is .Err(error) { "${error.at} ${error.message}" } else { "" } }
+
+test "Products and quotients combine the powers of units" {
+    let mass = Quantity { value: 3.0, powers: [0, 1, 0, 0, 0, 0, 0] }
+    let speed = Quantity { value: 12.0, powers: METER }.over(Quantity { value: 2.0, powers: [0, 0, 1, 0, 0, 0, 0] })?
+    let energy = mass.times(speed.raised(Quantity { value: 2.0 })?)?
+    assert energy.value == 108.0 && energy.dimension() == "m^2*kg*s^-2"
+    assert energy.over(mass)?.root()? == speed && speed.times(speed.raised(Quantity { value: -1.0 })?)?.dimension() == "1"
+}
+
+test "Dimensions guard sums, roots and powers" {
+    let distance = Quantity { value: 5.0, powers: METER }
+    assert distance.minus(distance)?.value == 0.0 && (try distance.plus(Quantity {})).is_err() && (try distance.root()).is_err()
+    assert (try Quantity {}.raised(Quantity {})) == .Err(.ZeroPower) && (try distance.over(Quantity {})) == .Err(.DivisionByZero)
+    assert Quantity { value: -2.0 }.raised(Quantity { value: 3.0 })?.value == -8.0
+    assert (try distance.raised(Quantity { value: 0.5 })) == .Err(.PowerRange)
+}
+
+test "Extreme numbers and powers are refused" {
+    let two = Quantity { value: 2.0 }
+    let four = Quantity { value: 4.0 }
+    assert (try Quantity { value: 2.0, powers: [0, 0, -33, 0, 0, 0, 0] }.raised(two)) == .Err(.Exponent)
+    assert (try Quantity { value: 1e100 }.raised(four)) == .Err(.OutOfRange) && (try Quantity { value: 1e-100 }.raised(four)) == .Err(.Underflow)
+    assert Quantity.parse("0.000e-999")?.value == 0.0 && (try Quantity.parse("1.2e-999")) == .Err(.Underflow)
+}
+
+test "Prefixes keep their case and whole names come first" {
+    assert unit("kg")?.value == 1.0 && unit("min")?.value == 60.0 && unit("mm")?.value == 0.001 && unit("Mm")?.value == 1e6
+    assert unit("dam")?.value == 10.0 && unit("uF")?.value == 1e-6 && (try unit("kkm")).is_err()
+}
+
+test "Electrical and mechanical units meet in the same energy" {
+    assert unit("V")?.times(unit("A")?)? == unit("W")? && unit("V")?.times(unit("Ah")?)? == unit("Wh")?
+    assert unit("kWh")?.convert(unit("N")?.times(unit("m")?)?)? == 3600000.0 && unit("lb")?.convert(unit("oz")?)? == 16.0
+}
+
+test "Worksheets define units and names once" {
+    assert value_of("unit crate = 12 [kg]; show load = 2 * 1 [crate] as [kg];")? == 24.0
+    for source in ["unit km = 2 [m];", "unit bad = 0;", "unit a = 1; unit a = 2;", "let pi = 3;", "let t = 1; let t = 2;"] { assert error_of(source) != "" }
+}
+
+test "Shown values keep their quantity for later lines" {
+    let rows = evaluate("show time = 1 [h] as [min]; show twice = 2 * time as [h];")?
+    assert rows[0].value == 60.0 && rows[0].unit == "min" && rows[1].value == 2.0
+    assert rows[0] == Row { name: "time", value: 60.0, unit: "min", start: 0, end: 27 }
+}
+
+test "Functions respect dimensions" {
+    assert value_of("show x = hypot(3 [m], 4 [m]);")? == 5.0 && value_of("show x = mean(3, 4);")? == 3.5
+    assert value_of("show x = min(3, 1, 2) + max(1, 9);")? == 10.0 && value_of("show x = sqrt((4 [m])^2);")? == 4.0
+    assert (value_of("show x = hypot(3e200, 4e200);")? / 5e200 - 1.0).abs() < 1e-14
+    for source in ["show x = sum(1 [m], 1 [s]);", "show x = sqrt(1, 2);", "show x = nope(1);"] { assert error_of(source) != "" }
+}
+
+test "Powers bind before signs and products" {
+    assert value_of("show x = -2^2 + 3 * 2;")? == 2.0 && value_of("show x = 8 / 2 / 2;")? == 2.0 && value_of("show x = 2^-1;")? == 0.5
+    for source in ["show a = 1 m;", "show a = 2 [m + s];", "let t = 2 [m] as [ft];", "show b = 1^2^3;", "unit double = 2 [s]", "show test = sum(1,);"] {
+        assert error_of(source) != ""
+    }
+}
+
+test "Errors point at the word that causes them" {
+    assert error_of("show a = 1 [m] + 2 [s];") == "15 incompatible dimensions m and s"
+    assert error_of("show a = 1 + b;") == "13 undefined variable 'b'" && error_of("show a = 1 [m] as [s];") == "19 incompatible dimensions m and s"
+}
+
+test "Tables align numbers and print small ones with an exponent" {
+    let text = table(evaluate("show distance = 12.5 [kg * m / s ^ 2] as [ kg *  m / s ^ 2 ]; show rate = 5e-9; show none = 0;")?)
+    assert text == "distance    12.5  kg*m/s^2\nrate      5.0e-9\nnone           0\n"
+}
+
+test "The ferry crossing has seven results" {
+    provide { std.sys.Host } {
+        let rows = evaluate(std.sys.Fs.read_text("examples/worksheet/crossing.sheet")?)?
+        assert rows.len() == 7 && [row.name.clone() for row in rows if row.unit == "1"].len() == 1
+    }
+}

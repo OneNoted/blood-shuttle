@@ -1,0 +1,1021 @@
+// https://github.com/OneNoted/blood-shuttle
+
+namespace jsonc.syntax
+
+@derive(Copy, Eq, std.Name)
+pub enum Symbol {
+    End
+    True
+    False
+    Null
+    LeftBrace
+    Comma
+    RightBrace
+    LeftBracket
+    RightBracket
+    Colon
+    Space
+    Line
+    Block
+    String
+    Number
+}
+
+priv const SYMBOLS: [Symbol; 15] = [.End, .True, .False, .Null, .LeftBrace, .Comma, .RightBrace, .LeftBracket, .RightBracket, .Colon, .Space, .Line, .Block, .String, .Number]
+
+pub fn Symbol.of(id: u64) -> Symbol { SYMBOLS[id] }
+
+@derive(Copy)
+pub enum Case {
+    Token(Symbol)
+    String(u64)
+    Number(u64)
+    True(u64)
+    False(u64)
+    Null(u64)
+    Object([u64])
+    Array([u64])
+    Entry(u64, u64, u64)
+}
+
+pub fn Case.of(tree: Tree, id: u64) -> Case from { tree } {
+    let kids = tree.children(id)
+    match tree.nodes[id].rule {
+        1 => .String(kids[0])
+        2 => .Number(kids[0])
+        3 => .True(kids[0])
+        4 => .False(kids[0])
+        5 => .Null(kids[0])
+        6 => .Object(kids)
+        7 => .Array(kids)
+        8 => .Entry(kids[0], kids[1], kids[2])
+        _ => .Token(Symbol.of(tree.nodes[id].symbol))
+    }
+}
+
+pub fn parse(source: str) -> Tree fails { Error } { LANGUAGE.parse(source)? }
+
+pub const LANGUAGE: Language = Language {
+    symbols: ["$$", "\"true\"", "\"false\"", "\"null\"", "\"{\"", "\",\"", "\"}\"", "\"[\"", "\"]\"", "\":\"", "Space", "Line", "Block", "String", "Number", "$$accept", "value", "member", "$$members1", "$$list2", "$$members3", "$$list4"]
+    modes: ["INITIAL"]
+    terminals: [
+        Terminal {}
+        Terminal { sample: "true" }
+        Terminal { sample: "false" }
+        Terminal { sample: "null" }
+        Terminal { sample: "{" }
+        Terminal { sample: "," }
+        Terminal { sample: "}" }
+        Terminal { sample: "[" }
+        Terminal { sample: "]" }
+        Terminal { sample: ":" }
+        Terminal { sample: " ", skipped: true }
+        Terminal { sample: "//", skipped: true }
+        Terminal { sample: "/**/", skipped: true }
+        Terminal { sample: "\"\"" }
+        Terminal { sample: "0" }
+    ]
+    rules: [
+        Rule { head: 15, body: [16] }
+        Rule { head: 16, body: [13], label: "string" }
+        Rule { head: 16, body: [14], label: "number" }
+        Rule { head: 16, body: [1], label: "true" }
+        Rule { head: 16, body: [2], label: "false" }
+        Rule { head: 16, body: [3], label: "null" }
+        Rule { head: 16, body: [4, 19, 6], label: "object" }
+        Rule { head: 16, body: [7, 21, 8], label: "array" }
+        Rule { head: 17, body: [13, 9, 16], label: "entry" }
+        Rule { head: 18, body: [17], label: "first", spliced: true }
+        Rule { head: 18, body: [18, 5, 17], label: "append", spliced: true }
+        Rule { head: 19, body: [], label: "empty", spliced: true }
+        Rule { head: 19, body: [18], label: "list", spliced: true }
+        Rule { head: 19, body: [18, 5], label: "trailing", spliced: true }
+        Rule { head: 20, body: [16], label: "first", spliced: true }
+        Rule { head: 20, body: [20, 5, 16], label: "append", spliced: true }
+        Rule { head: 21, body: [], label: "empty", spliced: true }
+        Rule { head: 21, body: [20], label: "list", spliced: true }
+        Rule { head: 21, body: [20, 5], label: "trailing", spliced: true }
+    ]
+    scanner: Scanner.of([
+        0, 17, 9, 10, 1, 13, 13, 1, 32, 32, 1, 34, 34, 2, 44, 44, 3, 45, 45, 4, 47, 47, 5, 48, 48, 6, 49, 57, 7, 58, 58, 8, 91, 91, 9, 93, 93, 10, 102, 102, 11, 110, 110, 12, 116, 116, 13, 123, 123, 14, 125, 125, 15,
+        10, 3, 9, 10, 1, 13, 13, 1, 32, 32, 1,
+        0, 5, 32, 33, 2, 34, 34, 16, 35, 91, 2, 92, 92, 17, 93, 1114111, 2,
+        5, 0,
+        0, 2, 48, 48, 6, 49, 57, 7,
+        0, 2, 42, 42, 18, 47, 47, 19,
+        14, 3, 46, 46, 20, 69, 69, 21, 101, 101, 21,
+        14, 4, 46, 46, 20, 48, 57, 7, 69, 69, 21, 101, 101, 21,
+        9, 0,
+        7, 0,
+        8, 0,
+        0, 1, 97, 97, 22,
+        0, 1, 117, 117, 23,
+        0, 1, 114, 114, 24,
+        4, 0,
+        6, 0,
+        13, 0,
+        0, 9, 34, 34, 2, 47, 47, 2, 92, 92, 2, 98, 98, 2, 102, 102, 2, 110, 110, 2, 114, 114, 2, 116, 116, 2, 117, 117, 25,
+        0, 3, 0, 41, 18, 42, 42, 26, 43, 1114111, 18,
+        11, 3, 0, 9, 19, 11, 12, 19, 14, 1114111, 19,
+        0, 1, 48, 57, 27,
+        0, 3, 43, 43, 28, 45, 45, 28, 48, 57, 29,
+        0, 1, 108, 108, 30,
+        0, 1, 108, 108, 31,
+        0, 1, 117, 117, 32,
+        0, 3, 48, 57, 33, 65, 70, 33, 97, 102, 33,
+        0, 5, 0, 41, 18, 42, 42, 26, 43, 46, 18, 47, 47, 34, 48, 1114111, 18,
+        14, 3, 48, 57, 27, 69, 69, 21, 101, 101, 21,
+        0, 1, 48, 57, 29,
+        14, 1, 48, 57, 29,
+        0, 1, 115, 115, 35,
+        0, 1, 108, 108, 36,
+        0, 1, 101, 101, 37,
+        0, 3, 48, 57, 38, 65, 70, 38, 97, 102, 38,
+        12, 0,
+        0, 1, 101, 101, 39,
+        3, 0,
+        1, 0,
+        0, 3, 48, 57, 40, 65, 70, 40, 97, 102, 40,
+        2, 0,
+        0, 3, 48, 57, 2, 65, 70, 2, 97, 102, 2,
+    ])
+    table: Table.of(15, [
+        8, 1, 2, 2, 4, 3, 6, 4, 8, 7, 10, 13, 12, 14, 14, 16, 16,
+        4, 0, 7, 5, 7, 6, 7, 8, 7,
+        4, 0, 9, 5, 9, 6, 9, 8, 9,
+        4, 0, 11, 5, 11, 6, 11, 8, 11,
+        5, 6, 23, 13, 18, 17, 20, 18, 22, 19, 24,
+        11, 1, 2, 2, 4, 3, 6, 4, 8, 7, 10, 8, 33, 13, 12, 14, 14, 16, 26, 20, 28, 21, 30,
+        4, 0, 3, 5, 3, 6, 3, 8, 3,
+        4, 0, 5, 5, 5, 6, 5, 8, 5,
+        1, 0, 1,
+        1, 9, 32,
+        2, 5, 19, 6, 19,
+        2, 5, 34, 6, 25,
+        1, 6, 36,
+        2, 5, 29, 8, 29,
+        2, 5, 38, 8, 35,
+        1, 8, 40,
+        8, 1, 2, 2, 4, 3, 6, 4, 8, 7, 10, 13, 12, 14, 14, 16, 42,
+        3, 6, 27, 13, 18, 17, 44,
+        4, 0, 13, 5, 13, 6, 13, 8, 13,
+        9, 1, 2, 2, 4, 3, 6, 4, 8, 7, 10, 8, 37, 13, 12, 14, 14, 16, 46,
+        4, 0, 15, 5, 15, 6, 15, 8, 15,
+        2, 5, 17, 6, 17,
+        2, 5, 21, 6, 21,
+        2, 5, 31, 8, 31,
+    ])
+}
+
+@derive(Copy, Eq)
+pub enum Turn { Stay, Push(u64), Pop, Switch(u64) }
+
+@derive(Eq)
+pub struct Terminal {
+    pub sample: str = ""
+    pub skipped: bool = false
+    pub mode: u64 = 0
+    pub turn: Turn = .Stay
+}
+
+@derive(Eq)
+pub struct Rule {
+    pub head: u64
+    pub body: Vec<u64>
+    pub label: str = ""
+    pub spliced: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Arc {
+    pub low: u64
+    pub high: u64
+    pub to: u64
+}
+
+pub struct Scanner {
+    pub accepts: Vec<u64>
+    pub starts: Vec<u64>
+    pub arcs: Vec<Arc>
+    pub ascii: Vec<u16>
+}
+
+pub fn Scanner.of(rows: [u64]) -> Scanner {
+    let scanner = Scanner { accepts: [], starts: [0], arcs: [], ascii: [] }
+    let at: u64 = 0
+    while at < rows.len() {
+        let base = scanner.ascii.len()
+        scanner.accepts.push(rows[at])
+        for _ in 0..128 { scanner.ascii.push(0) }
+        for i in 0..rows[at + 1] {
+            let arc = Arc { low: rows[at + 2 + 3 * i], high: rows[at + 3 + 3 * i], to: rows[at + 4 + 3 * i] }
+            for code in arc.low..std.num.min(arc.high + 1, 128) { scanner.ascii[base + code] = arc.to.to_u16() }
+            scanner.arcs.push(arc)
+        }
+        scanner.starts.push(scanner.arcs.len())
+        at += 2 + 3 * rows[at + 1]
+    }
+    scanner
+}
+
+pub fn Scanner.row(scanner: Scanner, state: u64) -> [Arc] from { scanner } {
+    scanner.arcs[scanner.starts[state]..scanner.starts[state + 1]]
+}
+
+pub fn Scanner.step(scanner: Scanner, state: u64, code: u64) -> u64 {
+    if code < 128 { return scanner.ascii[state * 128 + code].to_u64() }
+    let row = scanner.row(state)
+    let i = std.slice.partition_point(row) { arc => arc.high < code }
+    if i < row.len() && row[i].low <= code { row[i].to } else { 0 }
+}
+
+@derive(Copy, Eq, Ord)
+pub enum Action { Shift(u64), Goto(u64), Reduce(u64), Accept }
+
+@derive(Copy, Eq, Ord)
+pub struct Cell {
+    pub symbol: u64
+    pub action: Action
+}
+
+pub struct Table {
+    pub starts: Vec<u64>
+    pub cells: Vec<Cell>
+}
+
+pub fn Table.of(terminals: u64, rows: [u64]) -> Table {
+    let table = Table { starts: [0], cells: [] }
+    let at: u64 = 0
+    while at < rows.len() {
+        for i in 0..rows[at] {
+            let symbol = rows[at + 1 + 2 * i]
+            let code = rows[at + 2 + 2 * i]
+            let action: Action = if symbol >= terminals { .Goto(code / 2) }
+                else if code % 2 == 0 { .Shift(code / 2) }
+                else if code == 1 { .Accept }
+                else { .Reduce(code / 2) }
+            table.cells.push(Cell { symbol, action })
+        }
+        table.starts.push(table.cells.len())
+        at += 1 + 2 * rows[at]
+    }
+    table
+}
+
+pub fn Table.row(table: Table, state: u64) -> [Cell] from { table } {
+    table.cells[table.starts[state]..table.starts[state + 1]]
+}
+
+pub fn Table.place(table: Table, state: u64, symbol: u64) -> Option<u64> {
+    let row = table.row(state)
+    let i = std.slice.partition_point(row) { cell => cell.symbol < symbol }
+    if i < row.len() && row[i].symbol == symbol { .Some(table.starts[state] + i) } else { .None }
+}
+
+pub fn Table.find(table: Table, state: u64, symbol: u64) -> Option<Action> {
+    let place = table.place(state, symbol)?
+    .Some(table.cells[place].action)
+}
+
+pub struct Language {
+    pub symbols: Vec<str>
+    pub modes: Vec<str>
+    pub terminals: Vec<Terminal>
+    pub rules: Vec<Rule>
+    pub scanner: Scanner
+    pub table: Table
+}
+
+pub fn Language.name(language: Language, symbol: u64) -> str {
+    if symbol == 0 { "end of input" } else { language.symbols[symbol].clone() }
+}
+
+pub fn Language.is_visible(language: Language, symbol: u64) -> bool {
+    symbol > 0 && symbol < language.terminals.len() && !language.terminals[symbol].skipped
+}
+
+pub const MAX_INPUT: u64 = 67_108_864
+pub const MAX_NODES: u64 = 16_777_216
+
+@derive(Eq)
+pub enum Reason {
+    NoToken(str)
+    Unexpected { found: str, state: u64, expected: Vec<str> }
+    Unclosed(str)
+    Limit(str)
+    Invalid(str)
+}
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub reason: Reason
+}
+
+pub fn Error.limit(at: u64, what: str) -> Error { Error { at, reason: .Limit(what.clone()) } }
+
+pub fn Error.invalid(at: u64, what: str) -> Error { Error { at, reason: .Invalid(what.clone()) } }
+
+pub fn Error.message(error: Error) -> str {
+    match error.reason {
+        .NoToken(text) => "no token starts with ${std.json.encode(text)}"
+        .Unexpected { found, expected, .. } => {
+            let shown = std.text.join(expected.slice(0, std.num.min(expected.len(), 16)), ", ")
+            let more = if expected.len() > 16 { ", …" } else { "" }
+            "unexpected $found, expected $shown$more"
+        }
+        .Unclosed(mode) => "unclosed lexer mode '$mode' at end of input"
+        .Limit(what) => what.clone()
+        .Invalid(what) => what.clone()
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Position {
+    pub line: u64 = 1
+    pub column: u64 = 1
+    pub start: u64 = 0
+}
+
+pub fn Position.of(source: str, offset: u64) -> Position {
+    let position = Position {}
+    for (at, char) in source.char_indices() {
+        if at >= offset { break }
+        if char == '\n' {
+            position = Position { line: position.line + 1, column: 1, start: at + 1 }
+        } else {
+            position.column += 1
+        }
+    }
+    position
+}
+
+pub fn diagnostic(path: str, source: str, at: u64, message: str) -> str {
+    let position = Position.of(source, at)
+    let first = if position.column > 64 { position.column - 64 } else { 1 }
+    let line = if first > 1 { "…" } else { "" }
+    let margin = if first > 1 { " " } else { "" }
+    let column: u64 = 0
+    for char in source[position.start..].chars() {
+        column += 1
+        if char == '\n' || char == '\r' { break }
+        if column >= first + 120 {
+            line.push("…")
+            break
+        }
+        if column < first { continue }
+        if char == '\t' { line.push("    ") } else if char < ' ' || char == '\x7f' { line.push("�") } else { line.push_char(char) }
+        if column < position.column { margin.push(if char == '\t' { "    " } else { " " }) }
+    }
+    "$path:${position.line}:${position.column}: $message\n  $line\n  $margin^"
+}
+
+pub fn Error.report(error: Error, path: str, source: str) -> str { diagnostic(path, source, error.at, error.message()) }
+
+@derive(Copy, Eq, std.Json)
+pub struct Token {
+    pub symbol: u64
+    pub start: u64
+    pub end: u64
+}
+
+@derive(Copy, Eq)
+pub struct Match {
+    pub token: Token
+    pub reach: u64
+    pub work: u64
+}
+
+@derive(Copy, Eq)
+struct Frame {
+    mode: u64 = 0
+    at: u64 = 0
+}
+
+@derive(Eq)
+pub struct Modes { frames: Vec<Frame> = [Frame {}] }
+
+pub fn Modes.active(modes: Modes) -> u64 { modes.frames[modes.frames.len() - 1].mode }
+
+pub fn Modes.is_closed(modes: Modes) -> bool { modes.frames.len() == 1 && modes.active() == 0 }
+
+pub fn Modes.turn(mut modes: Modes, turn: Turn, at: u64) fails { Error } {
+    let last = modes.frames.len() - 1
+    match turn {
+        .Stay => {}
+        .Push(mode) => {
+            if last == 63 { fail Error.limit(at, "lexer mode nesting exceeds 64 frames") }
+            modes.frames.push(Frame { mode, at })
+        }
+        .Pop => {
+            if last == 0 { fail Error.invalid(at, "cannot pop the root lexer mode") }
+            modes.frames.truncate(last)
+        }
+        .Switch(mode) => modes.frames[last] = Frame { mode, at }
+    }
+}
+
+pub fn Modes.finish(modes: Modes, language: Language) fails { Error } {
+    if modes.is_closed() { return }
+    let frame = modes.frames[modes.frames.len() - 1]
+    fail Error { at: frame.at, reason: .Unclosed(language.modes[frame.mode].clone()) }
+}
+
+pub fn scan_budget(source: str) -> u64 fails { Error } {
+    if source.len() > MAX_INPUT { fail Error.limit(0, "input exceeds 64 MiB") }
+    8192 + 32 * source.len()
+}
+
+pub fn Scanner.longest(scanner: Scanner, source: str, start: u64, mode: u64, mut budget: u64) -> Match fails { Error } {
+    let before = budget
+    let state = mode
+    let at = start
+    let token = Token { symbol: 0, start, end: start }
+    let reach = source.len() + 1
+    while at < source.len() {
+        if budget == 0 { fail Error.limit(start, "lexer lookahead budget exceeded") }
+        budget -= 1
+        let char = source.decode_char(at)
+        state = scanner.step(state, char.c.to_u64())
+        at += char.len
+        if state == 0 {
+            reach = at
+            break
+        }
+        if scanner.accepts[state] != 0 { token = Token { symbol: scanner.accepts[state], start, end: at } }
+    }
+    if token.symbol == 0 {
+        fail Error { at: start, reason: .NoToken(source[start..start + source.decode_char(start).len].clone()) }
+    }
+    Match { token, reach, work: before - budget }
+}
+
+pub fn Language.scan_from(language: Language, source: str, start: u64, mut modes: Modes) -> Vec<Match> fails { Error } {
+    let matches: Vec<Match> = []
+    let budget = scan_budget(source)?
+    let at = start
+    while at < source.len() {
+        let found = language.scanner.longest(source, at, modes.active(), mut budget)?
+        modes.turn(language.terminals[found.token.symbol].turn, at)?
+        matches.push(found)
+        at = found.token.end
+    }
+    matches
+}
+
+pub fn Language.scan(language: Language, source: str) -> Vec<Token> fails { Error } {
+    let modes = Modes {}
+    let matches = language.scan_from(source, 0, mut modes)?
+    modes.finish(language)?
+    [found.token for found in matches]
+}
+
+pub fn Language.tokenize(language: Language, source: str) -> Vec<Token> fails { Error } {
+    [token for token in language.scan(source)? if language.is_visible(token.symbol)]
+}
+
+@derive(Copy, Eq)
+pub struct Node {
+    pub symbol: u64
+    pub rule: u64 = 0
+    pub start: u64
+    pub end: u64
+    pub first: u64
+    pub count: u64 = 0
+}
+
+@derive(Eq)
+pub struct Tree {
+    pub source: str
+    pub nodes: Vec<Node>
+    pub links: Vec<u64>
+}
+
+pub fn Tree.root(tree: Tree) -> u64 { tree.nodes.len() - 1 }
+
+pub fn Tree.children(tree: Tree, id: u64) -> [u64] from { tree } {
+    let node = tree.nodes[id]
+    tree.links[node.first..node.first + node.count]
+}
+
+pub fn Tree.text(tree: Tree, id: u64) -> str {
+    let node = tree.nodes[id]
+    tree.source[node.start..node.end].clone()
+}
+
+pub fn Tree.is_leaf(tree: Tree, id: u64) -> bool { tree.nodes[id].rule == 0 }
+
+pub fn Tree.splice(move tree: Tree, language: Language) -> Tree {
+    let count = tree.nodes.len()
+    let places: Vec<u64> = []
+    let nodes: Vec<Node> = []
+    for id in 0..count {
+        let node = tree.nodes[id]
+        let hidden = id + 1 != count && language.rules[node.rule].spliced
+        places.push(if hidden { count } else { nodes.len() })
+        if !hidden { nodes.push(Node { count: 0, ..node }) }
+    }
+    if nodes.len() == count { return tree }
+    let owners = Vec.filled(count, count)
+    for back in 1..=count {
+        let id = count - back
+        let owner = if places[id] == count { owners[id] } else { places[id] }
+        for child in tree.children(id) { owners[child] = owner }
+        if places[id] != count && owners[id] != count { nodes[owners[id]].count += 1 }
+    }
+    let total: u64 = 0
+    for node in mut nodes {
+        node.first = total
+        total += node.count
+        node.count = 0
+    }
+    let links = Vec.filled(total, 0u64)
+    for id in 0..count {
+        if places[id] == count || owners[id] == count { continue }
+        let owner = nodes[owners[id]]
+        links[owner.first + owner.count] = places[id]
+        nodes[owners[id]].count += 1
+    }
+    let Tree { source, .. } = move tree
+    Tree { source, nodes, links }
+}
+
+@derive(Copy)
+struct Branch { id: u64, depth: u64 }
+
+pub fn Tree.outline(tree: Tree, language: Language) -> str {
+    let out = std.bytes.Bytes.new()
+    let stack: Vec<Branch> = [Branch { id: tree.root(), depth: 0 }]
+    while stack.try_pop() is .Some(branch) {
+        let node = tree.nodes[branch.id]
+        for _ in 0..std.num.min(branch.depth, 64) { out.push_str("  ") }
+        if branch.depth > 64 { out.push_str("…[${branch.depth}] ") }
+        out.push_str(language.symbols[node.symbol])
+        let label = language.rules[node.rule].label
+        if node.rule == 0 {
+            out.push_byte(' ')
+            std.json.push_str(mut out, tree.text(branch.id))
+        } else if label != "" {
+            out.push_str(" @$label")
+        }
+        out.push_str("  ${node.start}..${node.end}\n")
+        for back in 1..=node.count {
+            stack.push(Branch { id: tree.links[node.first + node.count - back], depth: branch.depth + 1 })
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Tree.to_json(tree: Tree, language: Language) -> str {
+    let out = std.json.Writer.new()
+    out.object { mut out =>
+        out.field_u64("root", tree.root())
+        out.field_array("nodes") { mut out =>
+            for id in 0..tree.nodes.len() {
+                let node = tree.nodes[id]
+                out.object { mut out =>
+                    out.field_str("symbol", language.symbols[node.symbol])
+                    out.field_u64("rule", node.rule)
+                    out.field_str("label", language.rules[node.rule].label)
+                    out.field_u64("start", node.start)
+                    out.field_u64("end", node.end)
+                    let text = if node.rule == 0 { tree.text(id) } else { "" }
+                    out.field_str("text", text)
+                    out.field_array("children") { mut out =>
+                        for child in tree.children(id) { out.u64(child) }
+                    }
+                }
+            }
+        }
+    }
+    out.finish()
+}
+
+const GAPS: [str; 4] = ["", " ", "\n", "\t"]
+
+@derive(Copy)
+pub struct Exhausted {}
+
+@derive(Eq)
+pub struct Plan {
+    pub keep: u64 = 0
+    pub added: Vec<u64> = []
+    pub rules: Vec<u64> = []
+}
+
+pub fn Plan.top(plan: Plan, states: Vec<u64>) -> u64 {
+    if plan.added.is_empty() { states[plan.keep - 1] } else { plan.added[plan.added.len() - 1] }
+}
+
+pub fn Language.plan(language: Language, states: Vec<u64>, symbol: u64, mut plan: Plan, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    plan.keep = states.len()
+    plan.added.clear()
+    plan.rules.clear()
+    loop {
+        if budget == 0 { fail Exhausted {} }
+        budget -= 1
+        let action = language.table.find(plan.top(states), symbol)
+        let .Some(.Reduce(id)) = action else { return action }
+        let rule = language.rules[id]
+        let width = rule.body.len()
+        if width >= plan.keep + plan.added.len() { return .None }
+        let popped = std.num.min(width, plan.added.len())
+        plan.added.truncate(plan.added.len() - popped)
+        plan.keep -= width - popped
+        let .Some(.Goto(state)) = language.table.find(plan.top(states), rule.head) else { return .None }
+        plan.added.push(state)
+        plan.rules.push(id)
+    }
+}
+
+pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
+    states.truncate(plan.keep)
+    states.append_copy(plan.added)
+    if action is .Some(.Shift(state)) { states.push(state) }
+}
+
+pub fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    let plan = Plan {}
+    let action = language.plan(states, symbol, mut plan, mut budget)?
+    plan.apply(mut states, action)
+    action
+}
+
+pub fn Language.expected(language: Language, states: Vec<u64>) -> Vec<u64> fails { Exhausted } {
+    let symbols: Vec<u64> = []
+    let plan = Plan {}
+    let budget: u64 = 1048576
+    for cell in language.table.row(states[states.len() - 1]) {
+        if cell.symbol >= language.terminals.len() { break }
+        if language.plan(states, cell.symbol, mut plan, mut budget)?.is_some() { symbols.push(cell.symbol) }
+    }
+    symbols
+}
+
+pub fn Language.unexpected(language: Language, states: Vec<u64>, source: str, token: Token) -> Error {
+    let found = language.name(token.symbol)
+    if token.symbol > 0 && !found.starts_with("\"") && token.end - token.start <= 64 {
+        found.push(" ${std.json.encode(source[token.start..token.end])}")
+    }
+    let expected = try { language.expected(states)? } catch { Exhausted {} => [] }
+    let names = [language.name(symbol) for symbol in expected]
+    Error { at: token.start, reason: .Unexpected { found, state: states[states.len() - 1], expected: names } }
+}
+
+@derive(Eq)
+pub struct Session {
+    pub states: Vec<u64> = [0]
+    pub values: Vec<u64> = []
+    pub nodes: Vec<Node> = []
+    pub links: Vec<u64> = []
+    pub offset: u64 = 0
+    pub closed: bool = false
+}
+
+fn Session.shift(mut session: Session, token: Token, state: u64) {
+    session.values.push(session.nodes.len())
+    session.nodes.push(Node { symbol: token.symbol, start: token.start, end: token.end, first: session.links.len() })
+    session.states.push(state)
+}
+
+fn Session.reduce(mut session: Session, language: Language, id: u64, at: u64) {
+    let rule = language.rules[id]
+    let base = session.values.len() - rule.body.len()
+    let node = Node { symbol: rule.head, rule: id, start: at, end: at, first: session.links.len(), count: rule.body.len() }
+    for i in base..session.values.len() {
+        let child = session.nodes[session.values[i]]
+        session.links.push(session.values[i])
+        if child.start == child.end { continue }
+        if node.start == node.end { node.start = child.start }
+        node.end = child.end
+    }
+    session.values.truncate(base)
+    session.states.truncate(base + 1)
+    session.values.push(session.nodes.len())
+    session.nodes.push(node)
+    if language.table.find(session.states[base], rule.head) is .Some(.Goto(state)) { session.states.push(state) }
+}
+
+pub fn Session.step(mut session: Session, language: Language, source: str, token: Token, mut plan: Plan) -> Action fails { Error } {
+    let budget = MAX_NODES - session.nodes.len() + 1
+    let action = try { language.plan(session.states, token.symbol, mut plan, mut budget)? } catch {
+        Exhausted {} => fail Error.limit(token.start, "parse tree exceeds 16777216 nodes")
+    }
+    let .Some(next) = action else { fail language.unexpected(session.states, source, token) }
+    if session.nodes.len() + plan.rules.len() >= MAX_NODES { fail Error.limit(token.start, "parse tree exceeds 16777216 nodes") }
+    for id in plan.rules { session.reduce(language, id, token.start) }
+    if next is .Shift(state) { session.shift(token, state) }
+    session.offset = token.end
+    next
+}
+
+pub fn Session.feed(mut session: Session, language: Language, source: str, token: Token) fails { Error } {
+    if session.closed { fail Error.invalid(session.offset, "the session is finished") }
+    if !language.is_visible(token.symbol) { fail Error.invalid(session.offset, "expected a visible token") }
+    if token.start < session.offset || token.start >= token.end || token.end > source.len()
+        || !source.is_char_boundary(token.start) || !source.is_char_boundary(token.end) {
+        fail Error.invalid(session.offset, "invalid or overlapping token span")
+    }
+    let plan = Plan {}
+    let _ = session.step(language, source, token, mut plan)?
+}
+
+pub fn Session.finish(mut session: Session, language: Language, source: str) -> Tree fails { Error } {
+    if session.closed { fail Error.invalid(session.offset, "the session is finished") }
+    let end = Token { symbol: 0, start: source.len(), end: source.len() }
+    if end.start < session.offset { fail Error.invalid(end.start, "input ends before the last token") }
+    let plan = Plan {}
+    let _ = session.step(language, source, end, mut plan)?
+    session.closed = true
+    Tree { source: source.clone(), nodes: std.mem.take(mut session.nodes), links: std.mem.take(mut session.links) }
+}
+
+pub fn Language.parse_tokens(language: Language, source: str, tokens: Vec<Token>) -> Tree fails { Error } {
+    let session = Session {}
+    let plan = Plan {}
+    for token in tokens { let _ = session.step(language, source, token, mut plan)? }
+    session.finish(language, source)?
+}
+
+pub fn Language.parse(language: Language, source: str) -> Tree fails { Error } {
+    language.parse_tokens(source, language.tokenize(source)?)?.splice(language)
+}
+
+@derive(Eq, std.Json)
+pub struct Edit {
+    pub start: u64
+    pub end: u64
+    pub text: str
+}
+
+pub fn Edit.fits(edit: Edit, source: str) -> bool {
+    edit.start <= edit.end && edit.end <= source.len()
+        && source.is_char_boundary(edit.start) && source.is_char_boundary(edit.end)
+}
+
+pub fn apply_edits(source: str, move edits: Vec<Edit>) -> str fails { Error } {
+    edits.sort_by_key { edit => edit.start }
+    let out = ""
+    let at: u64 = 0
+    let previous: Option<u64> = .None
+    for edit in edits {
+        if !edit.fits(source) { fail Error.invalid(0, "invalid input byte range") }
+        if edit.start < at || previous == .Some(edit.start) { fail Error.invalid(edit.start, "overlapping or coincident replacements") }
+        out.push(source[at..edit.start])
+        out.push(edit.text)
+        at = edit.end
+        previous = .Some(edit.start)
+    }
+    out.push(source[at..])
+    if out.len() > MAX_INPUT { fail Error.limit(0, "rewritten input exceeds 64 MiB") }
+    out
+}
+
+@derive(Copy, Eq)
+pub struct Link {
+    pub parent: Option<u64> = .None
+    pub ordinal: u64 = 0
+    pub depth: u64 = 0
+    pub first: u64
+    pub last: u64
+}
+
+@derive(Eq)
+pub struct Syntax {
+    pub tree: Tree
+    pub tokens: Vec<Token>
+    pub leaves: Vec<Option<u64>>
+    pub links: Vec<Link>
+}
+
+pub fn Syntax.of(move tree: Tree, move tokens: Vec<Token>) -> Syntax fails { Error } {
+    let leaves: Vec<Option<u64>> = Vec.filled(tokens.len(), .None)
+    let links: Vec<Link> = []
+    let next: u64 = 0
+    for id in 0..tree.nodes.len() {
+        let node = tree.nodes[id]
+        let link = Link { first: next, last: next }
+        if node.start == node.end || node.rule == 0 {
+            while next < tokens.len() && tokens[next].start < node.start { next += 1 }
+            link = Link { first: next, last: next }
+        }
+        if node.rule == 0 {
+            let token = Token { symbol: node.symbol, start: node.start, end: node.end }
+            if next == tokens.len() || tokens[next] != token { fail Error.invalid(node.start, "tokens and parse tree disagree") }
+            leaves[next] = .Some(id)
+            next += 1
+            link.last = next
+        }
+        let empty = true
+        for ordinal in 0..node.count {
+            let child = tree.links[node.first + ordinal]
+            links[child].parent = .Some(id)
+            links[child].ordinal = ordinal
+            if links[child].first == links[child].last { continue }
+            if empty { link.first = links[child].first }
+            link.last = links[child].last
+            empty = false
+        }
+        links.push(link)
+    }
+    for back in 1..=links.len() {
+        let id = links.len() - back
+        if links[id].parent is .Some(parent) { links[id].depth = links[parent].depth + 1 }
+    }
+    Syntax { tree, tokens, leaves, links }
+}
+
+pub fn Language.syntax(language: Language, source: str) -> Syntax fails { Error } {
+    let tokens = language.scan(source)?
+    let visible = [token for token in tokens if language.is_visible(token.symbol)]
+    let tree = language.parse_tokens(source, visible)?.splice(language)
+    Syntax.of(tree, tokens)?
+}
+
+pub fn Syntax.token_text(syntax: Syntax, index: u64) -> str {
+    let token = syntax.tokens[index]
+    syntax.tree.source[token.start..token.end].clone()
+}
+
+fn Syntax.token_at(syntax: Syntax, offset: u64) -> u64 { std.slice.partition_point(syntax.tokens) { token => token.end <= offset } }
+
+fn Syntax.common(syntax: Syntax, left: u64, right: u64) -> u64 {
+    let a = left
+    let b = right
+    while a != b {
+        let deeper = if syntax.links[a].depth >= syntax.links[b].depth { a } else { b }
+        let parent = syntax.links[deeper].parent ?? return syntax.tree.root()
+        if deeper == a { a = parent } else { b = parent }
+    }
+    a
+}
+
+pub fn Syntax.node_at(syntax: Syntax, offset: u64) -> u64 fails { Error } {
+    let source = syntax.tree.source
+    if offset > source.len() || !source.is_char_boundary(offset) {
+        fail Error.invalid(0, "expected a UTF-8 byte boundary inside input")
+    }
+    let index = syntax.token_at(offset)
+    let root = syntax.tree.root()
+    if index == syntax.tokens.len() { return root }
+    if syntax.leaves[index] is .Some(leaf) { return leaf }
+    let before: Option<u64> = .None
+    for i in 0..index { if syntax.leaves[i].is_some() { before = syntax.leaves[i] } }
+    let after: Option<u64> = .None
+    for i in index..syntax.tokens.len() {
+        if syntax.leaves[i].is_some() {
+            after = syntax.leaves[i]
+            break
+        }
+    }
+    match (before, after) {
+        (.Some(left), .Some(right)) => syntax.common(left, right)
+        _ => root
+    }
+}
+
+pub fn Syntax.path(syntax: Syntax, node: u64) -> Vec<u64> {
+    let path: Vec<u64> = [node]
+    let current = node
+    while syntax.links[current].parent is .Some(parent) {
+        path.push(parent)
+        current = parent
+    }
+    path
+}
+
+const MAX_STEPS: u64 = 64
+const MAX_SELECTED: u64 = 4096
+const MAX_VISITS: u64 = 4194304
+
+@derive(Eq)
+enum Kind { Any, Leaf, Branch, Label(str), Symbol(str) }
+
+struct Step {
+    kind: Kind
+    ordinal: Option<u64> = .None
+    below: bool
+}
+
+pub struct Selector {
+    rooted: bool
+    steps: Vec<Step> = []
+}
+
+fn Step.parse(text: str, at: u64, below: bool) -> Step fails { Error } {
+    let name = text.clone()
+    let ordinal: Option<u64> = .None
+    if text.ends_with("]") {
+        let open = text.find("[") ?? fail Error.invalid(at, "missing selector bracket")
+        let digits = text[open + 1..text.len() - 1].clone()
+        if digits == "" { fail Error.invalid(at, "empty child ordinal") }
+        ordinal = .Some(digits.parse_u64() ?? fail Error.invalid(at, "invalid child ordinal"))
+        name = text[..open].clone()
+    }
+    let kind: Kind = match name {
+        "*" => .Any
+        ":leaf" => .Leaf
+        ":branch" => .Branch
+        _ => {
+            let word = name.strip_prefix("@") ?? name.clone()
+            let valid = word != "" && !std.text.is_ascii_digit(word.byte(0))
+            if !valid { fail Error.invalid(at, "expected a symbol, @label, :leaf, :branch or *") }
+            let end = word.skip_bytes(0) { byte => std.text.is_ascii_alnum(byte) || byte == '_' }
+            if end != word.len() { fail Error.invalid(at + name.len() - word.len() + end, "invalid selector name") }
+            if name.starts_with("@") { .Label(word) } else { .Symbol(word) }
+        }
+    }
+    Step { kind, ordinal, below }
+}
+
+pub fn Selector.parse(path: str) -> Selector fails { Error } {
+    let selector = Selector { rooted: path.starts_with("/") && !path.starts_with("//") }
+    let at: u64 = 0
+    loop {
+        let below = path[at..].starts_with("//")
+        if below { at += 2 } else if path[at..].starts_with("/") { at += 1 }
+        let end = path.find_from("/", at) ?? path.len()
+        if end == at { fail Error.invalid(at, "missing selector step") }
+        if selector.steps.len() >= MAX_STEPS { fail Error.limit(at, "selector exceeds 64 steps") }
+        selector.steps.push(Step.parse(path[at..end].clone(), at, below)?)
+        at = end
+        if at == path.len() { break }
+    }
+    selector
+}
+
+fn Step.accepts(step: Step, language: Language, node: Node, link: Link) -> bool {
+    if step.ordinal is .Some(ordinal) && ordinal != link.ordinal { return false }
+    match step.kind {
+        .Any => true
+        .Leaf => node.rule == 0
+        .Branch => node.rule != 0
+        .Label(label) => language.rules[node.rule].label == label
+        .Symbol(name) => language.symbols[node.symbol] == name
+    }
+}
+
+@derive(Copy)
+struct Visit {
+    id: u64
+    parent: u64 = 0
+    ancestors: u64 = 0
+}
+
+pub fn Syntax.select(syntax: Syntax, language: Language, selector: Selector) -> Vec<u64> fails { Error } {
+    let count = selector.steps.len()
+    if count * syntax.links.len() > MAX_VISITS { fail Error.limit(0, "selector traversal budget exceeded") }
+    let selected: Vec<u64> = []
+    let stack: Vec<Visit> = [Visit { id: syntax.tree.root() }]
+    while stack.try_pop() is .Some(visit) {
+        let node = syntax.tree.nodes[visit.id]
+        let here: u64 = 0
+        for i in 0..count {
+            let step = selector.steps[i]
+            let reached = if i == 0 { !selector.rooted || visit.id == syntax.tree.root() } else {
+                (if step.below { visit.ancestors } else { visit.parent }) & (1u64 << (i - 1)) != 0
+            }
+            if reached && step.accepts(language, node, syntax.links[visit.id]) { here |= 1u64 << i }
+        }
+        if here & (1u64 << (count - 1)) != 0 {
+            if selected.len() >= MAX_SELECTED { fail Error.limit(node.start, "too many selector results") }
+            selected.push(visit.id)
+        }
+        for back in 1..=node.count {
+            let child = syntax.tree.links[node.first + node.count - back]
+            stack.push(Visit { id: child, parent: here, ancestors: visit.ancestors | here })
+        }
+    }
+    selected
+}
+
+@derive(Eq, std.Json)
+pub struct Replacement {
+    pub node: u64
+    pub start: u64
+    pub expected: str
+    pub replacement: str
+}
+
+pub fn Syntax.replace(syntax: Syntax, node: u64, replacement: str) -> Replacement {
+    Replacement {
+        node, start: syntax.tree.nodes[node].start
+        expected: syntax.tree.text(node), replacement: replacement.clone()
+    }
+}
+
+pub fn Syntax.rewrite(syntax: Syntax, language: Language, replacements: Vec<Replacement>) -> Syntax fails { Error } {
+    let edits: Vec<Edit> = []
+    for change in replacements {
+        if change.node >= syntax.tree.nodes.len() { fail Error.invalid(0, "missing node ${change.node}") }
+        let node = syntax.tree.nodes[change.node]
+        if node.start != change.start || syntax.tree.text(change.node) != change.expected {
+            fail Error.invalid(node.start, "stale edit for node ${change.node}")
+        }
+        edits.push(Edit { start: node.start, end: node.end, text: change.replacement.clone() })
+    }
+    let source = apply_edits(syntax.tree.source, edits)?
+    try { language.syntax(source)? } catch {
+        Error { at, reason } => fail Error.invalid(0, "invalid rewrite at output byte $at: ${Error { at, reason }.message()}")
+    }
+}

@@ -1,0 +1,1 @@
+Package { name: "jsonc", entry: "jsonc.main" }

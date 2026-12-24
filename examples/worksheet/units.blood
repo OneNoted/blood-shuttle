@@ -1,0 +1,73 @@
+namespace worksheet
+
+struct Unit {
+    symbol: str
+    scale: f64
+    powers: [i64; 7]
+}
+
+const SCALABLE: [Unit; 21] = [
+    Unit { symbol: "m", scale: 1.0, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "g", scale: 0.001, powers: [0, 1, 0, 0, 0, 0, 0] }
+    Unit { symbol: "s", scale: 1.0, powers: [0, 0, 1, 0, 0, 0, 0] }
+    Unit { symbol: "A", scale: 1.0, powers: [0, 0, 0, 1, 0, 0, 0] }
+    Unit { symbol: "K", scale: 1.0, powers: [0, 0, 0, 0, 1, 0, 0] }
+    Unit { symbol: "mol", scale: 1.0, powers: [0, 0, 0, 0, 0, 1, 0] }
+    Unit { symbol: "cd", scale: 1.0, powers: [0, 0, 0, 0, 0, 0, 1] }
+    Unit { symbol: "Hz", scale: 1.0, powers: [0, 0, -1, 0, 0, 0, 0] }
+    Unit { symbol: "N", scale: 1.0, powers: [1, 1, -2, 0, 0, 0, 0] }
+    Unit { symbol: "Pa", scale: 1.0, powers: [-1, 1, -2, 0, 0, 0, 0] }
+    Unit { symbol: "J", scale: 1.0, powers: [2, 1, -2, 0, 0, 0, 0] }
+    Unit { symbol: "W", scale: 1.0, powers: [2, 1, -3, 0, 0, 0, 0] }
+    Unit { symbol: "Wh", scale: 3600.0, powers: [2, 1, -2, 0, 0, 0, 0] }
+    Unit { symbol: "V", scale: 1.0, powers: [2, 1, -3, -1, 0, 0, 0] }
+    Unit { symbol: "C", scale: 1.0, powers: [0, 0, 1, 1, 0, 0, 0] }
+    Unit { symbol: "Ah", scale: 3600.0, powers: [0, 0, 1, 1, 0, 0, 0] }
+    Unit { symbol: "ohm", scale: 1.0, powers: [2, 1, -3, -2, 0, 0, 0] }
+    Unit { symbol: "F", scale: 1.0, powers: [-2, -1, 4, 2, 0, 0, 0] }
+    Unit { symbol: "H", scale: 1.0, powers: [2, 1, -2, -2, 0, 0, 0] }
+    Unit { symbol: "L", scale: 0.001, powers: [3, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "bar", scale: 100000.0, powers: [-1, 1, -2, 0, 0, 0, 0] }
+]
+
+const FIXED: [Unit; 18] = [
+    Unit { symbol: "one", scale: 1.0, powers: [0, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "pct", scale: 0.01, powers: [0, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "ppm", scale: 1e-6, powers: [0, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "min", scale: 60.0, powers: [0, 0, 1, 0, 0, 0, 0] }
+    Unit { symbol: "h", scale: 3600.0, powers: [0, 0, 1, 0, 0, 0, 0] }
+    Unit { symbol: "day", scale: 86400.0, powers: [0, 0, 1, 0, 0, 0, 0] }
+    Unit { symbol: "week", scale: 604800.0, powers: [0, 0, 1, 0, 0, 0, 0] }
+    Unit { symbol: "in", scale: 0.0254, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "ft", scale: 0.3048, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "yd", scale: 0.9144, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "mi", scale: 1609.344, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "nmi", scale: 1852.0, powers: [1, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "mph", scale: 0.44704, powers: [1, 0, -1, 0, 0, 0, 0] }
+    Unit { symbol: "kn", scale: 1852.0 / 3600.0, powers: [1, 0, -1, 0, 0, 0, 0] }
+    Unit { symbol: "lb", scale: 0.45359237, powers: [0, 1, 0, 0, 0, 0, 0] }
+    Unit { symbol: "oz", scale: 0.45359237 / 16.0, powers: [0, 1, 0, 0, 0, 0, 0] }
+    Unit { symbol: "galUS", scale: 0.003785411784, powers: [3, 0, 0, 0, 0, 0, 0] }
+    Unit { symbol: "atm", scale: 101325.0, powers: [-1, 1, -2, 0, 0, 0, 0] }
+]
+
+const PREFIXES: [(str, f64); 24] = [
+    ("da", 1e1), ("Q", 1e30), ("R", 1e27), ("Y", 1e24), ("Z", 1e21), ("E", 1e18), ("P", 1e15), ("T", 1e12), ("G", 1e9), ("M", 1e6)
+    ("k", 1e3), ("h", 1e2), ("d", 1e-1), ("c", 1e-2), ("m", 1e-3), ("u", 1e-6), ("n", 1e-9), ("p", 1e-12), ("f", 1e-15), ("a", 1e-18)
+    ("z", 1e-21), ("y", 1e-24), ("r", 1e-27), ("q", 1e-30)
+]
+
+fn find(units: [Unit], symbol: str) -> Option<Quantity> {
+    for unit in units { if unit.symbol == symbol { return .Some(Quantity { value: unit.scale, powers: unit.powers }) } }
+    .None
+}
+
+pub fn standard_unit(symbol: str) -> Option<Quantity> {
+    if find(FIXED, symbol) is .Some(fixed) { return .Some(fixed) }
+    if find(SCALABLE, symbol) is .Some(plain) { return .Some(plain) }
+    for (prefix, factor) in PREFIXES {
+        let rest = symbol.strip_prefix(prefix) ?? continue
+        if find(SCALABLE, rest) is .Some(base) { return .Some(Quantity { value: base.value * factor, ..base }) }
+    }
+    .None
+}

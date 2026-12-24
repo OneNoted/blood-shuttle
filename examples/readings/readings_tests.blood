@@ -1,0 +1,16 @@
+namespace readings
+
+const SENTENCE: str = "I saw the guide with the telescope near the station"
+
+test "Costs decide which reading of the sentence comes first" {
+    let verb = interpretations(SENTENCE, [readings.syntax.Penalty { label: "nounAttachment", cost: 3 }])?
+    let noun = interpretations(SENTENCE, [readings.syntax.Penalty { label: "verbAttachment", cost: 3 }])?
+    assert verb.len() == 5 && verb[0].cost == 0 && verb[0].verbs == 2 && verb[4].nouns == 2
+    assert noun[0].cost == 0 && noun[0].nouns == 2 && noun[4].cost == 6
+    assert verb[0].text == "I [[[saw the guide] [with the telescope]] [near the station]]"
+}
+
+test "A sentence without attachments has one reading" {
+    assert interpretations("I saw the guide", [])? == [Interpretation { cost: 0, text: "I [saw the guide]" }]
+    assert (try interpretations("I saw", [])).is_err()
+}
