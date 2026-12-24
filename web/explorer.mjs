@@ -18,7 +18,7 @@ const choice = (title,index) => new Option(title,String(index))
 const utf = new TextEncoder()
 const decode = new TextDecoder("utf-8",{ignoreBOM:true})
 const names = {shift:"Shift",reduce:"Reduce",accept:"Accept",error:"Error",start:"Start"}
-let entry, bundle, g, result, raw, timer, pending, selected, focusedOffset
+let entry, g, result, raw, timer, pending, selected, focusedOffset
 let tab = "tree", cursor = 0, pageState = 0, zoom = 0
 
 function failure(error) {
@@ -57,7 +57,7 @@ function selectNode(id,node) {
     const range = node.start+"–"+node.end
     const description = node.rule ? production(node.rule) : node.symbol+" = "+JSON.stringify(node.text)
     ui.details.replaceChildren($("span",range),$("code",description))
-    const offset = node.rule ? g.rules[node.rule].at : g.token_offsets[result.steps[id].lookahead]
+    const offset = node.rule ? g.rules[node.rule].at : g.places[result.steps[id].lookahead]
     ui.details.append(control("Show rule",()=>goSource(offset)))
     markToken(node.start)
 }
@@ -105,8 +105,7 @@ function status() {
     }
     const before = decode.decode(raw.subarray(0,issue.at)).split("\n")
     const where = "Line "+before.length+", column "+(Array.from(before.at(-1)).length+1)
-    const label = issue.status===13?"Unexpected "+symbolName(issue.symbol):
-        issue.status===12?"Unclosed "+g.modes[issue.mode]+" mode":issue.message
+    const label = shorten(issue.message.split(", expected ")[0],80)
     ui.status.replaceChildren($("strong","!"),$("b",label),control(where,()=>{
         const token = result.tokens.find(t=>t.start===issue.at)
         locateRange(issue.at,token?.end ?? issue.at)
@@ -114,7 +113,7 @@ function status() {
     if (result.expected.length) {
         ui.hints.append("Expected ")
         for (const id of result.expected.slice(0,14)) {
-            const insert = g.spellings[id]
+            const insert = g.samples[id]
             const button = control(symbolName(id),()=>{
                 locateRange(issue.at,issue.at)
                 ui.input.setRangeText(insert,ui.input.selectionStart,ui.input.selectionStart,"end")
@@ -137,7 +136,7 @@ function analyze() {
     ui.lines.textContent=Array.from({length:raw.length>32768?1:source.split("\n").length},(_,i)=>i+1).join("\n")
     ui.lines.scrollTop=ui.input.scrollTop
     try {
-        result = raw.length>32768 ? {tokens:[],steps:[],expected:[],accepted:false,error:{at:0,message:"Input exceeds 32 KiB"}} : engine.parse(ui.input.value)
+        result = raw.length>32768 ? {tokens:[],steps:[],expected:[],accepted:false,error:{at:0,message:"Input exceeds 32 KiB"}} : engine.parse(g,ui.input.value)
         status()
         tokenTable()
         ui.timeline.max = result.steps.length
@@ -174,7 +173,7 @@ function treeView() {
         fitCanvas(300,100)
         return
     }
-    const {roots,nodes,parents} = engine.forest(cursor)
+    const {roots,nodes,parents} = engine.forest(result,cursor)
     const synthetic = roots.length!==1
     if (synthetic) {
         nodes.push({label:"Stack",symbol:roots.length+" roots",rule:0})
@@ -191,7 +190,7 @@ function treeView() {
         const [title,subtitle] = labels[i]
         return Math.max(50,Math.round(title.length*8.6+22),Math.round(subtitle.length*7+18))
     })
-    const layout = engine.layout(parents,widths,14)
+    const layout = engine.arrange(parents,widths,14)
     const height=layout.depth*84+46
     const w=layout.width
     const ns="http://www.w3.org/2000/svg"
@@ -201,12 +200,12 @@ function treeView() {
     const path=document.createElementNS(ns,"path")
     const lines=[]
     const buttons=document.createDocumentFragment()
-    for (const [i,position] of layout.nodes.entries()) {
+    for (const [i,position] of layout.boxes.entries()) {
         if (!widths[i]) continue
         const node=nodes[i], [a,b]=labels[i]
         const x=position.x, y=84*position.level
-        if (position.parent!==nodes.length) {
-            const p=layout.nodes[position.parent]
+        if (position.parent!==null) {
+            const p=layout.boxes[position.parent]
             const x1=p.x+widths[position.parent]/2
             const x2=x+widths[i]/2
             const y1=p.level*84+46
@@ -231,17 +230,17 @@ function treeView() {
     layer.style.width=w+"px"
     layer.append(svg,buttons)
     fitCanvas(w,height)
-    ui.details.append($("span",layout.count+" displayed · Select a node to locate its input and rule"))
+    ui.details.append($("span",widths.filter(Boolean).length+" displayed · Select a node to locate its input and rule"))
     if (selected>=0 && nodes[selected] && selected<parents.length-Number(synthetic)) {
         const node=nodes[selected]
         ui.details.replaceChildren($("code",node.rule?production(node.rule):node.symbol+" = "+JSON.stringify(node.text)),
-            control("Show rule",()=>goSource(node.rule?g.rules[node.rule].at:g.token_offsets[result.steps[selected].lookahead])))
+            control("Show rule",()=>goSource(node.rule?g.rules[node.rule].at:g.places[result.steps[selected].lookahead])))
     }
 }
 function describe(step) {
     if (step.operation==="reduce") return production(step.rule)
-    if (step.operation==="shift") return symbolName(step.lookahead)+"  "+JSON.stringify(shorten(result.tokens[step.slot].text))
-    return "Complete "+symbolName(g.image[7])
+    if (step.operation==="shift") return symbolName(step.lookahead)+"  "+JSON.stringify(shorten(result.tokens[step.token].text))
+    return "Complete "+symbolName(g.start)
 }
 
 function traceView() {
@@ -269,17 +268,13 @@ function openState(id) {
 
 function stateView() {
     ui.states.replaceChildren()
-    if (!bundle.states) {
-        ui.states.append($("p","Use an explore bundle for item sets and transitions.","message"))
-        return
-    }
-    const row=bundle.states[pageState]
+    const row=g.states[pageState]
     const selector=$("select")
     selector.setAttribute("aria-label","Inspect state")
-    for (let i=0;i<bundle.states.length;i++) selector.append(choice("State "+i,i))
+    for (let i=0;i<g.states.length;i++) selector.append(choice("State "+i,i))
     selector.value=pageState
     selector.onchange=()=>openState(+selector.value)
-    ui.states.append(selector,$("span",g.algorithm.toUpperCase()+" · "+bundle.states.length+" states","muted"))
+    ui.states.append(selector,$("span",g.algorithm.toUpperCase()+" · "+g.states.length+" states","muted"))
     if (pageState) {
         const origin=$("p","Reached from ","item")
         origin.append(control("State "+row.parent,()=>openState(row.parent))," on "+symbolName(row.via))
@@ -302,9 +297,17 @@ function stateView() {
     ui.states.scrollTop=0
 }
 
+function declaration(offset) {
+    if (offset===undefined) return null
+    const bytes=utf.encode(g.source)
+    const from=bytes.lastIndexOf(10,offset-1)+1
+    const to=bytes.indexOf(10,offset)
+    return {start:from,end:to<0?bytes.length:to}
+}
+
 function sourceView() {
     const bytes=utf.encode(g.source)
-    const target=bundle.definitions?.find(x=>x.start<=focusedOffset && x.end>focusedOffset)
+    const target=declaration(focusedOffset)
     const pre=$("pre")
     if (target) {
         pre.append(decode.decode(bytes.subarray(0,target.start)),
@@ -312,12 +315,11 @@ function sourceView() {
             decode.decode(bytes.subarray(target.end)))
     } else pre.textContent=g.source
     ui.source.replaceChildren(pre)
-    if (bundle.starters?.examples.length) {
-        const samples=bundle.starters
+    if (g.examples.length) {
         ui.source.append($("h3","Try a production"))
-        const reach=samples.covered+" of "+(g.rules.length-1)+" rules covered"
-        ui.source.append($("p",reach+(samples.limited?" · partial sample set":""),"muted"))
-        for (const [i,sample] of samples.examples.entries()) {
+        const reach=g.covered+" of "+(g.rules.length-1)+" rules covered"
+        ui.source.append($("p",reach,"muted"))
+        for (const [i,sample] of g.examples.entries()) {
             ui.source.append(control(shorten(sample.title,42),()=>{
                 ui.example.value=entry.examples.length+i
                 applyExample(sample)
@@ -325,9 +327,9 @@ function sourceView() {
             }))
         }
     }
-    if (bundle.relations?.length) {
+    if (g.relations.length) {
         ui.source.append($("h3","Nonterminals"))
-        for (const r of bundle.relations.slice(0,100)) {
+        for (const r of g.relations.slice(0,100)) {
             const row=$("div",symbolName(r.symbol)+(r.nullable?" · nullable":""),"item")
             const format=list=>list.slice(0,30).map(symbolName).join(", ")+(list.length>30?" …":"")
             row.append($("div","First  "+format(r.first),"muted"),$("div","Follow  "+format(r.follow),"muted"))
@@ -395,7 +397,7 @@ function play() {
 
 function setExample(i) {
     ui.example.value=i
-    const sample=entry.examples[i] ?? bundle.starters.examples[i-entry.examples.length]
+    const sample=entry.examples[i] ?? g.examples[i-entry.examples.length]
     applyExample(sample)
 }
 
@@ -407,48 +409,28 @@ function applyExample(sample) {
     analyze()
 }
 
+function compile(source) {
+    const grammar=engine.describe(source)
+    if (grammar.error) {
+        const lines=decode.decode(utf.encode(source).subarray(0,grammar.error.at)).split("\n")
+        throw Error("Line "+lines.length+": "+grammar.error.message)
+    }
+    if (grammar.conflicts.length) throw Error(grammar.conflicts[0])
+    return grammar
+}
+
 function switchLanguage(index) {
-    const language=library[index]
-    const candidate=language.bundle
-    try { engine.load(candidate.grammar) }
-    catch (error) { if (g) engine.load(g); throw error }
-    entry=language
-    bundle=candidate
-    g=bundle.grammar
+    g=compile(library[index].grammar)
+    entry=library[index]
     ui.grammar.value=index
     ui.example.replaceChildren(...entry.examples.map((e,i)=>choice(e.title,i)))
-    const starters=bundle.starters?.examples || []
-    if (starters.length) {
+    if (g.examples.length) {
         const group=$("optgroup")
         group.label="Verified productions"
-        for (const [i,item] of starters.entries()) group.append(choice(shorten(item.title,42),entry.examples.length+i))
+        for (const [i,item] of g.examples.entries()) group.append(choice(shorten(item.title,42),entry.examples.length+i))
         ui.example.append(group)
     }
     setExample(0)
-}
-
-function openBundle(payload) {
-    const image=payload?.grammar ?? payload
-    if (!["slr","lr1","lalr"].includes(image?.algorithm)) throw Error("Unsupported parser strategy")
-    if (payload?.image) return {grammar:payload}
-    const {grammar,states,definitions,relations,starters}=payload
-    if (starters!==undefined && (!Array.isArray(starters?.examples) || starters.examples.length>24 ||
-        !Number.isInteger(starters.covered) || !starters.examples.every(item=>typeof item.title==="string" &&
-        typeof item.text==="string" && item.text.length<=32768))) throw Error("Invalid starter examples")
-    if (!grammar?.image || !Array.isArray(states) || states.length!==grammar.image[6] || states.length>4096 ||
-        !Array.isArray(definitions) || !Array.isArray(relations)) throw Error("Expected an explore or web grammar bundle")
-    const index=(id,n)=>Number.isInteger(id) && id>=0 && id<n
-    const symbol=id=>index(id,grammar.symbols.length)
-    const list=xs=>Array.isArray(xs) && xs.every(symbol)
-    for (const row of states) {
-        if (!index(row.parent,states.length) || !symbol(row.via) ||
-            !row.actions.every(a=>symbol(a.symbol) && ["shift","accept","reduce","goto"].includes(a.operation) &&
-            index(a.target,a.operation==="reduce"?grammar.rules.length:states.length)) ||
-            !row.items.every(item=>index(item.rule,grammar.rules.length) && list(item.lookahead))) throw Error("Invalid inspector row")
-    }
-    if (!relations.every(r=>symbol(r.symbol) && list(r.first) && list(r.follow)) ||
-        !definitions.every(d=>index(d.start,4194305) && index(d.end,4194305))) throw Error("Invalid grammar metadata")
-    return payload
 }
 
 ui.grammar.onchange=()=>switchLanguage(+ui.grammar.value)
@@ -498,11 +480,10 @@ ui.file.onchange=async()=>{
     if (!file) return
     ui.file.value=""
     try {
-        if (file.size>8388608) throw Error("Bundles must fit in 8 MiB")
-        const candidate=openBundle(JSON.parse(await file.text()))
-        const examples=candidate.starters?.examples.length ? [] : [{title:"Empty",text:""}]
-        const item={title:shorten(file.name),examples,bundle:candidate}
-        if (library.length>=24) throw Error("Reload to open more bundles")
+        if (file.size>1048576) throw Error("Grammars must fit in 1 MiB")
+        const grammar=await file.text()
+        const examples=compile(grammar).examples.length ? [] : [{title:"Empty",text:""}]
+        const item={title:shorten(file.name),examples,grammar}
         const index=library.length
         library.push(item)
         ui.grammar.append(choice(item.title,index))

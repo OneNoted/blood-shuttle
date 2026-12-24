@@ -21,8 +21,8 @@
     <div class="loaders">
         <label for="grammar">Grammar</label>
         <select id="grammar"></select>
-        <button id="open" class="outlined">Open bundle</button>
-        <input hidden type="file" id="file" accept=".json,application/json">
+        <button id="open" class="outlined">Open grammar</button>
+        <input hidden type="file" id="file" accept=".shuttle,text/plain">
         <button id="help" class="round" aria-label="Help">?</button>
     </div>
 </header>
@@ -101,8 +101,7 @@
     <p>Choose a token or a tree node to locate its text. Step through the trace to see shifts put tokens on the stack and reductions combine them. Use the arrow keys while the diagram has focus.</p>
     <p>States shows the items and decisions behind a step. Grammar lists the source and the first and following terminals for each nonterminal.</p>
     <h3>Bring your own language</h3>
-    <p>Export an explorer bundle from the Shuttle package, then select Open bundle.</p>
-    <code>mise run run -- explore my.shuttle &gt; my.json</code>
+    <p>Write a grammar in a .shuttle file, then select Open grammar. Shuttle compiles it in this page.</p>
     <p id="limits">Live input is limited to 32 KiB. Large trees can still be inspected in the trace and exported as JSON.</p>
 </dialog>
 <dialog id="alert"><form method="dialog"><button class="round">×</button></form><h2>Unable to load</h2><p></p></dialog>
