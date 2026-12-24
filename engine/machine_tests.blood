@@ -1,0 +1,184 @@
+namespace shuttle
+
+fn joined(heads: Vec<str>, tails: Vec<str>, longest: u64) -> Vec<str> {
+    let texts: Vec<str> = []
+    for head in heads {
+        for tail in tails {
+            if head.len() + tail.len() <= longest { texts.push("$head$tail") }
+        }
+    }
+    texts
+}
+
+fn words(letters: Vec<str>, longest: u64) -> Vec<str> {
+    let layer: Vec<str> = [""]
+    let all: Vec<str> = [""]
+    for _ in 0..longest {
+        layer = joined(layer, letters, longest)
+        for word in layer { all.push(word.clone()) }
+    }
+    all
+}
+
+struct Body { symbols: Vec<str> }
+
+fn random_rules(mut rng: std.rand.Rng) -> Vec<Vec<Body>> {
+    let names = ["a", "b", "s", "t", "u"]
+    let rules: Vec<Vec<Body>> = []
+    for _ in 0..3 {
+        rules.push([Body { symbols: [names[rng.below(5)].clone() for _ in 0..rng.below(4)] } for _ in 0..rng.range_u64(1, 4)])
+    }
+    rules
+}
+
+fn Body.spelled(body: Body) -> str {
+    if body.symbols.is_empty() { return "%empty" }
+    std.text.join([if "stu".contains(symbol) { symbol.clone() } else { "\"$symbol\"" } for symbol in body.symbols], " ")
+}
+
+fn written(rules: Vec<Vec<Body>>, parser: str) -> str {
+    let texts = [std.text.join([body.spelled() for body in bodies], " | ") for bodies in rules]
+    "%parser $parser; s: ${texts[0]}; t: ${texts[1]}; u: ${texts[2]};"
+}
+
+fn derived(rules: Vec<Vec<Body>>, longest: u64) -> std.Set<str> {
+    let known: Vec<std.Set<str>> = [std.Set.new() for _ in rules]
+    let grown = true
+    while grown {
+        grown = false
+        for i in 0..rules.len() {
+            for body in rules[i] {
+                let texts: Vec<str> = [""]
+                for symbol in body.symbols {
+                    let tails: Vec<str> = if (try "stu".find(symbol)) is .Ok(rule) { known[rule].items() } else { [symbol.clone()] }
+                    texts = joined(texts, tails, longest)
+                }
+                for text in texts { grown = known[i].insert(text.clone()) || grown }
+            }
+        }
+    }
+    known[0].clone()
+}
+
+test "Random grammars accept exactly the sentences that can be derived" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let compiled: u64 = 0
+    for _ in 0..60 {
+        let rules = random_rules(mut rng)
+        let sentences = derived(rules, 5)
+        let general = (try shuttle.general(written(rules, "slr"))).ok() ?? continue
+        let languages = [(try shuttle.compile(written(rules, parser))).ok() for parser in ["slr", "lalr", "lr1"]]
+        assert languages[1].is_some() || languages[0].is_none()
+        assert languages[2].is_some() || languages[1].is_none()
+        for word in words(["a", "b"], 5) {
+            let expected = sentences.contains(word)
+            assert (try general.forest(word)).is_ok() == expected
+            for candidate in languages {
+                if candidate is .Some(language) {
+                    compiled += 1
+                    assert (try language.parse(word)).is_ok() == expected
+                }
+            }
+        }
+    }
+    assert compiled > 0
+}
+
+fn distance(from: str, to: str) -> u64 {
+    let row = [i for i in 0..=to.len()]
+    for i in 0..from.len() {
+        let next: Vec<u64> = [i + 1]
+        for j in 0..to.len() {
+            let replaced = row[j] + (if from.byte(i) == to.byte(j) { 0 } else { 1 })
+            next.push(std.num.min(replaced, std.num.min(row[j + 1], next[j]) + 1))
+        }
+        row = next
+    }
+    row[to.len()]
+}
+
+test "No repair is longer than the shortest way to a sentence" {
+    let language = shuttle.compile("s: \"(\" s \")\" | \"x\" s | \"x\";")?
+    let sentences = [word.clone() for word in words(["(", "x", ")"], 7) if (try language.parse(word)).is_ok()]
+    for word in words(["(", "x", ")"], 4) {
+        let nearest = 9
+        for sentence in sentences { nearest = std.num.min(nearest, distance(word, sentence)) }
+        match language.repair(word, 3)? {
+            .Valid => assert nearest == 0
+            .Found { changes, source, .. } => assert changes.len() == nearest && (try language.parse(source ?? "")).is_ok()
+            .NotFound { limited, .. } => assert nearest > 3 && !limited
+        }
+    }
+}
+
+struct Climber {
+    tokens: Vec<str>
+    at: u64 = 0
+}
+
+fn level(operator: str) -> u64 {
+    match operator {
+        "+" | "-" => 1
+        "*" | "/" => 2
+        "**" => 4
+        _ => 0
+    }
+}
+
+fn Climber.peek(climber: Climber) -> str { climber.tokens.get_cloned(climber.at) ?? "" }
+
+fn Climber.take(mut climber: Climber) -> str {
+    climber.at += 1
+    climber.tokens[climber.at - 1].clone()
+}
+
+fn Climber.read(mut climber: Climber, least: u64) -> str {
+    let left = match climber.take() {
+        "-" => "(-${climber.read(3)})"
+        "(" => {
+            let inside = climber.read(1)
+            climber.at += 1
+            inside
+        }
+        number => number
+    }
+    while level(climber.peek()) >= least {
+        let operator = climber.take()
+        let right = climber.read(level(operator) + (if operator == "**" { 0 } else { 1 }))
+        left = "($left$operator$right)"
+    }
+    left
+}
+
+fn random_expression(mut rng: std.rand.Rng, depth: u64) -> str {
+    if depth == 0 || rng.below(4) == 0 { return "${rng.below(100)}" }
+    let inner = random_expression(mut rng, depth - 1)
+    match rng.below(6) {
+        0 => "- $inner"
+        1 => "( $inner )"
+        _ => "$inner ${["+", "-", "*", "/", "**"][rng.below(5)]} ${random_expression(mut rng, depth - 1)}"
+    }
+}
+
+fn grouped(language: runtime.Language, tree: runtime.Tree, id: u64) -> str {
+    let kids = tree.children(id)
+    match language.rules[tree.nodes[id].rule].label {
+        "number" => tree.text(id)
+        "group" => grouped(language, tree, kids[1])
+        "neg" => "(-${grouped(language, tree, kids[1])})"
+        _ => "(${grouped(language, tree, kids[0])}${tree.text(kids[1])}${grouped(language, tree, kids[2])})"
+    }
+}
+
+test "Precedence groups random expressions like precedence climbing does" (seed: u64) {
+    let language = shuttle.compile("%skip S / +/; %token N /[0-9]+/; %left \"+\" \"-\"; %left \"*\" \"/\"; %precedence Unary; %right \"**\";
+        e: e \"+\" e @add | e \"-\" e @sub | e \"*\" e @mul | e \"/\" e @div | e \"**\" e @pow
+         | \"-\" e %prec Unary @neg | \"(\" e \")\" @group | N @number;")?
+    let rng = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let source = random_expression(mut rng, 5)
+        let tree = language.parse(source)?
+        let climber = Climber { tokens: source.split(" ") }
+        assert grouped(language, tree, tree.root()) == climber.read(1)
+    }
+}
