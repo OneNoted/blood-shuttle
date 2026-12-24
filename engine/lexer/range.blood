@@ -1,0 +1,46 @@
+namespace lexer
+
+pub const LAST_CHAR: u64 = 1114111
+
+@derive(Copy, Eq)
+struct Range {
+    low: u64
+    high: u64
+}
+
+fn single(code: u64) -> Vec<Range> { [Range { low: code, high: code }] }
+
+fn merge(move ranges: Vec<Range>) -> Vec<Range> {
+    ranges.sort_by_key { range => range.low }
+    let merged: Vec<Range> = []
+    for range in ranges {
+        let last = merged.len()
+        if last == 0 || range.low > merged[last - 1].high + 1 {
+            merged.push(range)
+        } else {
+            merged[last - 1].high = std.num.max(merged[last - 1].high, range.high)
+        }
+    }
+    merged
+}
+
+fn complement(ranges: Vec<Range>) -> Vec<Range> {
+    let gaps: Vec<Range> = []
+    let next: u64 = 0
+    for range in ranges {
+        if next < range.low { gaps.push(Range { low: next, high: range.low - 1 }) }
+        next = range.high + 1
+    }
+    if next <= LAST_CHAR { gaps.push(Range { low: next, high: LAST_CHAR }) }
+    gaps
+}
+
+fn shorthand(letter: u8) -> Option<Vec<Range>> {
+    let ranges: Vec<Range> = match std.text.ascii_lower(letter) {
+        'd' => [Range { low: '0', high: '9' }]
+        's' => [Range { low: 9, high: 13 }, Range { low: ' ', high: ' ' }]
+        'w' => [Range { low: '0', high: '9' }, Range { low: 'A', high: 'Z' }, Range { low: '_', high: '_' }, Range { low: 'a', high: 'z' }]
+        _ => return .None
+    }
+    .Some(if std.text.is_ascii_upper(letter) { complement(ranges) } else { ranges })
+}

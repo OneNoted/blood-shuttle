@@ -1,0 +1,74 @@
+namespace editor
+
+const TOKEN_TYPES: str = "[\"comment\",\"keyword\",\"string\",\"regexp\",\"operator\",\"variable\",\"function\",\"enumMember\",\"namespace\",\"macro\",\"method\",\"type\"]"
+
+fn Kind.color(kind: Kind) -> u64 {
+    match kind {
+        .Production => 6
+        .Token | .Skip | .Precedence => 7
+        .Mode => 8
+        .Fragment => 9
+        .Label => 10
+        .Symbol | .Literal => 5
+    }
+}
+
+struct Paint {
+    lines: runtime.Lines
+    data: Vec<u64> = []
+    last: runtime.Point = runtime.Point { line: 0, character: 0 }
+}
+
+fn Paint.add(mut paint: Paint, start: u64, end: u64, color: u64, defines: bool) fails { runtime.Error } {
+    if start == end { return }
+    let range = paint.lines.range(start, end)?
+    let same_line = range.start.line == paint.last.line
+    paint.data.push(range.start.line - paint.last.line)
+    paint.data.push(if same_line { range.start.character - paint.last.character } else { range.start.character })
+    paint.data.push(range.end.character - range.start.character)
+    paint.data.push(color)
+    paint.data.push(if defines { 3 } else { 0 })
+    paint.last = range.start
+}
+
+pub fn Index.colors(index: Index) -> Vec<u64> fails { runtime.Error } {
+    let source = index.tree.source
+    let paint = Paint { lines: runtime.Lines.of(source) }
+    let hits: Vec<Hit> = []
+    for binding in 0..index.bindings.len() {
+        for site in index.bindings[binding].sites { hits.push(Hit { binding, site }) }
+    }
+    hits.sort_by_key { hit => hit.site.start }
+    let next: u64 = 0
+    for token in notation.LANGUAGE.scan(source)? {
+        while next < hits.len() && hits[next].site.start < token.start { next += 1 }
+        let kind = notation.Symbol.of(token.symbol)
+        match kind {
+            .Space => {}
+            .Regex => {
+                let at = token.start
+                while next < hits.len() && hits[next].site.end <= token.end {
+                    paint.add(at, hits[next].site.start, 3, false)?
+                    paint.add(hits[next].site.start, hits[next].site.end, 9, false)?
+                    at = hits[next].site.end
+                    next += 1
+                }
+                paint.add(at, token.end, 3, false)?
+            }
+            .Name if next < hits.len() && hits[next].site.start == token.start => {
+                paint.add(token.start, token.end, index.bindings[hits[next].binding].kind.color(), hits[next].site.role == .Definition)?
+            }
+            _ => {
+                let color: u64 = match kind {
+                    .Comment => 0
+                    .Quoted => 2
+                    .Name => 11
+                    _ => if source.byte(token.start) == '%' { 1 } else { 4 }
+                }
+                let end = if source[token.start..token.end].ends_with("\r") { token.end - 1 } else { token.end }
+                paint.add(token.start, end, color, false)?
+            }
+        }
+    }
+    paint.data
+}

@@ -1,0 +1,60 @@
+namespace lr
+
+@derive(Copy, Eq, Hash)
+pub struct Terminals { bits: [u64; 8] = [0; 8] }
+
+pub fn Terminals.only(symbol: u64) -> Terminals {
+    let set = Terminals {}
+    set.bits[symbol / 64] = 1u64 << (symbol % 64)
+    set
+}
+
+pub fn Terminals.contains(set: Terminals, symbol: u64) -> bool { set.bits[symbol / 64] & (1u64 << (symbol % 64)) != 0 }
+
+pub fn Terminals.is_empty(set: Terminals) -> bool { set == Terminals {} }
+
+pub fn Terminals.add(mut set: Terminals, other: Terminals) -> bool {
+    let before = set
+    for i in 0..8 { set.bits[i] |= other.bits[i] }
+    set != before
+}
+
+pub fn Terminals.members(set: Terminals, limit: u64) -> Vec<u64> { [symbol for symbol in 0..limit if set.contains(symbol)] }
+
+pub fn Terminals.names(set: Terminals, grammar: grammar.Grammar) -> Vec<str> {
+    [grammar.name(symbol) for symbol in set.members(grammar.terminals)]
+}
+
+const MAX_PROPAGATION: u64 = 4194304
+
+struct Flow {
+    sets: Vec<Terminals> = []
+    edges: Vec<Vec<u64>> = []
+}
+
+fn Flow.add(mut flow: Flow, set: Terminals) -> u64 {
+    flow.sets.push(set)
+    flow.edges.push([])
+    flow.sets.len() - 1
+}
+
+fn Flow.settle(mut flow: Flow) fails { grammar.Error } {
+    let queue = [id for id in 0..flow.sets.len() if !flow.sets[id].is_empty()]
+    let queued = [!set.is_empty() for set in flow.sets]
+    let next: u64 = 0
+    let work: u64 = 0
+    while next < queue.len() {
+        let from = queue[next]
+        next += 1
+        queued[from] = false
+        let sent = flow.sets[from]
+        work += flow.edges[from].len()
+        if work > MAX_PROPAGATION { fail grammar.Error.new(0, "lookahead propagation limit exceeded") }
+        for to in flow.edges[from] {
+            if flow.sets[to].add(sent) && !queued[to] {
+                queued[to] = true
+                queue.push(to)
+            }
+        }
+    }
+}

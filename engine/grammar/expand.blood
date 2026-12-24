@@ -1,0 +1,105 @@
+namespace grammar
+
+fn quote(text: str) -> str {
+    let out = "\""
+    for char in text.chars() {
+        match char {
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            _ => out.push_char(char)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+fn Body.source(body: Body) -> str {
+    match body {
+        .Literal(text) => quote(text)
+        .Pattern(text) => "/$text/"
+    }
+}
+
+fn Turn.source(turn: Turn) -> str {
+    match turn {
+        .Stay => ""
+        .Pop => " %pop"
+        .Push(mode) => " %push ${mode.text}"
+        .Switch(mode) => " %switch ${mode.text}"
+    }
+}
+
+fn spelled_names(grammar: Grammar, spec: Spec) -> Vec<str> {
+    let taken = std.Set.new<str>()
+    for name in grammar.symbols { let _ = taken.insert(name.clone()) }
+    for level in spec.levels {
+        for operand in level.operands { let _ = taken.insert(operand.word().text.clone()) }
+    }
+    let names: Vec<str> = []
+    for id in 0..grammar.symbols.len() {
+        let name = grammar.name(id)
+        if id == 0 || id == grammar.terminals || !(name.starts_with("\"") || name.starts_with("$$")) {
+            names.push(name)
+            continue
+        }
+        let base = if id < grammar.terminals { "__literal$id" } else { "__${name[1..]}" }
+        let spelling = base.clone()
+        let suffix: u64 = 1
+        while !taken.insert(spelling.clone()) {
+            spelling = "${base}_$suffix"
+            suffix += 1
+        }
+        names.push(spelling)
+    }
+    names
+}
+
+priv fn rank_name(grammar: Grammar, spec: Spec, names: Vec<str>, operand: Operand) -> str {
+    let text = operand.word().text
+    for i in 0..spec.tokens.len() {
+        let token = spec.tokens[i]
+        let matches = match operand {
+            .Name(_) => token.name == text
+            .Literal(_) => token.mode == 0 && token.body == .Literal(text.clone())
+        }
+        if matches { return names[i + 1].clone() }
+    }
+    text.clone()
+}
+
+pub fn expand(source: str) -> str fails { Error } {
+    let spec = Spec.read(source)?
+    let grammar = Grammar.of(spec)?
+    let names = spelled_names(grammar, spec)
+    let out = "%parser ${(spec.algorithm ?? .Slr).name()};\n%start ${names[grammar.start]};\n"
+    for fragment in spec.fragments { out.push("%fragment ${fragment.name} ${fragment.body.source()};\n") }
+    let mode: u64 = 0
+    for i in 0..spec.tokens.len() {
+        let token = spec.tokens[i]
+        if token.mode != mode {
+            mode = token.mode
+            out.push("%mode ${spec.modes[mode].text};\n")
+        }
+        let directive = if token.skipped { "%skip" } else { "%token" }
+        out.push("$directive ${names[i + 1]} ${token.body.source()}${token.turn.source()};\n")
+    }
+    for level in spec.levels {
+        out.push("%${level.associativity.name()}")
+        for operand in level.operands { out.push(" ${rank_name(grammar, spec, names, operand)}") }
+        out.push(";\n")
+    }
+    for i in 1..grammar.rules.len() {
+        let rule = grammar.rules[i]
+        out.push("\n${names[rule.head]}:")
+        if rule.body.is_empty() { out.push(" %empty") }
+        for id in rule.body { out.push(" ${names[id]}") }
+        if spec.alternatives[i - 1].rank is .Some(operand) { out.push(" %prec ${rank_name(grammar, spec, names, operand)}") }
+        if rule.label != "" { out.push(" @${rule.label}") }
+        out.push(";")
+        if out.len() >= MAX_SOURCE { fail Error.new(rule.at, "expanded grammar exceeds 1 MiB") }
+    }
+    out
+}

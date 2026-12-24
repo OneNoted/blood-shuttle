@@ -1,0 +1,87 @@
+namespace emit
+
+@derive(Copy, Eq)
+struct Width {
+    low: u64
+    high: Option<u64>
+}
+
+fn body_width(g: grammar.Grammar, body: Vec<u64>, mut known: Map<u64, Width>) -> Width {
+    let total = Width { low: 0, high: .Some(0) }
+    for symbol in body {
+        let width = symbol_width(g, symbol, mut known)
+        total.low += width.low
+        total.high = match (total.high, width.high) {
+            (.Some(a), .Some(b)) => .Some(a + b)
+            _ => .None
+        }
+    }
+    total
+}
+
+fn symbol_width(g: grammar.Grammar, symbol: u64, mut known: Map<u64, Width>) -> Width {
+    if symbol < g.terminals { return Width { low: 1, high: .Some(1) } }
+    if known.lookup(symbol) is .Some(width) { return width }
+    known.insert(symbol, Width { low: 0, high: .None })
+    let merged: Option<Width> = .None
+    for rule in g.heads[symbol] {
+        let width = if g.is_spliced(rule) { body_width(g, g.rules[rule].body, mut known) } else { Width { low: 1, high: .Some(1) } }
+        let .Some(other) = merged else {
+            merged = .Some(width)
+            continue
+        }
+        merged = .Some(Width {
+            low: std.num.min(width.low, other.low)
+            high: match (width.high, other.high) {
+                (.Some(a), .Some(b)) => .Some(std.num.max(a, b))
+                _ => .None
+            }
+        })
+    }
+    let width = merged ?? Width { low: 0, high: .Some(0) }
+    known.insert(symbol, width)
+    width
+}
+
+pub struct Case {
+    pub name: str
+    pub rules: Vec<u64>
+    pub arity: Option<u64>
+}
+
+pub fn cases(g: grammar.Grammar) -> Vec<Case> {
+    let variants = Variants { taken: std.Set.new() }
+    let _ = variants.unique("Token")
+    let known: Map<u64, Width> = Map.new()
+    let places: Map<str, u64> = Map.new()
+    let cases: Vec<Case> = []
+    for id in 1..g.rules.len() {
+        if g.is_spliced(id) { continue }
+        let rule = g.rules[id]
+        let key = if rule.label == "" { "${g.symbols[rule.head]}:" } else { rule.label.clone() }
+        let width = body_width(g, rule.body, mut known)
+        let arity: Option<u64> = if width.high is .Some(high) && high == width.low { width.high } else { .None }
+        if places.lookup(key) is .Some(place) {
+            cases[place].rules.push(id)
+            if cases[place].arity != arity { cases[place].arity = .None }
+            continue
+        }
+        places.insert(key, cases.len())
+        let source = if rule.label == "" { g.symbols[rule.head] } else { rule.label }
+        cases.push(Case { name: variants.unique(variant_name(source)), rules: [id], arity })
+    }
+    cases
+}
+
+fn Case.declaration(case: Case) -> str {
+    let .Some(arity) = case.arity else { return "${case.name}([u64])" }
+    if arity == 0 { return case.name.clone() }
+    "${case.name}(${std.text.join(["u64" for _ in 0..arity], ", ")})"
+}
+
+fn Case.arm(case: Case) -> str {
+    let rules = std.text.join(["$rule" for rule in case.rules], " | ")
+    let .Some(arity) = case.arity else { return "$rules => .${case.name}(kids)" }
+    if arity == 0 { return "$rules => .${case.name}" }
+    "$rules => .${case.name}(${std.text.join(["kids[$i]" for i in 0..arity], ", ")})"
+}

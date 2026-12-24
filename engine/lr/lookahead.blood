@@ -1,0 +1,65 @@
+namespace lr
+
+fn Flow.predict(mut flow: Flow, g: grammar.Grammar, sets: Sets, items: Vec<Item>) -> u64 fails { grammar.Error } {
+    let base = flow.sets.len()
+    for _ in items { let _ = flow.add(Terminals {}) }
+    let relays: Map<u64, u64> = Map.new()
+    for i in 0..items.len() {
+        let symbol = items[i].next(g) ?? 0
+        if symbol < g.terminals { continue }
+        let relay = relays.lookup(symbol) ?? flow.sets.len()
+        if relay == flow.sets.len() {
+            let _ = flow.add(Terminals {})
+            relays.insert(symbol, relay)
+            for rule in g.heads[symbol] { flow.edges[relay].push(base + index_of(items, Item { rule })?) }
+        }
+        let body = g.rules[items[i].rule].body
+        for id in body[items[i].dot + 1..] {
+            let _ = flow.sets[relay].add(sets.first[id])
+            if !sets.nullable[id] { break }
+        } else {
+            flow.edges[base + i].push(relay)
+        }
+    }
+    base
+}
+
+fn close_lookahead(g: grammar.Grammar, sets: Sets, items: Vec<Item>, context: Context) -> Vec<Terminals> fails { grammar.Error } {
+    let flow = Flow {}
+    let _ = flow.predict(g, sets, items)?
+    for i in 0..context.kernel.len() { flow.sets[index_of(items, context.kernel[i])?] = context.lookahead[i] }
+    flow.settle()?
+    flow.sets.truncate(items.len())
+    flow.sets
+}
+
+fn Automaton.propagate(mut automaton: Automaton, g: grammar.Grammar, sets: Sets) fails { grammar.Error } {
+    let flow = Flow {}
+    let bases = [flow.predict(g, sets, state.items)? for state in automaton.states]
+    flow.sets[index_of(automaton.states[0].items, Item { rule: 0 })?] = Terminals.only(0)
+    for from in 0..automaton.states.len() {
+        let state = automaton.states[from]
+        for i in 0..state.items.len() {
+            let symbol = state.items[i].next(g) ?? continue
+            let jump = std.slice.partition_point(state.jumps) { jump => jump.symbol < symbol }
+            let to = state.jumps[jump].state
+            flow.edges[bases[from] + i].push(bases[to] + index_of(automaton.states[to].items, state.items[i].advanced())?)
+        }
+    }
+    flow.settle()?
+    for i in 0..automaton.states.len() {
+        automaton.states[i].lookahead = flow.sets.slice(bases[i], bases[i] + automaton.states[i].items.len())
+    }
+}
+
+pub fn Automaton.of(g: grammar.Grammar, sets: Sets, algorithm: grammar.Algorithm) -> Automaton fails { grammar.Error } {
+    match algorithm {
+        .Slr => Automaton.build(g, .None)?
+        .Lr1 => Automaton.build(g, .Some(sets.clone()))?
+        .Lalr => {
+            let automaton = Automaton.build(g, .None)?
+            automaton.propagate(g, sets)?
+            automaton
+        }
+    }
+}

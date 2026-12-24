@@ -1,0 +1,151 @@
+namespace runtime
+
+const GAPS: [str; 4] = ["", " ", "\n", "\t"]
+
+@derive(Copy)
+pub struct Exhausted {}
+
+@derive(Eq)
+pub struct Plan {
+    pub keep: u64 = 0
+    pub added: Vec<u64> = []
+    pub rules: Vec<u64> = []
+}
+
+pub fn Plan.top(plan: Plan, states: Vec<u64>) -> u64 {
+    if plan.added.is_empty() { states[plan.keep - 1] } else { plan.added[plan.added.len() - 1] }
+}
+
+pub fn Language.plan(language: Language, states: Vec<u64>, symbol: u64, mut plan: Plan, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    plan.keep = states.len()
+    plan.added.clear()
+    plan.rules.clear()
+    loop {
+        if budget == 0 { fail Exhausted {} }
+        budget -= 1
+        let action = language.table.find(plan.top(states), symbol)
+        let .Some(.Reduce(id)) = action else { return action }
+        let rule = language.rules[id]
+        let width = rule.body.len()
+        if width >= plan.keep + plan.added.len() { return .None }
+        let popped = std.num.min(width, plan.added.len())
+        plan.added.truncate(plan.added.len() - popped)
+        plan.keep -= width - popped
+        let .Some(.Goto(state)) = language.table.find(plan.top(states), rule.head) else { return .None }
+        plan.added.push(state)
+        plan.rules.push(id)
+    }
+}
+
+pub fn Plan.apply(plan: Plan, mut states: Vec<u64>, action: Option<Action>) {
+    states.truncate(plan.keep)
+    states.append_copy(plan.added)
+    if action is .Some(.Shift(state)) { states.push(state) }
+}
+
+pub fn Language.advance(language: Language, mut states: Vec<u64>, symbol: u64, mut budget: u64) -> Option<Action> fails { Exhausted } {
+    let plan = Plan {}
+    let action = language.plan(states, symbol, mut plan, mut budget)?
+    plan.apply(mut states, action)
+    action
+}
+
+pub fn Language.expected(language: Language, states: Vec<u64>) -> Vec<u64> fails { Exhausted } {
+    let symbols: Vec<u64> = []
+    let plan = Plan {}
+    let budget: u64 = 1048576
+    for cell in language.table.row(states[states.len() - 1]) {
+        if cell.symbol >= language.terminals.len() { break }
+        if language.plan(states, cell.symbol, mut plan, mut budget)?.is_some() { symbols.push(cell.symbol) }
+    }
+    symbols
+}
+
+pub fn Language.unexpected(language: Language, states: Vec<u64>, source: str, token: Token) -> Error {
+    let found = language.name(token.symbol)
+    if token.symbol > 0 && !found.starts_with("\"") && token.end - token.start <= 64 {
+        found.push(" ${std.json.encode(source[token.start..token.end])}")
+    }
+    let expected = try { language.expected(states)? } catch { Exhausted {} => [] }
+    let names = [language.name(symbol) for symbol in expected]
+    Error { at: token.start, reason: .Unexpected { found, state: states[states.len() - 1], expected: names } }
+}
+
+@derive(Eq)
+pub struct Session {
+    pub states: Vec<u64> = [0]
+    pub values: Vec<u64> = []
+    pub nodes: Vec<Node> = []
+    pub links: Vec<u64> = []
+    pub offset: u64 = 0
+    pub closed: bool = false
+}
+
+fn Session.shift(mut session: Session, token: Token, state: u64) {
+    session.values.push(session.nodes.len())
+    session.nodes.push(Node { symbol: token.symbol, start: token.start, end: token.end, first: session.links.len() })
+    session.states.push(state)
+}
+
+fn Session.reduce(mut session: Session, language: Language, id: u64, at: u64) {
+    let rule = language.rules[id]
+    let base = session.values.len() - rule.body.len()
+    let node = Node { symbol: rule.head, rule: id, start: at, end: at, first: session.links.len(), count: rule.body.len() }
+    for i in base..session.values.len() {
+        let child = session.nodes[session.values[i]]
+        session.links.push(session.values[i])
+        if child.start == child.end { continue }
+        if node.start == node.end { node.start = child.start }
+        node.end = child.end
+    }
+    session.values.truncate(base)
+    session.states.truncate(base + 1)
+    session.values.push(session.nodes.len())
+    session.nodes.push(node)
+    if language.table.find(session.states[base], rule.head) is .Some(.Goto(state)) { session.states.push(state) }
+}
+
+pub fn Session.step(mut session: Session, language: Language, source: str, token: Token, mut plan: Plan) -> Action fails { Error } {
+    let budget = MAX_NODES - session.nodes.len() + 1
+    let action = try { language.plan(session.states, token.symbol, mut plan, mut budget)? } catch {
+        Exhausted {} => fail Error.limit(token.start, "parse tree exceeds 16777216 nodes")
+    }
+    let .Some(next) = action else { fail language.unexpected(session.states, source, token) }
+    if session.nodes.len() + plan.rules.len() >= MAX_NODES { fail Error.limit(token.start, "parse tree exceeds 16777216 nodes") }
+    for id in plan.rules { session.reduce(language, id, token.start) }
+    if next is .Shift(state) { session.shift(token, state) }
+    session.offset = token.end
+    next
+}
+
+pub fn Session.feed(mut session: Session, language: Language, source: str, token: Token) fails { Error } {
+    if session.closed { fail Error.invalid(session.offset, "the session is finished") }
+    if !language.is_visible(token.symbol) { fail Error.invalid(session.offset, "expected a visible token") }
+    if token.start < session.offset || token.start >= token.end || token.end > source.len()
+        || !source.is_char_boundary(token.start) || !source.is_char_boundary(token.end) {
+        fail Error.invalid(session.offset, "invalid or overlapping token span")
+    }
+    let plan = Plan {}
+    let _ = session.step(language, source, token, mut plan)?
+}
+
+pub fn Session.finish(mut session: Session, language: Language, source: str) -> Tree fails { Error } {
+    if session.closed { fail Error.invalid(session.offset, "the session is finished") }
+    let end = Token { symbol: 0, start: source.len(), end: source.len() }
+    if end.start < session.offset { fail Error.invalid(end.start, "input ends before the last token") }
+    let plan = Plan {}
+    let _ = session.step(language, source, end, mut plan)?
+    session.closed = true
+    Tree { source: source.clone(), nodes: std.mem.take(mut session.nodes), links: std.mem.take(mut session.links) }
+}
+
+pub fn Language.parse_tokens(language: Language, source: str, tokens: Vec<Token>) -> Tree fails { Error } {
+    let session = Session {}
+    let plan = Plan {}
+    for token in tokens { let _ = session.step(language, source, token, mut plan)? }
+    session.finish(language, source)?
+}
+
+pub fn Language.parse(language: Language, source: str) -> Tree fails { Error } {
+    language.parse_tokens(source, language.tokenize(source)?)?.splice(language)
+}

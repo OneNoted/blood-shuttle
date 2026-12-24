@@ -1,0 +1,85 @@
+namespace runtime
+
+fn selected(syntax: Syntax, language: Language, path: str) -> Vec<str> fails { Error } {
+    [syntax.tree.text(id).to_owned() for id in syntax.select(language, Selector.parse(path)?)?]
+}
+
+test "Every byte belongs to one token, also around empty nodes" {
+    let language = shuttle.compile("%skip WS /\\s+/; %skip Note /#[^\\n]*/; s: gap \"x\" gap \"🍎\" gap; gap: %empty;")?
+    let source = " # before\r\nx  # middle\n  🍎 # end"
+    let syntax = language.syntax(source)?
+    assert std.text.join([syntax.token_text(i).to_owned() for i in 0..syntax.tokens.len()], "") == source
+    for i in 0..syntax.tokens.len() {
+        let .Some(id) = syntax.leaves[i] else { continue }
+        assert syntax.tree.text(id) == syntax.token_text(i) && syntax.links[id].first == i && syntax.links[id].last == i + 1
+    }
+    let kids = syntax.tree.children(syntax.tree.root())
+    assert syntax.links[kids[2]].first == syntax.links[kids[3]].first && syntax.links[kids[4]].first == syntax.tokens.len()
+    assert syntax.tree.text(syntax.tree.root()) == "x  # middle\n  🍎"
+}
+
+test "An edited document has the same links as a fresh one" {
+    let language = shuttle.compile("%skip WS / +/; s: %list1(\"x\", \",\");")?
+    let document = Document.open(language, " x,x ")
+    let _ = document.edit(language, Edit { start: 4, end: 4, text: ",  x" })?
+    let syntax = document.syntax(language)?
+    assert syntax == language.syntax(" x,x,  x ")? && syntax.tree.nodes.len() == 6
+    for i in 0..5 { assert syntax.links[i].depth == 1 && syntax.links[i].ordinal == i && syntax.links[i].parent == .Some(5) }
+}
+
+test "An empty document has a root without width after all skipped text" {
+    let syntax = shuttle.compile("%skip WS / +/; s: %empty;")?.syntax("   ")?
+    assert syntax.links[0].first == 1 && syntax.links[0].last == 1 && syntax.tree.text(0) == ""
+}
+
+test "A place between tokens belongs to the smallest node around it" {
+    let syntax = shuttle.compile("%skip S / +/; s: pair pair; pair: \"x\" \"🍋\";")?.syntax("  x 🍋 x 🍋 ")?
+    assert syntax.path(syntax.node_at(3)?) == [2, 6] && syntax.path(syntax.node_at(8)?) == [6]
+    assert syntax.path(syntax.node_at(4)?) == [1, 2, 6] && (try syntax.node_at(5)).is_err()
+    for source in ["", "  ", " x "] {
+        let outer = shuttle.compile("%skip S / +/; s: %empty | \"x\";")?.syntax(source)?
+        assert outer.node_at(0)? == outer.tree.root() && outer.node_at(source.len())? == outer.tree.root()
+    }
+}
+
+test "Paths combine the root, children, descendants and positions" {
+    let language = shuttle.compile("%token N /\\d+/; list: %list1(pair, \",\") @rows; pair: N \":\" N @pair;")?
+    let syntax = language.syntax("12:3,45:678")?
+    assert selected(syntax, language, "/list/@pair/N[2]")? == ["3", "678"]
+    assert selected(syntax, language, "/pair")?.is_empty() && selected(syntax, language, "/@rows//:leaf")?.len() == 7
+    assert selected(syntax, language, "//:branch/*[0]")?.len() == 3 && selected(syntax, language, "pair//N")?.len() == 4
+}
+
+test "A nested match appears once even below several ancestors" {
+    let language = shuttle.compile("s: \"(\" s \")\" @wrap | \"x\" @base;")?
+    let syntax = language.syntax("(((x)))")?
+    assert selected(syntax, language, "@wrap//@base")? == ["x"] && selected(syntax, language, "@wrap//@wrap")? == ["((x))", "(x)"]
+}
+
+test "Malformed paths are refused" {
+    for path in ["", "///s", "s/", "@", "s[]", "s[-1]", ":bad", "x[1][2]", "/@t/π"] { assert (try Selector.parse(path)).is_err() }
+}
+
+test "Replacing nodes keeps everything around them" {
+    let language = shuttle.compile("%skip S /\\s+/; %skip Note /#[^\\n]*/; %token N /\\d+/; s: N \"+\" N;")?
+    let syntax = language.syntax(" 23 # 🍓\r\n + 9\n")?
+    let last = syntax.replace(2, "0")
+    let updated = syntax.rewrite(language, [last.clone(), syntax.replace(0, "108")])?
+    assert updated.tree.source == " 108 # 🍓\r\n + 0\n" && (try updated.rewrite(language, [last])).is_err()
+}
+
+test "Overlapping replacements and broken results are refused" {
+    let language = shuttle.compile("s: \"x\" \"+\" \"x\";")?
+    let syntax = language.syntax("x+x")?
+    assert (try syntax.rewrite(language, [syntax.replace(1, "+"), syntax.replace(3, "x+x")])).is_err()
+    let broken = try { syntax.rewrite(language, [syntax.replace(1, "-")])? }
+    assert broken is .Err(error) && error.message().contains("output byte 1")
+}
+
+test "An empty node can be filled once" {
+    let language = shuttle.compile("s: maybe \"b\"; maybe: %empty | \"a\";")?
+    let syntax = language.syntax("b")?
+    let edit = syntax.replace(0, "a")
+    assert syntax.rewrite(language, [edit.clone()])?.tree.source == "ab"
+    assert (try syntax.rewrite(language, [edit.clone(), edit])).is_err()
+}

@@ -1,0 +1,118 @@
+namespace runtime
+
+@derive(Copy, Eq)
+pub struct Node {
+    pub symbol: u64
+    pub rule: u64 = 0
+    pub start: u64
+    pub end: u64
+    pub first: u64
+    pub count: u64 = 0
+}
+
+@derive(Eq)
+pub struct Tree {
+    pub source: str
+    pub nodes: Vec<Node>
+    pub links: Vec<u64>
+}
+
+pub fn Tree.root(tree: Tree) -> u64 { tree.nodes.len() - 1 }
+
+pub fn Tree.children(tree: Tree, id: u64) -> [u64] from { tree } {
+    let node = tree.nodes[id]
+    tree.links[node.first..node.first + node.count]
+}
+
+pub fn Tree.text(tree: Tree, id: u64) -> view str from { tree } {
+    let node = tree.nodes[id]
+    tree.source[node.start..node.end]
+}
+
+pub fn Tree.is_leaf(tree: Tree, id: u64) -> bool { tree.nodes[id].rule == 0 }
+
+pub fn Tree.splice(move tree: Tree, language: Language) -> Tree {
+    let count = tree.nodes.len()
+    let places: Vec<u64> = []
+    let nodes: Vec<Node> = []
+    for id in 0..count {
+        let node = tree.nodes[id]
+        let hidden = id + 1 != count && language.rules[node.rule].spliced
+        places.push(if hidden { count } else { nodes.len() })
+        if !hidden { nodes.push(Node { count: 0, ..node }) }
+    }
+    if nodes.len() == count { return tree }
+    let owners = Vec.filled(count, count)
+    for back in 1..=count {
+        let id = count - back
+        let owner = if places[id] == count { owners[id] } else { places[id] }
+        for child in tree.children(id) { owners[child] = owner }
+        if places[id] != count && owners[id] != count { nodes[owners[id]].count += 1 }
+    }
+    let total: u64 = 0
+    for node in mut nodes {
+        node.first = total
+        total += node.count
+        node.count = 0
+    }
+    let links = Vec.filled(total, 0u64)
+    for id in 0..count {
+        if places[id] == count || owners[id] == count { continue }
+        let owner = nodes[owners[id]]
+        links[owner.first + owner.count] = places[id]
+        nodes[owners[id]].count += 1
+    }
+    let Tree { source, .. } = move tree
+    Tree { source, nodes, links }
+}
+
+@derive(Copy)
+struct Branch { id: u64, depth: u64 }
+
+pub fn Tree.outline(tree: Tree, language: Language) -> str {
+    let out = std.bytes.Bytes.new()
+    let stack: Vec<Branch> = [Branch { id: tree.root(), depth: 0 }]
+    while stack.try_pop() is .Some(branch) {
+        let node = tree.nodes[branch.id]
+        for _ in 0..std.num.min(branch.depth, 64) { out.push_str("  ") }
+        if branch.depth > 64 { out.push_str("…[${branch.depth}] ") }
+        out.push_str(language.symbols[node.symbol])
+        let label = language.rules[node.rule].label
+        if node.rule == 0 {
+            out.push_byte(' ')
+            std.json.push_str(mut out, tree.text(branch.id))
+        } else if label != "" {
+            out.push_str(" @$label")
+        }
+        out.push_str("  ${node.start}..${node.end}\n")
+        for back in 1..=node.count {
+            stack.push(Branch { id: tree.links[node.first + node.count - back], depth: branch.depth + 1 })
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Tree.to_json(tree: Tree, language: Language) -> str {
+    let out = std.json.Writer.new()
+    out.object { mut out =>
+        out.field_u64("root", tree.root())
+        out.field_array("nodes") { mut out =>
+            for id in 0..tree.nodes.len() {
+                let node = tree.nodes[id]
+                out.object { mut out =>
+                    out.field_str("symbol", language.symbols[node.symbol])
+                    out.field_u64("rule", node.rule)
+                    out.field_str("label", language.rules[node.rule].label)
+                    out.field_u64("start", node.start)
+                    out.field_u64("end", node.end)
+                    let text: view str = if node.rule == 0 { tree.text(id) } else { "" }
+                    out.field_str("text", text)
+                    out.field_array("children") { mut out =>
+                        for child in tree.children(id) { out.u64(child) }
+                    }
+                }
+            }
+        }
+    }
+    out.finish()
+}

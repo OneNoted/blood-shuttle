@@ -1,0 +1,180 @@
+namespace lexer
+
+const MAX_NFA_STATES: u64 = 8192
+const MAX_NFA_ARCS: u64 = 32768
+const MAX_REPEAT: u64 = 1024
+const MAX_NESTING: u64 = 64
+
+struct NfaState {
+    arcs: Vec<runtime.Arc> = []
+    free: Vec<u64> = []
+    accept: u64 = 0
+}
+
+@derive(Copy)
+struct Piece {
+    first: u64
+    last: u64
+}
+
+struct Nfa {
+    fragments: Vec<grammar.Fragment>
+    states: Vec<NfaState> = []
+    arcs: u64 = 0
+    open: Vec<str> = []
+    used: std.Set<str> = std.Set.new()
+}
+
+fn Nfa.add(mut nfa: Nfa, at: u64) -> u64 fails { grammar.Error } {
+    if nfa.states.len() >= MAX_NFA_STATES { fail grammar.Error.new(at, "lexer exceeds 8192 pattern states") }
+    nfa.states.push(NfaState {})
+    nfa.states.len() - 1
+}
+
+fn Nfa.ends(mut nfa: Nfa, at: u64) -> Piece fails { grammar.Error } { Piece { first: nfa.add(at)?, last: nfa.add(at)? } }
+
+fn Nfa.link(mut nfa: Nfa, from: u64, to: u64) { nfa.states[from].free.push(to) }
+
+fn Nfa.arc(mut nfa: Nfa, from: u64, range: Range, to: u64, at: u64) fails { grammar.Error } {
+    nfa.arcs += 1
+    if nfa.arcs > MAX_NFA_ARCS { fail grammar.Error.new(at, "lexer exceeds 32768 character transitions") }
+    nfa.states[from].arcs.push(runtime.Arc { low: range.low, high: range.high, to })
+}
+
+fn Nfa.closure(nfa: Nfa, move states: Vec<u64>) -> Vec<u64> {
+    let seen = Vec.filled(nfa.states.len(), false)
+    let found: Vec<u64> = []
+    while states.try_pop() is .Some(id) {
+        if seen[id] { continue }
+        seen[id] = true
+        found.push(id)
+        states.append_copy(nfa.states[id].free)
+    }
+    found.sort()
+    found
+}
+
+fn Nfa.add_token(mut nfa: Nfa, token: grammar.Token, id: u64) fails { grammar.Error } {
+    let piece = nfa.add_body(token.body, token.body_at, 0)?
+    if nfa.closure([piece.first]).contains(piece.last) { fail grammar.Error.new(token.body_at, "token can match empty input") }
+    nfa.link(token.mode, piece.first)
+    nfa.states[piece.last].accept = id
+}
+
+fn Nfa.add_body(mut nfa: Nfa, body: grammar.Body, at: u64, depth: u64) -> Piece fails { grammar.Error } {
+    match body {
+        .Literal(text) => {
+            let first = nfa.add(at)?
+            let last = first
+            for char in text.chars() {
+                let next = nfa.add(at)?
+                nfa.arc(last, Range { low: char.to_u64(), high: char.to_u64() }, next, at)?
+                last = next
+            }
+            Piece { first, last }
+        }
+        .Pattern(text) => {
+            let pattern = Pattern { text: text.clone(), base: at + 1 }
+            let piece = nfa.add_choice(mut pattern, depth)?
+            if pattern.at != text.len() { fail pattern.fault("unexpected )") }
+            piece
+        }
+    }
+}
+
+fn Nfa.add_fragment(mut nfa: Nfa, name: str, depth: u64, at: u64) -> Piece fails { grammar.Error } {
+    let i = nfa.fragments.find_index({ fragment => fragment.name == name }) ?? fail grammar.Error.new(at, "undefined regex fragment '$name'")
+    if nfa.open.contains(name) { fail grammar.Error.new(at, "recursive regex fragment '$name'") }
+    if depth >= MAX_NESTING { fail grammar.Error.new(at, "fragment and pattern nesting exceeds 64") }
+    nfa.open.push(name.clone())
+    let _ = nfa.used.insert(name.clone())
+    let body = nfa.fragments[i].body.clone()
+    let piece = nfa.add_body(body, nfa.fragments[i].at, depth + 1)?
+    nfa.open.truncate(nfa.open.len() - 1)
+    piece
+}
+
+fn Nfa.unused_fragments(mut nfa: Nfa) -> Vec<str> fails { grammar.Error } {
+    let unused = [fragment.name.clone() for fragment in nfa.fragments if !nfa.used.contains(fragment.name)]
+    for name in unused {
+        if !nfa.used.contains(name) { let _ = nfa.add_fragment(name, 0, 0)? }
+    }
+    unused
+}
+
+fn Nfa.add_choice(mut nfa: Nfa, mut pattern: Pattern, depth: u64) -> Piece fails { grammar.Error } {
+    let left = nfa.add_sequence(mut pattern, depth)?
+    if !pattern.sees('|') { return left }
+    let ends = nfa.ends(pattern.position())?
+    nfa.link(ends.first, left.first)
+    nfa.link(left.last, ends.last)
+    while pattern.take('|') {
+        let right = nfa.add_sequence(mut pattern, depth)?
+        nfa.link(ends.first, right.first)
+        nfa.link(right.last, ends.last)
+    }
+    ends
+}
+
+fn Nfa.add_sequence(mut nfa: Nfa, mut pattern: Pattern, depth: u64) -> Piece fails { grammar.Error } {
+    if pattern.at_branch_end() { fail pattern.fault("expected a pattern") }
+    let piece = nfa.add_repeat(mut pattern, depth)?
+    while !pattern.at_branch_end() {
+        let next = nfa.add_repeat(mut pattern, depth)?
+        nfa.link(piece.last, next.first)
+        piece.last = next.last
+    }
+    piece
+}
+
+fn Nfa.add_repeat(mut nfa: Nfa, mut pattern: Pattern, depth: u64) -> Piece fails { grammar.Error } {
+    let from = nfa.states.len()
+    let piece = nfa.add_atom(mut pattern, depth)?
+    let to = nfa.states.len()
+    let at = pattern.position()
+    let .Some(count) = pattern.count()? else { return piece }
+    let copies = std.num.max(count.high ?? count.low, if count.high.is_none() { 1 } else { 0 })
+    if copies == 0 {
+        let empty = nfa.add(at)?
+        return Piece { first: empty, last: empty }
+    }
+    let pieces: Vec<Piece> = [piece]
+    for _ in 1..copies { pieces.push(nfa.duplicate(piece, from, to, at)?) }
+    let ends = nfa.ends(at)?
+    let last = ends.first
+    for i in 0..copies {
+        if i >= count.low { nfa.link(last, ends.last) }
+        nfa.link(last, pieces[i].first)
+        last = pieces[i].last
+    }
+    if count.high.is_none() { nfa.link(last, pieces[copies - 1].first) }
+    nfa.link(last, ends.last)
+    ends
+}
+
+fn Nfa.duplicate(mut nfa: Nfa, piece: Piece, from: u64, to: u64, at: u64) -> Piece fails { grammar.Error } {
+    let shift = nfa.states.len() - from
+    for i in from..to {
+        let id = nfa.add(at)?
+        let arcs = nfa.states[i].arcs.clone()
+        for arc in arcs { nfa.arc(id, Range { low: arc.low, high: arc.high }, arc.to + shift, at)? }
+        nfa.states[id].free = [target + shift for target in nfa.states[i].free]
+    }
+    Piece { first: piece.first + shift, last: piece.last + shift }
+}
+
+fn Nfa.add_atom(mut nfa: Nfa, mut pattern: Pattern, depth: u64) -> Piece fails { grammar.Error } {
+    let at = pattern.position()
+    if pattern.take('{') { return nfa.add_fragment(pattern.fragment_name()?, depth, at)? }
+    if pattern.take('(') {
+        if depth >= MAX_NESTING { fail grammar.Error.new(at, "pattern nesting exceeds 64") }
+        let piece = nfa.add_choice(mut pattern, depth + 1)?
+        if !pattern.take(')') { fail pattern.fault("expected ) in pattern") }
+        return piece
+    }
+    let ranges = pattern.class()?
+    if ranges.is_empty() { fail grammar.Error.new(at, "pattern cannot match a character") }
+    let ends = nfa.ends(at)?
+    for range in ranges { nfa.arc(ends.first, range, ends.last, at)? }
+    ends
+}

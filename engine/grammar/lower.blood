@@ -1,0 +1,61 @@
+namespace grammar
+
+const MAX_INVENTED: u64 = 512
+
+struct List {
+    directive: Word
+    item: Operand
+    separator: Operand
+    trailing: bool
+}
+
+fn invent(mut spec: Spec, kind: str, at: u64) -> Word fails { Error } {
+    if spec.invented == MAX_INVENTED { fail Error.new(at, "too many generated symbols") }
+    spec.invented += 1
+    Word { text: "$$$kind${spec.invented}", at }
+}
+
+priv fn add_helper(mut spec: Spec, head: Word, label: str, move body: Vec<Operand>) fails { Error } {
+    add_alternative(mut spec, Alternative { head: head.text.clone(), at: head.at, label: label.clone(), body }, true)?
+}
+
+fn lower_repeat(mut spec: Spec, move operand: Operand, move operator: Word) -> Operand fails { Error } {
+    spec.repeats.push(Repeat { operand: operand.clone(), operator: operator.clone() })
+    let kind = match operator.text {
+        "?" => "optional"
+        "*" => "star"
+        _ => "plus"
+    }
+    let head = invent(mut spec, kind, operator.at)?
+    match kind {
+        "optional" => {
+            add_helper(mut spec, head, "none", [])?
+            add_helper(mut spec, head, "some", [operand])?
+        }
+        "star" => {
+            add_helper(mut spec, head, "empty", [])?
+            add_helper(mut spec, head, "append", [.Name(head.clone()), operand])?
+        }
+        _ => {
+            add_helper(mut spec, head, "first", [operand.clone()])?
+            add_helper(mut spec, head, "append", [.Name(head.clone()), operand])?
+        }
+    }
+    .Name(head)
+}
+
+fn lower_list(mut spec: Spec, move list: List) -> Operand fails { Error } {
+    let List { directive, item, separator, trailing } = list
+    spec.repeats.push(Repeat { operand: item.clone(), operator: directive.clone() })
+    spec.repeats.push(Repeat { operand: separator.clone(), operator: directive.clone() })
+    let members = invent(mut spec, "members", directive.at)?
+    add_helper(mut spec, members, "first", [item.clone()])?
+    add_helper(mut spec, members, "append", [.Name(members.clone()), separator.clone(), item])?
+    let optional = directive.text == "%list"
+    if !optional && !trailing { return .Name(members) }
+    let head = invent(mut spec, "list", directive.at)?
+    if optional { add_helper(mut spec, head, "empty", [])? }
+    add_helper(mut spec, head, "list", [.Name(members.clone())])?
+    if trailing { add_helper(mut spec, head, "trailing", [.Name(members), separator])? }
+    .Name(head)
+}

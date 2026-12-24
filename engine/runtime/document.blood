@@ -1,0 +1,138 @@
+namespace runtime
+
+@derive(Copy, Eq, Default)
+pub struct Reuse {
+    pub kept_matches: u64
+    pub new_matches: u64
+    pub kept_tokens: u64
+    pub kept_nodes: u64
+}
+
+pub struct Document {
+    pub source: str
+    pub matches: Vec<Match> = []
+    pub error: Option<Error> = .None
+    session: Session = Session {}
+    ends: Vec<u64> = []
+}
+
+@derive(Copy)
+struct Window {
+    start: u64
+    before: u64
+    after: u64
+    next: u64 = 0
+}
+
+fn Window.reuse(mut window: Window, language: Language, old: Vec<Match>, at: u64, mode: u64) -> Option<Match> {
+    let after = at >= window.after
+    if !after && at >= window.start { return .None }
+    let place = if after { at - window.after + window.before } else { at }
+    while window.next < old.len() && old[window.next].token.start < place { window.next += 1 }
+    if window.next == old.len() { return .None }
+    let found = old[window.next]
+    if found.token.start != place || (!after && found.reach > window.start) { return .None }
+    if language.terminals[found.token.symbol].mode != mode { return .None }
+    let token = Token { symbol: found.token.symbol, start: at, end: found.token.end - place + at }
+    .Some(Match { token, reach: found.reach - place + at, work: found.work })
+}
+
+fn Document.rescan(mut document: Document, language: Language, old: Vec<Match>, move window: Window, mut reuse: Reuse) fails { Error } {
+    let budget = scan_budget(document.source)?
+    let modes = Modes {}
+    let at: u64 = 0
+    while at < document.source.len() {
+        let known = window.reuse(language, old, at, modes.active())
+        let found = known ?? language.scanner.longest(document.source, at, modes.active(), mut budget)?
+        if known.is_some() {
+            if found.work > budget { fail Error.limit(at, "lexer lookahead budget exceeded") }
+            budget -= found.work
+            reuse.kept_matches += 1
+        } else {
+            reuse.new_matches += 1
+        }
+        modes.turn(language.terminals[found.token.symbol].turn, at)?
+        document.matches.push(found)
+        at = found.token.end
+    }
+    modes.finish(language)?
+}
+
+fn Session.rewind(mut session: Session, language: Language, keep: u64) {
+    let links = if keep == 0 { 0 } else { session.nodes[keep - 1].first + session.nodes[keep - 1].count }
+    session.nodes.truncate(keep)
+    session.links.truncate(links)
+    session.values.clear()
+    let end = keep
+    while end > 0 {
+        session.values.push(end - 1)
+        end -= 1
+        while session.nodes[end].count > 0 { end = session.links[session.nodes[end].first] }
+    }
+    session.values.reverse()
+    session.states = [0]
+    for value in session.values {
+        let state = session.states[session.states.len() - 1]
+        match language.table.find(state, session.nodes[value].symbol) {
+            .Some(.Shift(next)) => session.states.push(next)
+            .Some(.Goto(next)) => session.states.push(next)
+            _ => {}
+        }
+    }
+}
+
+fn Document.reparse(mut document: Document, language: Language, mut reuse: Reuse) {
+    let tokens = [found.token for found in document.matches if language.is_visible(found.token.symbol)]
+    let kept: u64 = 0
+    while kept < tokens.len() && kept < document.ends.len() {
+        let node = document.session.nodes[document.ends[kept] - 1]
+        if tokens[kept] != (Token { symbol: node.symbol, start: node.start, end: node.end }) { break }
+        kept += 1
+    }
+    document.session.rewind(language, if kept == 0 { 0 } else { document.ends[kept - 1] })
+    document.ends.truncate(kept)
+    reuse.kept_tokens = kept
+    reuse.kept_nodes = document.session.nodes.len()
+    let result = try {
+        let plan = Plan {}
+        for token in tokens.view_of()[kept..] {
+            let _ = document.session.step(language, document.source, token, mut plan)?
+            document.ends.push(document.session.nodes.len())
+        }
+        if document.error.is_none() {
+            let size = document.source.len()
+            let _ = document.session.step(language, document.source, Token { symbol: 0, start: size, end: size }, mut plan)?
+        }
+    }
+    if result is .Err(error) && document.error.is_none() { document.error = .Some(error.clone()) }
+}
+
+pub fn Document.open(language: Language, source: str) -> Document {
+    let document = Document { source: "" }
+    let _ = document.replace(language, source.clone(), Window { start: 0, before: 0, after: source.len() })
+    document
+}
+
+fn Document.replace(mut document: Document, language: Language, move source: str, move window: Window) -> Reuse {
+    let old = std.mem.take(mut document.matches)
+    let reuse = Reuse.default()
+    document.source = source
+    let result = try { document.rescan(language, old, window, mut reuse)? }
+    document.error = result.err()
+    document.reparse(language, mut reuse)
+    reuse
+}
+
+pub fn Document.edit(mut document: Document, language: Language, edit: Edit) -> Reuse fails { Error } {
+    if !edit.fits(document.source) {
+        fail Error.invalid(0, "replacement must span whole UTF-8 characters inside the document")
+    }
+    let source = "${document.source[..edit.start]}${edit.text}${document.source[edit.end..]}"
+    document.replace(language, source, Window { start: edit.start, before: edit.end, after: edit.start + edit.text.len() })
+}
+
+pub fn Document.tree(document: Document, language: Language) -> Tree fails { Error } {
+    if document.error is .Some(error) { fail error.clone() }
+    let tree = Tree { source: document.source.clone(), nodes: document.session.nodes.clone(), links: document.session.links.clone() }
+    tree.splice(language)
+}

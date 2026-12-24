@@ -1,0 +1,210 @@
+namespace lexer
+
+fn words(lexer: Lexer, source: str) -> Vec<str> fails { runtime.Error } {
+    [lexer.names[token.symbol].clone() for token in lexer.language().tokenize(source)?]
+}
+
+fn refusal(source: str) -> str { if (try Lexer.read(source)) is .Err(error) { error.message.clone() } else { "" } }
+
+fn unscannable(lexer: Lexer, source: str) -> Option<runtime.Error> { (try lexer.language().scan(source)).err() }
+
+test "A scanner skips whitespace and settles equal lengths by order" {
+    let lexer = Lexer.read("%token IF \"if\"; %skip Space /\\s+/; %token Name /\\w+/; %token EQ \"=\"; %token SAME \"==\";")?
+    let language = lexer.language()
+    assert language.tokenize("if iffy==x")? == [
+        runtime.Token { symbol: 1, start: 0, end: 2 }, runtime.Token { symbol: 3, start: 3, end: 7 }
+        runtime.Token { symbol: 5, start: 7, end: 9 }, runtime.Token { symbol: 3, start: 9, end: 10 }
+    ]
+    assert language.scan("if iffy==x")?.len() == 5
+}
+
+test "Shadowing warnings include skipped declarations" {
+    let lexer = Lexer.read("%token ID /[A-Za-z]+/; %skip Ignore \"then\"; %token X /[A-Z]+/;")?
+    assert lexer.summary().contains("'Ignore' never wins a token match") && lexer.summary().contains("'X' never wins")
+    let .Some(error) = unscannable(lexer, "hello🍂") else { fail std.NotFound {} }
+    assert error == runtime.Error { at: 5, reason: .NoToken("🍂") }
+    assert error.message() == "no token starts with \"🍂\""
+}
+
+test "Incomplete and conflicting declarations fail when the grammar is read" {
+    for source in ["", "%token ID", "%token ID \"x\"", "%token X /a/; %skip X /b/;", "%token X /a?/;", "%skip A 3;"] {
+        assert refusal(source) != ""
+    }
+}
+
+test "The longest token wins and earlier declarations settle equal lengths" {
+    let lexer = Lexer.read("%token If \"if\"; %token Low /[a-z]+/; %token Any /[a-zA-Z]+/; %token Rule /[=]+/;")?
+    assert words(lexer, "if")? == ["If"] && words(lexer, "iff")? == ["Low"] && words(lexer, "ifX")? == ["Any"]
+    assert words(lexer, "====if")? == ["Rule", "If"]
+    assert unscannable(lexer, "_").is_some()
+}
+
+test "Pathological lookahead is bounded even when a short fallback can accept" {
+    let scanner = Lexer.read("%token Long /a+b/; %token Short \"a\";")?.scanner()
+    let budget: u64 = 3
+    let result = try { scanner.longest("aaaa", 0, 0, mut budget)? }
+    assert result.err() == .Some(runtime.Error.limit(0, "lexer lookahead budget exceeded")) && budget == 0
+}
+
+test "Fragment references keep grouping and allow forward references and counts" {
+    let lexer = Lexer.read("%fragment Pair /{D}{2}/; %fragment D /[0-9]/; %fragment Suffix /ab|c/; %fragment Separator \".\"; %token Item /{Pair}{Separator}{Suffix}{1,2}/;")?
+    assert lexer.unused.is_empty() && words(lexer, "12.ab34.cab")?.len() == 2
+}
+
+test "Nullable fragments are allowed as long as the whole token is not empty" {
+    let source = "%fragment Maybe /x?/; %fragment Unused /z/; %token T /{Maybe}a/;"
+    assert Lexer.read(source)?.unused == ["Unused"]
+    assert refusal("$source %token Empty /{Maybe}/;").contains("empty")
+}
+
+test "Unused cycles, malformed references and unknown names are diagnosed" {
+    for fragments in ["%fragment A /{B}/; %fragment B /{A}/;", "%fragment A /{bad/;", "%fragment A /{Missing}/;", "%fragment A /[9-0]/;"] {
+        assert refusal("$fragments %token T /x/;") != ""
+    }
+}
+
+test "Tokens and fragments have separate names and errors point into the fragment" {
+    let source = "%token Id /{Id}/; %fragment Id /{Letter}{1,8}/; %fragment Letter /[a-z]/;"
+    assert words(Lexer.read(source)?, "shuttle")? == ["Id"]
+    let .Err(error) = (try Lexer.read("%fragment Wrong /{Missing}/; %token A /{Wrong}/;")) else { fail std.NotFound {} }
+    assert error.at == 17 && error.message.contains("Missing")
+    assert refusal("%fragment A /x/; %fragment A /y/;").contains("duplicate fragment")
+}
+
+test "Modes choose different tokens for the same spelling" {
+    let lexer = Lexer.read("%token Open \"~\" %push Quoted; %mode Quoted; %token Close \"~\" %pop; %token Text /[a-z]+/;")?
+    assert words(lexer, "~word~")? == ["Open", "Text", "Close"]
+    assert lexer.terminals[2].sample == "~" && lexer.terminals[3].sample == "a"
+    assert lexer.terminals[2].turn == .Pop && lexer.terminals[2].mode == 1
+}
+
+test "Unknown modes and modes without tokens are rejected" {
+    assert refusal("%token Open \"~\" %push Missing;").contains("undefined lexer mode 'Missing'")
+    assert refusal("%token Open \"~\" %push Empty; %mode Empty;").contains("'Empty' has no rules")
+}
+
+test "A switch in a skipped token replaces the root mode until switched back" {
+    let lexer = Lexer.read("%skip Begin \"<\" %switch Tag; %mode Tag; %token Name /[a-z]+/; %skip End \">\" %switch INITIAL;")?
+    assert words(lexer, "<main><article>")? == ["Name", "Name"]
+    assert unscannable(lexer, "<main") == .Some(runtime.Error { at: 0, reason: .Unclosed("Tag") })
+}
+
+test "Root pops and endless pushes are rejected" {
+    let modes = runtime.Modes {}
+    assert (try modes.turn(.Pop, 2)).is_err() && modes.is_closed()
+    modes.turn(.Switch(1), 0)?
+    assert !modes.is_closed()
+    modes.turn(.Switch(0), 1)?
+    assert modes.is_closed()
+    for _ in 0..63 { modes.turn(.Push(1), 2)? }
+    assert (try modes.turn(.Push(1), 3)).is_err()
+}
+
+test "A shadowed push never opens a way into another mode" {
+    let lexer = Lexer.read("%token X /x/; %token Open /x/ %push Dead; %mode Dead; %token End /y/ %pop;")?
+    assert lexer.warnings() == ["unreachable lexer mode 'Dead'"] && !lexer.winners()[2]
+}
+
+test "A chain of switches inside a pushed mode can pop without a warning" {
+    let lexer = Lexer.read("%skip Begin /x/ %push A; %mode A; %skip Next /y/ %switch B; %mode B; %skip Again /y/ %switch A; %token End /z/ %pop;")?
+    assert lexer.warnings().is_empty() && words(lexer, "xyyyz")? == ["End"]
+}
+
+test "Missing exits differ for root switches and pushed modes" {
+    let lexer = Lexer.read("%skip Begin /x/ %push A; %skip Other /y/ %switch B; %mode A; %skip Next /y/ %switch A; %mode B; %token End /z/ %pop;")?
+    let warnings = lexer.warnings()
+    assert warnings.len() == 3 && warnings[0].contains("no path to %pop")
+    assert warnings[1].contains("back to INITIAL") && warnings[2].contains("pop the root")
+}
+
+test "Each state lists every declaration that would accept there" {
+    let lexer = Lexer.read("%token If \"if\"; %token Name /[a-z]+/; %skip Other /if|else/;")?
+    let paths = lexer.samples().paths
+    let claims = [lexer.claims[id].clone() for id in 0..paths.len() if paths[id] == "if" || paths[id] == "else"]
+    assert claims.len() == 2 && claims.contains([1, 2, 3]) && claims.contains([2, 3])
+    assert lexer.report().contains("accepts If before Name, Other")
+}
+
+test "Every sample path reaches its own state" {
+    let lexer = Lexer.read("%token Name /[a-z]+/; %token Mark /🍂|é/; %token N /\\d{2,4}/;")?
+    let paths = lexer.samples().paths
+    for id in 0..paths.len() {
+        let state: u64 = 0
+        for char in paths[id].chars() { state = lexer.dfa.step(state, char.to_u64()) }
+        assert state == id
+    }
+}
+
+test "Samples keep whole characters and scanner priority" {
+    let lexer = Lexer.read("%token A \"a\"; %token B /[a-z]/; %token C \"a\"; %token D \"é\"; %token E \"漢\"; %token F \"🍂\";")?
+    assert lexer.samples().words == ["", "a", "b", "", "é", "漢", "🍂"]
+}
+
+test "A trace shows how far the scanner read before it went back" {
+    let lexer = Lexer.read("%token A \"a\"; %token Long /aα+z/; %token Other /α+/; %skip S / +/;")?
+    let trace = lexer.trace("aαα a")?
+    assert trace.contains("0..1 A \"a\"\n") && trace.contains("went back 4 bytes")
+    assert trace.contains("1..5 Other \"αα\"") && trace.contains("5..6 S \" \"")
+    assert (try Lexer.read("%token N /[0-9]{2}/;")?.trace("123")).is_err()
+}
+
+test "Minimizing merges equal suffixes, joins intervals and changes nothing twice" {
+    let lexer = Lexer.read("%token K /abc|dbc|axc|dxc|exx/;")?
+    let small = lexer.dfa.minimize(1)?
+    assert small.states.len() < lexer.dfa.states.len() && small.minimize(1)? == small
+    let joined = Lexer.read("%token K /a|b|c|z/;")?.dfa.minimize(1)?.states[0].arcs
+    assert joined.len() == 2 && joined[0].low == 'a' && joined[0].high == 'c'
+}
+
+test "Minimizing keeps modes, winners and dead ends apart" {
+    let states = [State { accept: std.num.max(id, 2) - 2 } for id in 0..5]
+    assert Dfa { states }.minimize(2)?.states.len() == 5
+    let arc = runtime.Arc { low: 0, high: 65535, to: 2 }
+    let dead = Dfa { states: [State { accept: 0 }, State { accept: 0, arcs: [arc] }, State { accept: 0 }] }
+    assert dead.minimize(1)?.states[1].arcs == [arc]
+}
+
+test "The smallest scanner of every example splits text like the original" {
+    provide { std.sys.Host } {
+        for entry in std.sys.Fs.list("examples")? {
+            if !entry.name.ends_with(".shuttle") { continue }
+            let lexer = Lexer.read(std.sys.Fs.read_text("examples/${entry.name}")?)?
+            let small = lexer.clone()
+            small.minimize()?
+            assert small.dfa.states.len() <= lexer.dfa.states.len()
+            assert lexer.compare(small)? == .Same
+        }
+    }
+}
+
+test "Equal scanners may differ in token numbers, mode order and patterns" {
+    let left = Lexer.read("%token A /a+|b+/; %token Z /z/; %mode F; %token X /x/; %mode G; %token B /b/;")?
+    let right = Lexer.read("%token Z /z/; %token A /aa*|bb*/; %token Hidden /aa/; %mode G; %token B /b/; %mode F; %token X /x/;")?
+    assert left.compare(right)? == .Same
+}
+
+test "A difference that shows several characters later is found" {
+    let left = Lexer.read("%token Word /a+b/;")?
+    let right = Lexer.read("%token Word /a+b|🍈x+z/;")?
+    let word = Outcome { token: "Word", skipped: false, turn: "stay" }
+    assert left.compare(right)? == .Different { mode: "INITIAL", input: "🍈xz", left: .None, right: .Some(word) }
+}
+
+test "Modes are compared together so that the shortest text wins" {
+    let left = Lexer.read("%token A /hello/; %mode F; %token X /x/;")?
+    let right = Lexer.read("%token A /hey/; %mode F; %skip X /x/;")?
+    let .Different { mode, input, .. } = left.compare(right)? else { fail std.NotFound {} }
+    assert mode == "F" && input == "x"
+    assert Lexer.read("%token A /hello/;")?.compare(left)? == .MissingMode("F")
+}
+
+test "Priority and mode changes count as differences" {
+    let input_of = [
+        ("%token If /if/; %token Word /[a-z]+/;", "%token Word /[a-z]+/; %token If /if/;", "if")
+        ("%token A /x/ %push F; %mode F; %token B /y/;", "%token A /x/ %switch F; %mode F; %token B /y/;", "x")
+    ]
+    for (left, right, expected) in input_of {
+        let .Different { input, .. } = Lexer.read(left)?.compare(Lexer.read(right)?)? else { fail std.NotFound {} }
+        assert input == expected
+    }
+}

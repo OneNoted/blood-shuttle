@@ -1,0 +1,160 @@
+namespace lr
+
+const MAX_CELLS: u64 = 262144
+const MAX_CONFLICTS: u64 = 4096
+
+@derive(Copy, Eq, std.Name)
+pub enum Clash {
+    @std.Name(text: "shift/reduce") ShiftReduce
+    @std.Name(text: "reduce/reduce") ReduceReduce
+    @std.Name(text: "accept/reduce") AcceptReduce
+}
+
+pub struct Conflict {
+    pub state: u64
+    pub symbol: u64
+    pub clash: Clash
+    pub choices: Vec<runtime.Action>
+}
+
+@derive(Copy, Eq, std.Name)
+pub enum Verdict { Shift, Reduce, Reject }
+
+@derive(Copy, Eq, std.Name)
+pub enum Because {
+    @std.Name(text: "higher token precedence") Token
+    @std.Name(text: "higher production precedence") Production
+    @std.Name(text: "left associative") Left
+    @std.Name(text: "right associative") Right
+    @std.Name(text: "nonassociative") Nonassoc
+}
+
+@derive(Copy)
+pub struct Resolution {
+    pub state: u64
+    pub symbol: u64
+    pub shift: u64
+    pub rule: u64
+    pub token_level: u64
+    pub rule_level: u64
+    pub verdict: Verdict
+    pub because: Because
+}
+
+pub struct Table {
+    pub rows: Vec<Vec<runtime.Cell>> = []
+    pub conflicts: Vec<Conflict> = []
+    pub resolutions: Vec<Resolution> = []
+}
+
+pub fn Table.cells(table: Table) -> u64 {
+    let count: u64 = 0
+    for row in table.rows { count += row.len() }
+    count
+}
+
+pub fn Table.rejected(table: Table) -> u64 {
+    let count: u64 = 0
+    for resolution in table.resolutions { if resolution.verdict == .Reject { count += 1 } }
+    count
+}
+
+fn weigh(token: grammar.Rank, rule: grammar.Rank) -> Option<(Verdict, Because)> {
+    if token.level > rule.level { return .Some((.Shift, .Token)) }
+    if token.level < rule.level { return .Some((.Reduce, .Production)) }
+    match token.associativity {
+        .Left => .Some((.Reduce, .Left))
+        .Right => .Some((.Shift, .Right))
+        .Nonassoc => .Some((.Reject, .Nonassoc))
+        .Undecided => .None
+    }
+}
+
+fn resolve(g: grammar.Grammar, state: u64, cells: [runtime.Cell]) -> Option<Resolution> {
+    if cells.len() != 2 { return .None }
+    let .Shift(shift) = cells[0].action else { return .None }
+    let .Reduce(rule) = cells[1].action else { return .None }
+    let token = g.ranks[cells[0].symbol]?
+    let rank = g.rules[rule].rank?
+    let (verdict, because) = weigh(token, rank)?
+    .Some(Resolution {
+        state, symbol: cells[0].symbol, shift, rule, token_level: token.level, rule_level: rank.level, verdict, because
+    })
+}
+
+fn clash(cells: [runtime.Cell]) -> Clash {
+    if (cells.any { cell => cell.action == .Accept }) { return .AcceptReduce }
+    if cells[0].action is .Shift(_) { .ShiftReduce } else { .ReduceReduce }
+}
+
+fn Table.add_row(mut table: Table, g: grammar.Grammar, move cells: Vec<runtime.Cell>) fails { grammar.Error } {
+    cells.sort()
+    let state = table.rows.len()
+    let row: Vec<runtime.Cell> = []
+    let start: u64 = 0
+    while start < cells.len() {
+        let symbol = cells[start].symbol
+        let end = start + 1
+        while end < cells.len() && cells[end].symbol == symbol { end += 1 }
+        let choices = cells.view_of()[start..end]
+        if choices.len() == 1 {
+            row.push(choices[0])
+        } else if resolve(g, state, choices) is .Some(resolution) {
+            match resolution.verdict {
+                .Shift => row.push(choices[0])
+                .Reduce => row.push(choices[1])
+                .Reject => {}
+            }
+            table.resolutions.push(resolution)
+        } else {
+            if table.conflicts.len() == MAX_CONFLICTS { fail grammar.Error.new(0, "more than 4096 parser conflicts") }
+            table.conflicts.push(Conflict { state, symbol, clash: clash(choices), choices: [cell.action for cell in choices] })
+        }
+        start = end
+    }
+    table.rows.push(row)
+}
+
+pub fn Table.of(g: grammar.Grammar, automaton: Automaton, sets: Sets) -> Table fails { grammar.Error } {
+    let table = Table {}
+    let total: u64 = 0
+    for state in automaton.states {
+        let cells: Vec<runtime.Cell> = []
+        for jump in state.jumps {
+            let action: runtime.Action = if jump.symbol < g.terminals { .Shift(jump.state) } else { .Goto(jump.state) }
+            cells.push(runtime.Cell { symbol: jump.symbol, action })
+        }
+        for i in 0..state.items.len() {
+            let item = state.items[i]
+            let rule = g.rules[item.rule]
+            if item.dot != rule.body.len() { continue }
+            if item.rule == 0 {
+                cells.push(runtime.Cell { symbol: 0, action: .Accept })
+                continue
+            }
+            let lookahead = if state.lookahead.is_empty() { sets.follow[rule.head] } else { state.lookahead[i] }
+            for symbol in lookahead.members(g.terminals) { cells.push(runtime.Cell { symbol, action: .Reduce(item.rule) }) }
+            if total + cells.len() > MAX_CELLS { fail grammar.Error.new(rule.at, "action table limit exceeded") }
+        }
+        total += cells.len()
+        table.add_row(g, cells)?
+    }
+    table
+}
+
+pub fn Table.rows_of(table: Table) -> Vec<u64> {
+    let rows: Vec<u64> = []
+    for row in table.rows {
+        rows.push(row.len())
+        for cell in row {
+            rows.push(cell.symbol)
+            rows.push(match cell.action {
+                .Shift(state) => 2 * state
+                .Goto(state) => 2 * state
+                .Reduce(rule) => 2 * rule + 1
+                .Accept => 1
+            })
+        }
+    }
+    rows
+}

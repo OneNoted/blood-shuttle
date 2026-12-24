@@ -1,0 +1,124 @@
+namespace lexer
+
+const MAX_PAIRS: u64 = 131072
+const MAX_ENDPOINTS: u64 = 2097152
+
+@derive(Eq)
+pub struct Outcome {
+    pub token: str
+    pub skipped: bool
+    pub turn: str
+}
+
+@derive(Eq)
+pub enum Comparison {
+    Same
+    MissingMode(str)
+    Different { mode: str, input: str, left: Option<Outcome>, right: Option<Outcome> }
+}
+
+@derive(Copy)
+struct Pair {
+    left: u64
+    right: u64
+    parent: u64
+    code: u64
+    mode: u64
+}
+
+struct Product {
+    queue: Vec<Pair> = []
+    seen: std.Set<u64> = std.Set.new()
+    width: u64
+    endpoints: u64 = 0
+}
+
+fn Product.add(mut product: Product, pair: Pair) fails { grammar.Error } {
+    if !product.seen.insert(pair.left * product.width + pair.right) { return }
+    if product.queue.len() >= MAX_PAIRS { fail grammar.Error.new(0, "scanner comparison exceeds 131072 pairs") }
+    product.queue.push(pair)
+}
+
+fn Product.input(product: Product, at: u64) -> str {
+    let codes: Vec<u64> = []
+    let i = at
+    while product.queue[i].parent != i {
+        codes.push(product.queue[i].code)
+        i = product.queue[i].parent
+    }
+    let input = ""
+    while codes.try_pop() is .Some(code) { input.push_scalar(code.to_u32()) }
+    input
+}
+
+pub fn Lexer.turn_text(lexer: Lexer, id: u64) -> str {
+    match lexer.terminals[id].turn {
+        .Stay => "stay"
+        .Pop => "pop"
+        .Push(mode) => "push ${lexer.modes[mode]}"
+        .Switch(mode) => "switch ${lexer.modes[mode]}"
+    }
+}
+
+fn Lexer.outcome(lexer: Lexer, state: u64) -> Option<Outcome> {
+    if state == lexer.dfa.states.len() || lexer.dfa.states[state].accept == 0 { return .None }
+    let id = lexer.dfa.states[state].accept
+    .Some(Outcome { token: lexer.names[id].clone(), skipped: lexer.terminals[id].skipped, turn: lexer.turn_text(id) })
+}
+
+fn Dfa.step_or_sink(dfa: Dfa, state: u64, code: u64) -> u64 {
+    let sink = dfa.states.len()
+    let next = if state == sink { 0 } else { dfa.step(state, code) }
+    if next == 0 { sink } else { next }
+}
+
+fn Dfa.cuts(dfa: Dfa, state: u64, mut cuts: Vec<u64>) {
+    if state == dfa.states.len() { return }
+    for arc in dfa.states[state].arcs {
+        cuts.push(arc.low)
+        cuts.push(arc.high + 1)
+    }
+}
+
+fn Product.expand(mut product: Product, at: u64, left: Dfa, right: Dfa) fails { grammar.Error } {
+    let pair = product.queue[at]
+    let cuts: Vec<u64> = [0, 0xd800, 0xe000, LAST_CHAR + 1]
+    left.cuts(pair.left, mut cuts)
+    right.cuts(pair.right, mut cuts)
+    product.endpoints += cuts.len()
+    if product.endpoints > MAX_ENDPOINTS { fail grammar.Error.new(0, "scanner comparison interval budget exceeded") }
+    cuts.sort()
+    cuts.dedup()
+    for i in 1..cuts.len() {
+        let low = cuts[i - 1]
+        if low >= 0xd800 && low < 0xe000 { continue }
+        let next = Pair {
+            left: left.step_or_sink(pair.left, low), right: right.step_or_sink(pair.right, low)
+            parent: at, code: sample_char(low, cuts[i] - 1), mode: pair.mode
+        }
+        if next.left != left.states.len() || next.right != right.states.len() { product.add(next)? }
+    }
+}
+
+pub fn Lexer.compare(left: Lexer, right: Lexer) -> Comparison fails { grammar.Error } {
+    let product = Product { width: right.dfa.states.len() + 1 }
+    for mode in 0..left.modes.len() {
+        let other = right.modes.index_of(left.modes[mode]) ?? return .MissingMode(left.modes[mode].clone())
+        product.add(Pair { left: mode, right: other, parent: product.queue.len(), code: 0, mode })?
+    }
+    for name in right.modes {
+        if !left.modes.contains(name) { return .MissingMode(name.clone()) }
+    }
+    let at: u64 = 0
+    while at < product.queue.len() {
+        let pair = product.queue[at]
+        let before = left.outcome(pair.left)
+        let after = right.outcome(pair.right)
+        if before != after {
+            return .Different { mode: left.modes[pair.mode].clone(), input: product.input(at), left: before, right: after }
+        }
+        product.expand(at, left.dfa, right.dfa)?
+        at += 1
+    }
+    .Same
+}

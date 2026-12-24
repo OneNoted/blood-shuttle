@@ -1,0 +1,234 @@
+namespace grammar
+
+pub const MAX_SOURCE: u64 = 1048576
+const MAX_TOKENS: u64 = 511
+const MAX_FRAGMENTS: u64 = 256
+const MAX_MODES: u64 = 32
+const MAX_ALTERNATIVES: u64 = 2048
+const MAX_BODY: u64 = 256
+const MAX_DEPTH: u64 = 32
+
+pub fn parse(source: str) -> runtime.Tree fails { Error } {
+    if source.len() > MAX_SOURCE { fail Error.new(0, "grammar exceeds 1 MiB") }
+    try { notation.parse(source)? } catch {
+        runtime.Error { at, reason } => fail Error { at, message: explain(source, at, reason) }
+    }
+}
+
+priv fn explain(source: str, at: u64, reason: runtime.Reason) -> str {
+    match reason {
+        .NoToken("\"") => "unterminated literal"
+        .NoToken("/") => "unterminated pattern"
+        _ => runtime.Error { at, reason: reason.clone() }.message()
+    }
+}
+
+fn unquote(text: str, at: u64) -> str fails { Error } {
+    let out = ""
+    let i: u64 = 1
+    while i + 1 < text.len() {
+        let char = text.decode_char(i)
+        i += char.len
+        if char.c != '\\' {
+            out.push_char(char.c)
+            continue
+        }
+        match text.byte(i) {
+            'n' => out.push("\n")
+            't' => out.push("\t")
+            'r' => out.push("\r")
+            '"' | '\\' | '/' => out.push(text[i..i + 1])
+            _ => fail Error.new(at + i - 1, "unknown literal escape")
+        }
+        i += 1
+    }
+    out
+}
+
+fn word(tree: runtime.Tree, id: u64) -> Word { Word { text: tree.text(id).to_owned(), at: tree.nodes[id].start } }
+
+fn operand(tree: runtime.Tree, id: u64) -> Operand fails { Error } {
+    let word = word(tree, id)
+    if !word.text.starts_with("\"") { return .Name(word) }
+    .Literal(Word { text: unquote(word.text, word.at)?, at: word.at })
+}
+
+priv fn body(tree: runtime.Tree, id: u64) -> Body fails { Error } {
+    let text = tree.text(id)
+    if text.starts_with("/") { return .Pattern(text[1..text.len() - 1].clone()) }
+    .Literal(unquote(text, tree.nodes[id].start)?)
+}
+
+pub fn Spec.read(source: str) -> Spec fails { Error } { Spec.of(parse(source)?)? }
+
+pub fn Spec.of(tree: runtime.Tree) -> Spec fails { Error } {
+    let spec = Spec {}
+    let names = std.Set.new<str>()
+    let mode: u64 = 0
+    for id in tree.children(tree.root()) {
+        match notation.Case.of(tree, id) {
+            .Lexical(kids) => if tree.text(kids[0]) == "%fragment" {
+                read_fragment(mut spec, tree, kids)?
+            } else {
+                read_token(mut spec, tree, kids, mode)?
+                let token = spec.tokens[spec.tokens.len() - 1]
+                if !names.insert(token.name.clone()) { fail Error.new(token.at, "duplicate token '${token.name}'") }
+            }
+            .Mode(_, name, _) => mode = open_mode(mut spec, word(tree, name))?
+            .Start(_, name, _) => {
+                if spec.start.is_some() { fail Error.new(tree.nodes[name].start, "duplicate %start directive") }
+                spec.start = .Some(word(tree, name))
+            }
+            .Parser(_, name, _) => {
+                let at = tree.nodes[name].start
+                if spec.algorithm.is_some() { fail Error.new(at, "duplicate %parser directive") }
+                spec.algorithm = .Some(Algorithm.from_name(tree.text(name)) ?? fail Error.new(at, "expected slr, lalr or lr1"))
+            }
+            .Level(kids) => {
+                let name = tree.text(kids[0])
+                let associativity = Associativity.from_directive(name)
+                let operands = [operand(tree, kid)? for kid in kids[1..kids.len() - 1]]
+                spec.levels.push(Level { associativity, operands })
+            }
+            .Production(head, _, choices, _) => read_choices(mut spec, tree, choices, word(tree, head), 0)?
+            _ => fail Error.new(tree.nodes[id].start, "unknown directive '${tree.text(id)}'")
+        }
+    }
+    spec.alternatives.append_move(std.mem.take(mut spec.helpers))
+    spec.name_literals()?
+    spec
+}
+
+priv fn Associativity.from_directive(name: str) -> Associativity {
+    match name {
+        "%left" => .Left
+        "%right" => .Right
+        "%nonassoc" => .Nonassoc
+        _ => .Undecided
+    }
+}
+
+priv fn read_fragment(mut spec: Spec, tree: runtime.Tree, kids: [u64]) fails { Error } {
+    let name = word(tree, kids[1])
+    for other in spec.fragments {
+        if other.name == name.text { fail Error.new(name.at, "duplicate fragment '${name.text}'") }
+    }
+    if spec.fragments.len() >= MAX_FRAGMENTS { fail Error.new(name.at, "more than 256 regex fragments") }
+    let body = body(tree, kids[2])?
+    spec.fragments.push(Fragment { name: name.text, body, at: tree.nodes[kids[2]].start })
+}
+
+priv fn read_token(mut spec: Spec, tree: runtime.Tree, kids: [u64], mode: u64) fails { Error } {
+    let name = word(tree, kids[1])
+    if spec.tokens.len() >= MAX_TOKENS { fail Error.new(name.at, "more than 511 token declarations") }
+    let turn: Turn = match tree.text(kids[3]) {
+        "%push" => .Push(word(tree, kids[4]))
+        "%switch" => .Switch(word(tree, kids[4]))
+        "%pop" => .Pop
+        _ => .Stay
+    }
+    spec.tokens.push(Token {
+        name: name.text
+        at: name.at
+        body: body(tree, kids[2])?
+        body_at: tree.nodes[kids[2]].start
+        skipped: tree.text(kids[0]) == "%skip"
+        mode
+        turn
+    })
+}
+
+priv fn open_mode(mut spec: Spec, move name: Word) -> u64 fails { Error } {
+    if spec.mode(name.text) is .Some(mode) { return mode }
+    if spec.modes.len() >= MAX_MODES { fail Error.new(name.at, "more than 32 lexer modes") }
+    spec.modes.push(name)
+    spec.modes.len() - 1
+}
+
+fn add_alternative(mut spec: Spec, move alternative: Alternative, invented: bool) fails { Error } {
+    if spec.alternatives.len() + spec.helpers.len() >= MAX_ALTERNATIVES {
+        fail Error.new(alternative.at, "grammar exceeds 2048 alternatives after expansion")
+    }
+    if invented { spec.helpers.push(alternative) } else { spec.alternatives.push(alternative) }
+}
+
+fn read_choices(mut spec: Spec, tree: runtime.Tree, id: u64, head: Word, depth: u64) fails { Error } {
+    for kid in tree.children(id) {
+        if tree.is_leaf(kid) { continue }
+        add_alternative(mut spec, read_branch(mut spec, tree, kid, head, depth)?, depth > 0)?
+    }
+}
+
+priv fn read_branch(mut spec: Spec, tree: runtime.Tree, id: u64, head: Word, depth: u64) -> Alternative fails { Error } {
+    let kids = tree.children(id)
+    let alternative = Alternative { head: head.text.clone(), at: tree.nodes[id].start, body: [] }
+    for i in 0..kids.len() {
+        match notation.Case.of(tree, kids[i]) {
+            .Factor(parts) => {
+                if i >= MAX_BODY { fail Error.new(tree.nodes[kids[i]].start, "alternative exceeds 256 symbols") }
+                alternative.body.push(read_factor(mut spec, tree, parts, depth)?)
+            }
+            .Token(.PercentPrec) => alternative.rank = .Some(operand(tree, kids[i + 1])?)
+            .Token(.At) => alternative.label = tree.text(kids[i + 1]).to_owned()
+            _ => {}
+        }
+    }
+    alternative
+}
+
+priv fn read_factor(mut spec: Spec, tree: runtime.Tree, parts: [u64], depth: u64) -> Operand fails { Error } {
+    let atom = read_atom(mut spec, tree, parts[0], depth)?
+    if parts.len() == 1 { return atom }
+    lower_repeat(mut spec, atom, word(tree, parts[1]))?
+}
+
+priv fn read_atom(mut spec: Spec, tree: runtime.Tree, id: u64, depth: u64) -> Operand fails { Error } {
+    let at = tree.nodes[id].start
+    match notation.Case.of(tree, id) {
+        .Group(_, choices, _) => {
+            if depth >= MAX_DEPTH { fail Error.new(at, "production groups exceed depth 32") }
+            let head = invent(mut spec, "group", at)?
+            read_choices(mut spec, tree, choices, head, depth + 1)?
+            .Name(head)
+        }
+        .List(kids) => {
+            if depth >= MAX_DEPTH { fail Error.new(at, "production groups exceed depth 32") }
+            let item = read_atom(mut spec, tree, kids[2], depth + 1)?
+            let separator = read_atom(mut spec, tree, kids[4], depth + 1)?
+            let trailing = kids.len() == 8
+            if trailing && tree.text(kids[6]) != "trailing" {
+                fail Error.new(tree.nodes[kids[6]].start, "expected trailing after list separator")
+            }
+            lower_list(mut spec, List { directive: word(tree, kids[0]), item, separator, trailing })?
+        }
+        _ => {
+            let atom = operand(tree, id)?
+            if atom.word().text == "" { fail Error.new(at, "use %empty for an empty production") }
+            atom
+        }
+    }
+}
+
+priv fn Spec.name_literals(mut spec: Spec) fails { Error } {
+    let known = std.Set.new<str>()
+    for token in spec.tokens {
+        if token.mode == 0 && token.body is .Literal(text) { let _ = known.insert(text.clone()) }
+    }
+    let literals: Vec<Word> = []
+    for alternative in spec.alternatives {
+        for operand in alternative.body {
+            if operand is .Literal(word) && !known.contains(word.text) { literals.push(word.clone()) }
+        }
+    }
+    literals.sort_by_key { word => word.at }
+    let tokens: Vec<Token> = []
+    for literal in literals {
+        if !known.insert(literal.text.clone()) { continue }
+        if tokens.len() + spec.tokens.len() >= MAX_TOKENS { fail Error.new(literal.at, "more than 511 tokens including literals") }
+        tokens.push(Token {
+            name: std.json.encode(literal.text), at: literal.at, body: .Literal(literal.text.clone()), body_at: literal.at
+        })
+    }
+    tokens.append_move(std.mem.take(mut spec.tokens))
+    spec.tokens = tokens
+}

@@ -1,0 +1,210 @@
+namespace runtime
+
+const MAX_REPAIR_WORK: u64 = 262144
+const MAX_PLACES: u64 = 16384
+const MAX_REPAIR_STACK: u64 = 1024
+
+@derive(Copy, Eq)
+pub struct TokenEdit {
+    pub index: u64
+    pub remove: Option<u64> = .None
+    pub insert: Option<u64> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct Change {
+    pub start: u64
+    pub end: u64
+    pub remove: Option<str> = .None
+    pub insert: Option<str> = .None
+    pub text: str = ""
+}
+
+@derive(Eq)
+pub enum Repair {
+    Valid
+    Found { fault: Error, changes: Vec<Change>, source: Option<str> }
+    NotFound { fault: Error, limited: bool }
+}
+
+@derive(Eq, Hash)
+struct Place {
+    index: u64
+    states: Vec<u64>
+}
+
+struct Candidate {
+    place: Place
+    edits: Vec<TokenEdit>
+}
+
+struct Search {
+    language: Language
+    tokens: Vec<Token>
+    work: u64 = MAX_REPAIR_WORK
+    slots: u64 = MAX_REPAIR_WORK
+    frontier: Vec<Candidate> = []
+    seen: std.Set<Place> = std.Set.new()
+    found: Option<Vec<TokenEdit>> = .None
+}
+
+fn Search.symbol(search: Search, index: u64) -> u64 { if index < search.tokens.len() { search.tokens[index].symbol } else { 0 } }
+
+fn Search.follow(mut search: Search, move candidate: Candidate, save: bool) fails { Exhausted } {
+    let Candidate { place, edits } = candidate
+    let Place { index, states } = place
+    while index <= search.tokens.len() {
+        if states.len() > MAX_REPAIR_STACK || states.len() > search.slots || search.seen.len() >= MAX_PLACES { fail Exhausted {} }
+        if !search.seen.insert(Place { index, states: states.clone() }) { return }
+        search.slots -= states.len()
+        if save { search.frontier.push(Candidate { place: Place { index, states: states.clone() }, edits: edits.clone() }) }
+        match search.language.advance(mut states, search.symbol(index), mut search.work)? {
+            .Some(.Accept) => {
+                search.found = .Some(edits)
+                return
+            }
+            .Some(.Shift(_)) => index += 1
+            _ => return
+        }
+    }
+}
+
+fn Search.attempt(mut search: Search, from: Candidate, edit: TokenEdit, save: bool) fails { Exhausted } {
+    let states = from.place.states.clone()
+    if edit.insert is .Some(symbol) {
+        let action = search.language.advance(mut states, symbol, mut search.work)?
+        if !(action is .Some(.Shift(_))) { return }
+    }
+    let edits = from.edits.clone()
+    edits.push(edit)
+    let index = if edit.remove.is_some() { edit.index + 1 } else { edit.index }
+    search.follow(Candidate { place: Place { index, states }, edits }, save)?
+}
+
+fn Search.expand(mut search: Search, from: Candidate, save: bool) fails { Exhausted } {
+    let index = from.place.index
+    let current = search.symbol(index)
+    let state = from.place.states[from.place.states.len() - 1]
+    let choices = [cell.symbol for cell in search.language.table.row(state) if search.language.is_visible(cell.symbol)]
+    for symbol in choices {
+        search.attempt(from, TokenEdit { index, insert: .Some(symbol) }, save)?
+        if search.found.is_some() { return }
+        if current == 0 || current == symbol { continue }
+        search.attempt(from, TokenEdit { index, remove: .Some(current), insert: .Some(symbol) }, save)?
+        if search.found.is_some() { return }
+    }
+    if current != 0 { search.attempt(from, TokenEdit { index, remove: .Some(current) }, save)? }
+}
+
+fn Search.run(mut search: Search, fault: u64, radius: u64) fails { Exhausted } {
+    let anchor = if search.tokens.len() > 64 && fault > 16 { fault - 16 } else { 0 }
+    let states: Vec<u64> = [0]
+    let budget = MAX_NODES
+    for token in search.tokens.view_of()[..anchor] { let _ = search.language.advance(mut states, token.symbol, mut budget)? }
+    search.follow(Candidate { place: Place { index: anchor, states }, edits: [] }, true)?
+    for cost in 1..=radius {
+        let previous = std.mem.take(mut search.frontier)
+        while previous.try_pop() is .Some(candidate) {
+            search.expand(candidate, cost < radius)?
+            if search.found.is_some() { return }
+        }
+    }
+}
+
+fn Language.first_fault(language: Language, source: str, tokens: Vec<Token>) -> Option<(u64, Error)> fails { Error } {
+    let states: Vec<u64> = [0]
+    let budget = MAX_NODES
+    for index in 0..=tokens.len() {
+        let end = Token { symbol: 0, start: source.len(), end: source.len() }
+        let token = if index < tokens.len() { tokens[index] } else { end }
+        let before = states.clone()
+        let action = try { language.advance(mut states, token.symbol, mut budget)? } catch {
+            Exhausted {} => fail Error.limit(token.start, "recognition budget exceeded")
+        }
+        if action.is_none() { return .Some((index, language.unexpected(before, source, token))) }
+    }
+    .None
+}
+
+fn Language.describe(language: Language, source: str, tokens: Vec<Token>, edit: TokenEdit) -> Change {
+    let at = if edit.index < tokens.len() { tokens[edit.index].start } else { source.len() }
+    Change {
+        start: at
+        end: if edit.remove.is_some() { tokens[edit.index].end } else { at }
+        remove: edit.remove.map { move symbol => language.name(symbol) }
+        insert: edit.insert.map { move symbol => language.name(symbol) }
+    }
+}
+
+fn hug_punctuation(mut changes: Vec<Change>, edits: Vec<TokenEdit>, tokens: Vec<Token>, language: Language) -> bool {
+    let moved = false
+    for i in 0..edits.len() {
+        let symbol = edits[i].insert ?? continue
+        let sample = language.terminals[symbol].sample
+        if edits[i].index == 0 || edits[i].remove.is_some() || sample.len() != 1 || !",;:)]}".contains(sample) { continue }
+        let left = tokens[edits[i].index - 1].end
+        if left == changes[i].start || (i > 0 && left < changes[i - 1].end) { continue }
+        changes[i].start = left
+        changes[i].end = left
+        moved = true
+    }
+    moved
+}
+
+fn write_changes(source: str, mut changes: Vec<Change>, edits: Vec<TokenEdit>, language: Language, gap: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    for i in 0..changes.len() {
+        out.push(source[at..changes[i].start])
+        let text = if out == "" { "" } else { gap.clone() }
+        if edits[i].insert is .Some(symbol) {
+            text.push(language.terminals[symbol].sample)
+            if changes[i].end < source.len() { text.push(gap) }
+        }
+        out.push(text)
+        changes[i].text = text
+        at = changes[i].end
+    }
+    out.push(source[at..])
+    out
+}
+
+fn Language.spell(language: Language, source: str, tokens: Vec<Token>, edits: Vec<TokenEdit>) -> (Vec<Change>, Option<str>) {
+    let changes = [language.describe(source, tokens, edit) for edit in edits]
+    for edit in edits {
+        if edit.insert is .Some(symbol) && language.terminals[symbol].sample == "" { return (changes, .None) }
+    }
+    let wanted: Vec<str> = []
+    let at: u64 = 0
+    for edit in edits {
+        for token in tokens.view_of()[at..edit.index] { wanted.push(source[token.start..token.end].clone()) }
+        if edit.insert is .Some(symbol) { wanted.push(language.terminals[symbol].sample.clone()) }
+        at = if edit.remove.is_some() { edit.index + 1 } else { edit.index }
+    }
+    for token in tokens.view_of()[at..] { wanted.push(source[token.start..token.end].clone()) }
+    for hug in [true, false] {
+        let placed = changes.clone()
+        if hug && !hug_punctuation(mut placed, edits, tokens, language) { continue }
+        for gap in GAPS {
+            let text = write_changes(source, mut placed, edits, language, gap)
+            let tree = try { language.parse(text)? } catch { Error { .. } => continue }
+            let leaves = [tree.text(id).to_owned() for id in 0..tree.nodes.len() if tree.is_leaf(id)]
+            if leaves == wanted { return (placed, .Some(text)) }
+        }
+    }
+    (changes, .None)
+}
+
+pub fn Language.repair(language: Language, source: str, radius: u64) -> Repair fails { Error } {
+    if radius > 4 { fail Error.invalid(0, "a repair can change at most 4 tokens") }
+    let tokens = language.tokenize(source)?
+    let .Some((index, fault)) = language.first_fault(source, tokens)? else { return .Valid }
+    let search = Search { language: language.clone(), tokens }
+    let limited = try {
+        search.run(index, radius)?
+        false
+    } catch { Exhausted {} => true }
+    let .Some(edits) = search.found else { return .NotFound { fault, limited } }
+    let (changes, repaired) = language.spell(source, search.tokens, edits)
+    .Found { fault, changes, source: repaired }
+}

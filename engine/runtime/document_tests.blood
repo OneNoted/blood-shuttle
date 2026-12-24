@@ -1,0 +1,80 @@
+namespace runtime
+
+fn agrees(document: Document, language: Language) -> bool {
+    let whole = Document.open(language, document.source)
+    whole.matches == document.matches && whole.error == document.error
+        && (try document.tree(language)) == (try whole.tree(language))
+        && (whole.error.is_some() || (try language.parse(document.source)) == (try document.tree(language)))
+}
+
+test "An edit near the end keeps the deep stack before it" {
+    let language = shuttle.compile("s: \"(\" s \")\" | %empty;")?
+    let document = Document.open(language, "(((())))")
+    let reuse = document.edit(language, Edit { start: 4, end: 4, text: "()" })?
+    assert reuse.kept_tokens == 4 && reuse.kept_nodes == 4 && reuse.kept_matches == 7 && agrees(document, language)
+    let missing = document.edit(language, Edit { start: 9, end: 10, text: "" })?
+    assert missing.kept_tokens == 9 && document.error.is_some() && agrees(document, language)
+    assert document.edit(language, Edit { start: 9, end: 9, text: ")" })?.kept_tokens == 9
+    assert document.error.is_none() && agrees(document, language)
+}
+
+test "Other text in the same place keeps the tree and shows the new words" {
+    let language = shuttle.compile("%skip S / +/; %token T /[a-z]+/; s: T+ tail; tail: %empty;")?
+    let document = Document.open(language, "one two three")
+    assert document.edit(language, Edit { start: 4, end: 7, text: "six" })?.kept_tokens == 3
+    assert document.tree(language)?.outline(language).contains("\"six\"") && agrees(document, language)
+    assert document.edit(language, Edit { start: 13, end: 13, text: "   " })?.kept_tokens == 3 && agrees(document, language)
+}
+
+test "A new lookahead replaces the reduction it had caused" {
+    let language = shuttle.compile("%parser lalr; s: left \"a\" | right \"b\"; left: \"x\"; right: \"x\";")?
+    let document = Document.open(language, "xa")
+    for text in ["b", "?", "a"] {
+        let _ = document.edit(language, Edit { start: 1, end: 2, text: text.clone() })?
+        assert document.error.is_some() == (text == "?") && agrees(document, language)
+    }
+}
+
+test "Refused edits leave the document alone" {
+    let language = shuttle.compile("s: \"🚢\"*;")?
+    let document = Document.open(language, "🚢")
+    assert (try document.edit(language, Edit { start: 2, end: 3, text: "" })).is_err() && document.source == "🚢"
+    let _ = document.edit(language, Edit { start: 0, end: 4, text: "" })?
+    assert document.source == "" && agrees(document, language)
+}
+
+test "A token that had looked ahead is scanned again when that text changes" {
+    let language = shuttle.compile("%token A /a|ab+z/; %token B /b/; %skip Other /./; s: (A | B)*;")?
+    let document = Document.open(language, "abbbbb🍂c")
+    assert document.matches[0].token.end == 1 && document.matches[0].reach == 10
+    let reuse = document.edit(language, Edit { start: 6, end: 10, text: "z" })?
+    assert reuse.kept_matches == 1 && reuse.new_matches == 1 && agrees(document, language)
+}
+
+test "Text that keeps its place in another mode is scanned again" {
+    let language = shuttle.compile("%skip Open /a/ %push In; %mode In; %token Close /a/ %pop; s: Close*;")?
+    let document = Document.open(language, "aaaa")
+    assert document.edit(language, Edit { start: 0, end: 1, text: "" })?.kept_matches == 0 && document.error.is_some()
+    let _ = document.edit(language, Edit { start: 0, end: 0, text: "a" })?
+    assert document.error.is_none() && agrees(document, language)
+}
+
+test "After any edits a document equals one that was read at once" (seed: u64) {
+    let sources = [
+        "%skip S / +/; %token N /[0-9]+/; e: e \"+\" t | t; t: t \"*\" a | a; a: N | \"(\" e \")\";"
+        "%token Open \"{\" %push In; %token Text /[^{]+/; %mode In; %token Id /[a-z]+/; %token Close \"}\" %pop; s: (Text | Open Id Close)*;"
+    ]
+    let pieces = ["1", "23", "+", "*", "(", ")", " ", "{", "}", "ab", "é", "?"]
+    let rng = std.rand.seeded(seed)
+    for source in sources {
+        let language = shuttle.compile(source)?
+        let document = Document.open(language, "1+(2*3)")
+        for _ in 0..60 {
+            let start = document.source.floor_char_boundary(rng.below(document.source.len() + 1))
+            let end = document.source.floor_char_boundary(std.num.min(document.source.len(), start + rng.below(4)))
+            let text = if rng.below(3) == 0 { "" } else { pieces[rng.below(pieces.len())].clone() }
+            let _ = document.edit(language, Edit { start, end: std.num.max(start, end), text })?
+            assert agrees(document, language)
+        }
+    }
+}

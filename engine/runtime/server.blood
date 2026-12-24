@@ -1,0 +1,308 @@
+namespace runtime
+
+const MAX_MESSAGE: u64 = 16_777_216
+const MAX_HEADER: u64 = 8192
+const MAX_BUFFERS: u64 = 64
+pub const MAX_BUFFER: u64 = 1_048_576
+
+struct Frames { bytes: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+fn content_length(header: str) -> u64 fails { Error } {
+    let length: Option<u64> = .None
+    for line in header.split("\r\n") {
+        let field = line.split_once(":") ?? fail Error.invalid(0, "malformed editor header")
+        if field.before.ascii_lower_str() != "content-length" { continue }
+        if length.is_some() { fail Error.invalid(0, "duplicate Content-Length") }
+        let size = field.after.trim().parse_u64() ?? fail Error.invalid(0, "invalid Content-Length")
+        if size == 0 || size > MAX_MESSAGE { fail Error.invalid(0, "editor message outside 1 byte to 16 MiB") }
+        length = .Some(size)
+    }
+    length ?? fail Error.invalid(0, "missing Content-Length")
+}
+
+pub fn Frames.next(mut frames: Frames) -> Option<str> fails { Error } {
+    let bytes = frames.bytes.view_of()
+    let end = std.bytes.find(bytes, 0, bytes.len(), b"\r\n\r\n")
+    if end == bytes.len() {
+        if bytes.len() > MAX_HEADER { fail Error.limit(0, "editor headers exceed 8192 bytes") }
+        return .None
+    }
+    let header = std.text.from_utf8_slice(bytes[..end]) ?? fail Error.invalid(0, "invalid header encoding")
+    let start = end + 4
+    let length = content_length(header)?
+    if bytes.len() < start + length { return .None }
+    let body = std.text.from_utf8_slice(bytes[start..start + length]) ?? fail Error.invalid(start, "invalid message UTF-8")
+    frames.bytes.consume(start + length)
+    .Some(body)
+}
+
+pub fn frame(body: str) -> str { "Content-Length: ${body.len()}\r\n\r\n$body" }
+
+@derive(std.Json)
+struct Message {
+    jsonrpc: str = ""
+    method: str
+    @std.Json(raw: true)
+    id: str = "null"
+    @std.Json(raw: true)
+    params: str = "null"
+}
+
+@derive(std.Json)
+struct Uri { uri: str }
+
+@derive(std.Json)
+struct Target {
+    @std.Json(rename: "textDocument")
+    document: Uri
+}
+
+@derive(std.Json)
+struct Versioned { uri: str, version: i64 }
+
+@derive(std.Json)
+struct Opened { uri: str, version: i64, text: str }
+
+@derive(std.Json)
+struct Open {
+    @std.Json(rename: "textDocument")
+    document: Opened
+}
+
+@derive(std.Json)
+struct ContentChange {
+    range: Option<Range> = .None
+    text: str
+}
+
+@derive(std.Json)
+struct Changed {
+    @std.Json(rename: "textDocument")
+    document: Versioned
+    @std.Json(rename: "contentChanges")
+    changes: Vec<ContentChange> = []
+}
+
+@derive(std.Json)
+struct ChangedHeader {
+    @std.Json(rename: "textDocument")
+    document: Versioned
+}
+
+@derive(Copy, std.Json)
+pub struct Cursor { pub position: Point }
+
+pub struct Buffer {
+    pub uri: str
+    pub version: i64
+    pub document: Document
+    pub synced: bool = true
+}
+
+@derive(Copy, Eq)
+enum Phase { Waiting, Running, Stopping, Stopped }
+
+pub struct Server {
+    phase: Phase = .Waiting
+    clean: bool = false
+    pub versioned: bool = false
+    pub buffers: Vec<Buffer> = []
+}
+
+pub struct Query {
+    pub id: str
+    pub method: str
+    pub params: str
+    pub buffer: u64
+}
+
+pub enum Incoming {
+    Nothing
+    Reply(str)
+    Changed(u64)
+    Query(Query)
+}
+
+pub fn decode<T: std.Json>(params: str, what: str) -> T fails { Error } {
+    std.json.decode<T>(params) ?? fail Error.invalid(0, "expected $what")
+}
+
+fn accepted(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
+
+fn refused(id: str, code: i64, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}"
+}
+
+fn notify(method: str, params: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":$params}" }
+
+pub fn Query.reply(query: Query, move answer: Result<str, Error>) -> str {
+    match answer {
+        .Ok(result) => accepted(query.id, result)
+        .Err(error) => refused(query.id, -32602, error.message())
+    }
+}
+
+@derive(Eq, std.Json)
+pub struct Issue {
+    pub range: Range
+    pub message: str
+    pub code: str
+    pub source: str = "Shuttle"
+    pub severity: u64 = 1
+}
+
+@derive(std.Json)
+struct Diagnostics {
+    uri: str
+    version: Option<i64> = .None
+    diagnostics: Vec<Issue>
+}
+
+pub fn Buffer.syntax_issues(buffer: Buffer) -> Vec<Issue> fails { Error } {
+    let .Some(error) = buffer.document.error else { return [] }
+    [Issue { range: Lines.of(buffer.document.source).char_range(error.at)?, message: error.message(), code: "syntax" }]
+}
+
+pub fn Buffer.publish(buffer: Buffer, issues: Result<Vec<Issue>, Error>) -> str {
+    match issues {
+        .Ok(found) => notify("textDocument/publishDiagnostics", std.json.encode(Diagnostics {
+            uri: buffer.uri.clone(), version: .Some(buffer.version), diagnostics: found.clone()
+        }))
+        .Err(error) => log(error)
+    }
+}
+
+fn log(error: Error) -> str {
+    notify("window/logMessage", "{\"type\":1,\"message\":${std.json.encode(error.message())}}")
+}
+
+fn supports_versions(params: str) -> bool {
+    let value = std.json.decode<std.json.Value>(params) ?? return false
+    for name in ["capabilities", "workspace", "workspaceEdit", "documentChanges"] { value = value.get(name) ?? return false }
+    value is .Bool(true)
+}
+
+pub fn Server.accept(mut server: Server, language: Language, body: str, features: str) -> Incoming {
+    let message = std.json.decode<Message>(body) ?? {
+        let readable = (try std.json.decode<std.json.Value>(body)).is_ok()
+        return .Reply(if readable { refused("null", -32600, "invalid request") } else { refused("null", -32700, "invalid JSON") })
+    }
+    if message.jsonrpc != "2.0" { return .Reply(refused("null", -32600, "expected JSON-RPC 2.0")) }
+    if message.id == "null" { return server.notified(language, message) }
+    if !message.id.starts_with("\"") && (try std.json.decode<i32>(message.id)).is_err() {
+        return .Reply(refused("null", -32600, "invalid request id"))
+    }
+    let id = message.id
+    if server.phase == .Stopping { return .Reply(refused(id, -32600, "server shut down")) }
+    if message.method == "initialize" {
+        if server.phase != .Waiting { return .Reply(refused(id, -32600, "server already initialized")) }
+        server.phase = .Running
+        server.versioned = supports_versions(message.params)
+        return .Reply(accepted(id, "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}$features}}"))
+    }
+    if server.phase == .Waiting { return .Reply(refused(id, -32002, "server not initialized")) }
+    if message.method == "shutdown" {
+        server.phase = .Stopping
+        return .Reply(accepted(id, "null"))
+    }
+    let target = std.json.decode<Target>(message.params) ?? return .Reply(refused(id, -32601, "unknown method ${message.method}"))
+    let buffer = server.find(target.document.uri) ?? return .Reply(refused(id, -32602, "document not open"))
+    if !server.buffers[buffer].synced { return .Reply(refused(id, -32602, "document needs full synchronization")) }
+    .Query(Query { id, method: message.method, params: message.params, buffer })
+}
+
+fn Server.find(server: Server, uri: str) -> Option<u64> { server.buffers.find_index { buffer => buffer.uri == uri } }
+
+fn Server.notified(mut server: Server, language: Language, message: Message) -> Incoming {
+    if message.method == "exit" {
+        server.clean = server.phase == .Stopping
+        server.phase = .Stopped
+        return .Nothing
+    }
+    if server.phase != .Running { return .Nothing }
+    let result = try {
+        match message.method {
+            "textDocument/didOpen" => server.open(language, decode<Open>(message.params, "didOpen parameters")?)?
+            "textDocument/didChange" => server.change(language, message.params)?
+            "textDocument/didClose" => server.close(decode<Target>(message.params, "didClose parameters")?.document.uri)
+            _ => Incoming.Nothing
+        }
+    }
+    match move result {
+        .Ok(incoming) => incoming
+        .Err(error) => .Reply(log(error))
+    }
+}
+
+fn Server.open(mut server: Server, language: Language, move params: Open) -> Incoming fails { Error } {
+    let opened = params.document
+    if opened.uri == "" || opened.uri.len() > 4096 { fail Error.invalid(0, "invalid document URI") }
+    if server.find(opened.uri).is_some() { fail Error.invalid(0, "document already open") }
+    if server.buffers.len() >= MAX_BUFFERS { fail Error.limit(0, "64 open documents allowed") }
+    if opened.text.len() > MAX_BUFFER { fail Error.limit(0, "document exceeds 1 MiB") }
+    server.buffers.push(Buffer { uri: opened.uri, version: opened.version, document: Document.open(language, opened.text) })
+    .Changed(server.buffers.len() - 1)
+}
+
+fn Server.close(mut server: Server, uri: str) -> Incoming {
+    if server.find(uri).is_none() { return .Nothing }
+    server.buffers.retain { buffer => buffer.uri != uri }
+    .Reply(notify("textDocument/publishDiagnostics", std.json.encode(Diagnostics { uri: uri.clone(), diagnostics: [] })))
+}
+
+fn Server.change(mut server: Server, language: Language, params: str) -> Incoming fails { Error } {
+    let changed = std.json.decode<Changed>(params) ?? {
+        let header = decode<ChangedHeader>(params, "didChange parameters")?
+        Changed { document: header.document }
+    }
+    let i = server.find(changed.document.uri) ?? fail Error.invalid(0, "document not open")
+    if changed.document.version <= server.buffers[i].version { return .Nothing }
+    server.buffers[i].version = changed.document.version
+    let next = try { server.buffers[i].revised(language, changed.changes)? }
+    server.buffers[i].synced = next.is_ok()
+    match move next {
+        .Ok(document) => server.buffers[i].document = document
+        .Err(error) => fail error
+    }
+    .Changed(i)
+}
+
+fn Buffer.revised(buffer: Buffer, language: Language, changes: Vec<ContentChange>) -> Document fails { Error } {
+    if changes.is_empty() { fail Error.invalid(0, "expected content changes") }
+    let document = buffer.document.clone()
+    for i in 0..changes.len() {
+        if changes[i].range is .Some(range) {
+            if i == 0 && !buffer.synced { fail Error.invalid(0, "resend the whole document") }
+            let _ = document.edit(language, Lines.of(document.source).edit(range, changes[i].text)?)?
+        } else {
+            document = Document.open(language, changes[i].text)
+        }
+        if document.source.len() > MAX_BUFFER { fail Error.limit(0, "document exceeds 1 MiB") }
+    }
+    document
+}
+
+pub fn run_server(respond: (mut Server, str) -> Option<str> from { respond }) -> u8 needs { std.sys.Stdio } {
+    let server = Server {}
+    let frames = Frames {}
+    try {
+        while server.phase != .Stopped {
+            if frames.next()? is .Some(body) {
+                if respond(mut server, body) is .Some(text) { std.sys.Stdio.write_out(frame(text))? }
+            } else if std.sys.Stdio.read_in(mut frames.bytes)? == 0 {
+                if !frames.bytes.is_empty() { fail Error.invalid(0, "truncated editor message") }
+                return 1
+            }
+        }
+        if server.clean { 0 } else { 1 }
+    } catch {
+        Error { at, reason } => {
+            std.sys.Stdio.eprintln("editor stream: ${Error { at, reason }.message()}")
+            2
+        }
+        std.sys.IoError { kind, .. } => {
+            std.sys.Stdio.eprintln("editor stream: $kind")
+            1
+        }
+    }
+}

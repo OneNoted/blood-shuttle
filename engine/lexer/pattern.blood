@@ -1,0 +1,143 @@
+namespace lexer
+
+struct Pattern {
+    text: str
+    base: u64
+    at: u64 = 0
+}
+
+@derive(Copy)
+struct Count {
+    low: u64
+    high: Option<u64>
+}
+
+fn Pattern.position(pattern: Pattern) -> u64 { pattern.base + pattern.at }
+
+fn Pattern.fault(pattern: Pattern, message: str) -> grammar.Error { grammar.Error.new(pattern.position(), message) }
+
+fn Pattern.is_done(pattern: Pattern) -> bool { pattern.at >= pattern.text.len() }
+
+fn Pattern.sees(pattern: Pattern, byte: u8) -> bool { !pattern.is_done() && pattern.text.byte(pattern.at) == byte }
+
+fn Pattern.at_branch_end(pattern: Pattern) -> bool { pattern.is_done() || pattern.sees('|') || pattern.sees(')') }
+
+fn Pattern.take(mut pattern: Pattern, byte: u8) -> bool {
+    let seen = pattern.sees(byte)
+    if seen { pattern.at += 1 }
+    seen
+}
+
+fn Pattern.fragment_name(mut pattern: Pattern) -> str fails { grammar.Error } {
+    let start = pattern.at
+    if pattern.is_done() || !is_name_start(pattern.text.byte(start)) { fail pattern.fault("expected a fragment name") }
+    pattern.at = pattern.text.skip_bytes(start) { byte => is_name_part(byte) }
+    let name = pattern.text[start..pattern.at].clone()
+    if !pattern.take('}') { fail pattern.fault("expected } after fragment name") }
+    name
+}
+
+fn Pattern.number(mut pattern: Pattern) -> u64 fails { grammar.Error } {
+    let start = pattern.at
+    pattern.at = pattern.text.skip_bytes(start) { byte => std.text.is_ascii_digit(byte) }
+    if pattern.at == start { fail pattern.fault("expected a repeat count") }
+    let count = pattern.text[start..pattern.at].parse_u64() ?? MAX_REPEAT + 1
+    if count > MAX_REPEAT { fail pattern.fault("repeat count exceeds 1024") }
+    count
+}
+
+fn Pattern.count(mut pattern: Pattern) -> Option<Count> fails { grammar.Error } {
+    if pattern.take('*') { return .Some(Count { low: 0, high: .None }) }
+    if pattern.take('+') { return .Some(Count { low: 1, high: .None }) }
+    if pattern.take('?') { return .Some(Count { low: 0, high: .Some(1) }) }
+    let next = pattern.at + 1
+    if !pattern.sees('{') || next >= pattern.text.len() || !std.text.is_ascii_digit(pattern.text.byte(next)) { return .None }
+    let at = pattern.position()
+    pattern.at = next
+    let low = pattern.number()?
+    let high = Option.Some(low)
+    if pattern.take(',') { high = if pattern.sees('}') { .None } else { .Some(pattern.number()?) } }
+    if !pattern.take('}') { fail pattern.fault("expected } after repeat count") }
+    if high is .Some(limit) && limit < low { fail grammar.Error.new(at, "inverted repeat range") }
+    .Some(Count { low, high })
+}
+
+fn Pattern.class(mut pattern: Pattern) -> Vec<Range> fails { grammar.Error } {
+    if pattern.take('.') { return complement(single('\n')) }
+    let start = pattern.position()
+    if !pattern.take('[') {
+        if "*+?^$$]{}".contains(pattern.text[pattern.at..pattern.at + pattern.text.decode_char(pattern.at).len]) {
+            fail pattern.fault("unexpected pattern operator, escape for a literal match")
+        }
+        return pattern.member()?
+    }
+    let negated = pattern.take('^')
+    let ranges: Vec<Range> = []
+    while !pattern.take(']') {
+        if pattern.is_done() { fail grammar.Error.new(start, "unterminated character class") }
+        let first = pattern.member()?
+        let after = pattern.at + 1
+        if pattern.sees('-') && after < pattern.text.len() && pattern.text.byte(after) != ']' {
+            let at = pattern.position()
+            pattern.at = after
+            let last = pattern.member()?
+            if first.len() != 1 || last.len() != 1 || first[0].low != first[0].high || last[0].low != last[0].high {
+                fail grammar.Error.new(at, "range endpoints must be single characters")
+            }
+            if last[0].low < first[0].low { fail grammar.Error.new(at, "reversed character range") }
+            ranges.push(Range { low: first[0].low, high: last[0].low })
+        } else {
+            ranges.append_copy(first)
+        }
+        if ranges.len() > 4096 { fail pattern.fault("character class too large") }
+    }
+    if ranges.is_empty() { fail grammar.Error.new(start, "empty character class") }
+    let merged = merge(ranges)
+    if negated { complement(merged) } else { merged }
+}
+
+fn Pattern.member(mut pattern: Pattern) -> Vec<Range> fails { grammar.Error } {
+    if pattern.is_done() { fail pattern.fault("expected a character") }
+    let char = pattern.text.decode_char(pattern.at)
+    pattern.at += char.len
+    if char.c != '\\' { return single(char.c.to_u64()) }
+    if pattern.is_done() { fail pattern.fault("incomplete escape") }
+    let letter = pattern.text.byte(pattern.at)
+    if letter >= 128 { fail pattern.fault("unexpected escape before Unicode character") }
+    pattern.at += 1
+    match letter {
+        'x' => return single(pattern.hex(2)?)
+        'u' => {
+            if !pattern.take('{') { fail pattern.fault("expected { after \\u") }
+            let code = pattern.hex(6)?
+            if !pattern.take('}') { fail pattern.fault("expected one to six hex digits and }") }
+            return single(code)
+        }
+        'n' => return single('\n')
+        't' => return single('\t')
+        'r' => return single('\r')
+        'f' => return single(12)
+        '0' => return single(0)
+        _ => {}
+    }
+    if shorthand(letter) is .Some(ranges) { return ranges }
+    if is_name_part(letter) { fail grammar.Error.new(pattern.position() - 2, "unsupported pattern escape") }
+    single(letter.to_u64())
+}
+
+fn Pattern.hex(mut pattern: Pattern, limit: u64) -> u64 fails { grammar.Error } {
+    let start = pattern.at
+    let code: u64 = 0
+    while !pattern.is_done() && pattern.at - start < limit {
+        code = code * 16 + (std.enc.hex_nibble(pattern.text.byte(pattern.at)) ?? break).to_u64()
+        pattern.at += 1
+    }
+    if limit == 2 && pattern.at - start != 2 { fail pattern.fault("expected two hex digits") }
+    if pattern.at == start { fail pattern.fault("expected one to six hex digits and }") }
+    if code > LAST_CHAR || (code >= 0xd800 && code <= 0xdfff) { fail grammar.Error.new(pattern.base + start, "invalid Unicode scalar") }
+    code
+}
+
+fn is_name_start(byte: u8) -> bool { std.text.is_ascii_alpha(byte) || byte == '_' }
+
+fn is_name_part(byte: u8) -> bool { std.text.is_ascii_alnum(byte) || byte == '_' }

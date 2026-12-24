@@ -1,0 +1,207 @@
+namespace editor
+
+@derive(Copy, Eq, std.Name, cli.Value)
+pub enum Kind { Symbol, Token, Skip, Production, Precedence, Fragment, Mode, Label, @cli.Value(hidden: true) Literal }
+
+@derive(Copy, Eq, Hash, std.Name)
+enum Domain { Symbol, Fragment, Mode, Label, Literal }
+
+fn Kind.domain(kind: Kind) -> Domain {
+    match kind {
+        .Symbol | .Token | .Skip | .Production | .Precedence => .Symbol
+        .Fragment => .Fragment
+        .Mode => .Mode
+        .Label => .Label
+        .Literal => .Literal
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Role { Definition, Spelling, Use }
+
+@derive(Copy, Eq)
+pub struct Site {
+    pub start: u64
+    pub end: u64
+    pub role: Role
+    pub editable: bool = true
+}
+
+@derive(Eq)
+pub struct Binding {
+    pub name: str
+    pub kind: Kind
+    pub sites: Vec<Site> = []
+}
+
+pub fn Binding.is_defined(binding: Binding) -> bool {
+    binding.kind == .Literal || (binding.kind == .Mode && binding.name == "INITIAL")
+        || (binding.sites.any { site => site.role == .Definition })
+}
+
+pub struct Index {
+    pub tree: runtime.Tree
+    pub bindings: Vec<Binding> = []
+    ids: Map<(Domain, str), u64> = Map.new()
+    aliases: Map<str, str> = Map.new()
+}
+
+@derive(Copy)
+pub struct Hit {
+    pub binding: u64
+    pub site: Site
+}
+
+fn Index.add(mut index: Index, kind: Kind, name: str, site: Site) {
+    let id = index.ids.ensure((kind.domain(), name.clone()), index.bindings.len())
+    if id == index.bindings.len() { index.bindings.push(Binding { name: name.clone(), kind }) }
+    if site.role == .Definition && index.bindings[id].kind == .Symbol { index.bindings[id].kind = kind }
+    index.bindings[id].sites.push(site)
+}
+
+fn Index.site(index: Index, node: u64, role: Role) -> Site {
+    Site { start: index.tree.nodes[node].start, end: index.tree.nodes[node].end, role }
+}
+
+fn Index.define(mut index: Index, kind: Kind, node: u64) {
+    let name = index.tree.text(node).to_owned()
+    index.add(kind, name, Site { editable: name != "INITIAL", ..index.site(node, .Definition) })
+}
+
+fn Index.use_operand(mut index: Index, node: u64) fails { grammar.Error } {
+    let site = index.site(node, .Use)
+    match grammar.operand(index.tree, node)? {
+        .Name(word) => index.add(.Symbol, word.text, site)
+        .Literal(word) => {
+            let fixed = Site { editable: false, ..site }
+            if index.aliases.lookup(word.text) is .Some(name) { index.add(.Symbol, name, fixed) } else { index.add(.Literal, word.text, fixed) }
+        }
+    }
+}
+
+fn Index.define_lexical(mut index: Index, kids: Vec<u64>, initial: bool) fails { grammar.Error } {
+    let kind: Kind = match index.tree.text(kids[0]) {
+        "%fragment" => .Fragment
+        "%skip" => .Skip
+        _ => .Token
+    }
+    index.define(kind, kids[1])
+    if kind == .Fragment || index.tree.text(kids[2]).starts_with("/") { return }
+    let name = index.tree.text(kids[1]).to_owned()
+    index.add(kind, name, Site { editable: false, ..index.site(kids[2], .Spelling) })
+    let spelling = grammar.operand(index.tree, kids[2])?.word().text.clone()
+    if initial && !index.aliases.contains(spelling) { index.aliases.insert(spelling, name) }
+}
+
+fn Index.use_fragments(mut index: Index, node: u64) {
+    let text = index.tree.text(node).to_owned()
+    let base = index.tree.nodes[node].start
+    let in_class = false
+    let at: u64 = 1
+    while at < text.len() {
+        let byte = text.byte(at)
+        at += 1
+        if byte == '\\' {
+            if text[at..].starts_with("u{") { at = text.find_from("}", at) ?? text.len() } else { at += text.decode_char(at).len }
+            continue
+        }
+        if byte == '[' || byte == ']' { in_class = byte == '[' }
+        if byte != '{' || in_class { continue }
+        let end = text.skip_bytes(at) { part => std.text.is_ascii_alnum(part) || part == '_' }
+        if end == at || std.text.is_ascii_digit(text.byte(at)) || text.byte(end) != '}' { continue }
+        index.add(.Fragment, text[at..end].clone(), Site { start: base + at, end: base + end, role: .Use })
+        at = end
+    }
+}
+
+pub fn Index.of(move tree: runtime.Tree) -> Index fails { grammar.Error } {
+    let index = Index { tree }
+    let declarations = index.tree.children(index.tree.root()).to_vec()
+    let initial = true
+    for id in declarations {
+        match notation.Case.of(index.tree, id) {
+            .Lexical(kids) => index.define_lexical(kids.to_vec(), initial)?
+            .Production(head, _, _, _) => index.define(.Production, head)
+            .Mode(_, name, _) => {
+                initial = index.tree.text(name) == "INITIAL"
+                index.define(.Mode, name)
+            }
+            _ => {}
+        }
+    }
+    for id in declarations {
+        if !(notation.Case.of(index.tree, id) is .Level(_)) { continue }
+        let kids = index.tree.children(id).to_vec()
+        for kid in kids.view_of()[1..kids.len() - 1] {
+            let name = index.tree.text(kid).to_owned()
+            if name.starts_with("\"") || index.ids.contains((.Symbol, name.clone())) { index.use_operand(kid)? } else { index.define(.Precedence, kid) }
+        }
+    }
+    for id in 0..index.tree.nodes.len() { index.use_node(id)? }
+    for binding in mut index.bindings { binding.sites.sort_by_key { site => site.start } }
+    index
+}
+
+fn Index.use_node(mut index: Index, id: u64) fails { grammar.Error } {
+    let kids = index.tree.children(id).to_vec()
+    match notation.Case.of(index.tree, id) {
+        .Lexical(_) => {
+            if index.tree.text(kids[2]).starts_with("/") { index.use_fragments(kids[2]) }
+            if kids.len() == 6 {
+                let name = index.tree.text(kids[4]).to_owned()
+                index.add(.Mode, name, Site { editable: name != "INITIAL", ..index.site(kids[4], .Use) })
+            }
+        }
+        .Symbol(name) => index.use_operand(name)?
+        .Literal(name) => index.use_operand(name)?
+        .Start(_, name, _) => index.use_operand(name)?
+        .Branch(_) => for i in 0..kids.len() {
+            match index.tree.text(kids[i]) {
+                "@" => index.define(.Label, kids[i + 1])
+                "%prec" => index.use_operand(kids[i + 1])?
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn Index.read(source: str) -> Index fails { grammar.Error } { Index.of(grammar.parse(source)?)? }
+
+pub fn Index.at(index: Index, offset: u64) -> Option<Hit> {
+    for binding in 0..index.bindings.len() {
+        for site in index.bindings[binding].sites {
+            if site.start <= offset && offset < site.end { return .Some(Hit { binding, site }) }
+        }
+    }
+    .None
+}
+
+pub fn Index.find(index: Index, kind: Kind, name: str) -> Option<u64> { index.ids.lookup((kind.domain(), name.clone())) }
+
+pub fn Index.describe(index: Index, id: u64) -> str {
+    let binding = index.bindings[id]
+    let name = binding.name
+    let definitions = [site for site in binding.sites if site.role == .Definition]
+    match binding.kind {
+        .Label => {
+            let count = if binding.sites.len() == 1 { "one alternative" } else { "${binding.sites.len()} alternatives" }
+            return "Case .${emit.variant_name(name)} for $count"
+        }
+        .Literal => return "Implicit token ${std.json.encode(name)} in INITIAL"
+        .Mode if name == "INITIAL" => return "Built-in root scanner mode"
+        .Mode if definitions.len() == 1 => return "Lexer mode $name"
+        .Mode if definitions.len() > 1 => return "Lexer mode $name in ${definitions.len()} sections"
+        _ => {}
+    }
+    if definitions.is_empty() { return "Unresolved ${binding.kind.name()} '$name'" }
+    for declaration in index.tree.children(index.tree.root()) {
+        let node = index.tree.nodes[declaration]
+        if node.start > definitions[0].start || definitions[0].start >= node.end { continue }
+        let text = index.tree.text(declaration)
+        let first = text[..text.find_byte_from(0, { byte => byte == '\n' || byte == '\r' }) ?? text.len()].clone()
+        if first.len() > 160 { first = first[..first.floor_char_boundary(160)].clone() }
+        return if first.len() < text.len() { "$first…" } else { first }
+    }
+    "${binding.kind.name()} $name"
+}

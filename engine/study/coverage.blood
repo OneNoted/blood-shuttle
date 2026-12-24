@@ -1,0 +1,68 @@
+namespace study
+
+pub struct Coverage {
+    pub tokens: Vec<u64>
+    pub rules: Vec<u64>
+    pub states: Vec<u64>
+    pub cells: Vec<u64>
+}
+
+pub fn Coverage.new(language: runtime.Language) -> Coverage {
+    Coverage {
+        tokens: Vec.filled(language.terminals.len(), 0)
+        rules: Vec.filled(language.rules.len(), 0)
+        states: Vec.filled(language.table.starts.len() - 1, 0)
+        cells: Vec.filled(language.table.cells.len(), 0)
+    }
+}
+
+pub fn Coverage.add(mut coverage: Coverage, language: runtime.Language, source: str) fails { runtime.Error } {
+    let tokens = language.scan(source)?
+    let visible = [token for token in tokens if language.is_visible(token.symbol)]
+    let _ = language.parse_tokens(source, visible)?
+    for token in tokens { coverage.tokens[token.symbol] += 1 }
+    visible.push(runtime.Token { symbol: 0, start: source.len(), end: source.len() })
+    let states: Vec<u64> = [0]
+    for token in visible { coverage.follow(language, mut states, token.symbol) }
+}
+
+fn Coverage.follow(mut coverage: Coverage, language: runtime.Language, mut states: Vec<u64>, symbol: u64) {
+    let table = language.table
+    loop {
+        let state = states[states.len() - 1]
+        coverage.states[state] += 1
+        let place = table.place(state, symbol) ?? return
+        coverage.cells[place] += 1
+        let .Reduce(rule) = table.cells[place].action else {
+            if table.cells[place].action is .Shift(next) { states.push(next) }
+            return
+        }
+        coverage.rules[rule] += 1
+        states.truncate(states.len() - language.rules[rule].body.len())
+        let goto = table.place(states[states.len() - 1], language.rules[rule].head) ?? return
+        coverage.cells[goto] += 1
+        if table.cells[goto].action is .Goto(next) { states.push(next) }
+    }
+}
+
+fn share(name: str, counts: [u64]) -> str {
+    let hit = [n for n in counts if n > 0].len()
+    "$name $hit of ${counts.len()}\n"
+}
+
+pub fn Coverage.report(coverage: Coverage, language: runtime.Language) -> str {
+    let out = share("tokens ", coverage.tokens.view_of()[1..])
+    out.push(share("rules  ", coverage.rules.view_of()[1..]))
+    out.push(share("states ", coverage.states))
+    out.push(share("actions", coverage.cells))
+    for symbol in 1..coverage.tokens.len() {
+        if coverage.tokens[symbol] == 0 { out.push("untested token ${language.symbols[symbol]}\n") }
+    }
+    for id in 1..coverage.rules.len() {
+        let rule = language.rules[id]
+        if coverage.rules[id] > 0 || rule.spliced { continue }
+        let label = if rule.label == "" { "" } else { " @${rule.label}" }
+        out.push("untested rule $id ${language.symbols[rule.head]}$label\n")
+    }
+    out
+}

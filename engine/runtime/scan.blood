@@ -1,0 +1,103 @@
+namespace runtime
+
+@derive(Copy, Eq, std.Json)
+pub struct Token {
+    pub symbol: u64
+    pub start: u64
+    pub end: u64
+}
+
+@derive(Copy, Eq)
+pub struct Match {
+    pub token: Token
+    pub reach: u64
+    pub work: u64
+}
+
+@derive(Copy, Eq)
+struct Frame {
+    mode: u64 = 0
+    at: u64 = 0
+}
+
+@derive(Eq)
+pub struct Modes { frames: Vec<Frame> = [Frame {}] }
+
+pub fn Modes.active(modes: Modes) -> u64 { modes.frames[modes.frames.len() - 1].mode }
+
+pub fn Modes.is_closed(modes: Modes) -> bool { modes.frames.len() == 1 && modes.active() == 0 }
+
+pub fn Modes.turn(mut modes: Modes, turn: Turn, at: u64) fails { Error } {
+    let last = modes.frames.len() - 1
+    match turn {
+        .Stay => {}
+        .Push(mode) => {
+            if last == 63 { fail Error.limit(at, "lexer mode nesting exceeds 64 frames") }
+            modes.frames.push(Frame { mode, at })
+        }
+        .Pop => {
+            if last == 0 { fail Error.invalid(at, "cannot pop the root lexer mode") }
+            modes.frames.truncate(last)
+        }
+        .Switch(mode) => modes.frames[last] = Frame { mode, at }
+    }
+}
+
+pub fn Modes.finish(modes: Modes, language: Language) fails { Error } {
+    if modes.is_closed() { return }
+    let frame = modes.frames[modes.frames.len() - 1]
+    fail Error { at: frame.at, reason: .Unclosed(language.modes[frame.mode].clone()) }
+}
+
+pub fn scan_budget(source: str) -> u64 fails { Error } {
+    if source.len() > MAX_INPUT { fail Error.limit(0, "input exceeds 64 MiB") }
+    8192 + 32 * source.len()
+}
+
+pub fn Scanner.longest(scanner: Scanner, source: str, start: u64, mode: u64, mut budget: u64) -> Match fails { Error } {
+    let before = budget
+    let state = mode
+    let at = start
+    let token = Token { symbol: 0, start, end: start }
+    let reach = source.len() + 1
+    while at < source.len() {
+        if budget == 0 { fail Error.limit(start, "lexer lookahead budget exceeded") }
+        budget -= 1
+        let char = source.decode_char(at)
+        state = scanner.step(state, char.c.to_u64())
+        at += char.len
+        if state == 0 {
+            reach = at
+            break
+        }
+        if scanner.accepts[state] != 0 { token = Token { symbol: scanner.accepts[state], start, end: at } }
+    }
+    if token.symbol == 0 {
+        fail Error { at: start, reason: .NoToken(source[start..start + source.decode_char(start).len].clone()) }
+    }
+    Match { token, reach, work: before - budget }
+}
+
+pub fn Language.scan_from(language: Language, source: str, start: u64, mut modes: Modes) -> Vec<Match> fails { Error } {
+    let matches: Vec<Match> = []
+    let budget = scan_budget(source)?
+    let at = start
+    while at < source.len() {
+        let found = language.scanner.longest(source, at, modes.active(), mut budget)?
+        modes.turn(language.terminals[found.token.symbol].turn, at)?
+        matches.push(found)
+        at = found.token.end
+    }
+    matches
+}
+
+pub fn Language.scan(language: Language, source: str) -> Vec<Token> fails { Error } {
+    let modes = Modes {}
+    let matches = language.scan_from(source, 0, mut modes)?
+    modes.finish(language)?
+    [found.token for found in matches]
+}
+
+pub fn Language.tokenize(language: Language, source: str) -> Vec<Token> fails { Error } {
+    [token for token in language.scan(source)? if language.is_visible(token.symbol)]
+}

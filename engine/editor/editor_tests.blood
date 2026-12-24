@@ -1,0 +1,209 @@
+namespace editor
+
+fn names(index: Index, kind: Kind, name: str) -> Vec<str> fails { std.NotFound } {
+    let id = index.find(kind, name) ?? fail std.NotFound {}
+    [index.tree.source[site.start..site.end].clone() for site in index.bindings[id].sites]
+}
+
+test "Tokens, modes, labels and fragments with one name stay apart" {
+    let index = Index.read("%token A /{A}/ %push A; %fragment A /[a-z]/; %mode A; %token End /z/ %pop; s: A End @A;")?
+    for kind in [Kind.Fragment, .Mode, .Symbol] { assert names(index, kind, "A")? == ["A", "A"] }
+    assert names(index, .Label, "A")? == ["A"]
+}
+
+test "Literals and precedence lead to the token they spell" {
+    let index = Index.read("%token Op \"-\"; %left \"-\"; %precedence U; %start s; s: \"-\" s %prec U @negative; s: Op;")?
+    assert names(index, .Token, "Op")? == ["Op", "\"-\"", "\"-\"", "\"-\"", "Op"]
+    assert names(index, .Production, "s")?.len() == 4 && names(index, .Precedence, "U")?.len() == 2
+    let late = Index.read("s: \"x\" %prec U; %precedence U;")?
+    assert late.bindings.any({ binding => binding.name == "U" && binding.kind == .Precedence && binding.is_defined() })
+}
+
+test "Only real fragment references inside a pattern count" {
+    let index = Index.read("%fragment Face /x/; %token T /🙂{Face}{2}[{Face}]\\{Face\\}\\u{Face}/; # Face")?
+    assert names(index, .Fragment, "Face")? == ["Face", "Face"]
+}
+
+test "Unresolved names are found and the word trailing is not one" {
+    let index = Index.read("s: %list((missing @yes | \"x\"), \",\", trailing);")?
+    assert index.find(.Symbol, "trailing").is_none()
+    let id = index.find(.Symbol, "missing") ?? 0
+    assert !index.bindings[id].is_defined() && index.describe(id) == "Unresolved symbol 'missing'"
+}
+
+test "A use leads to its declaration" {
+    let source = "%token F \"🍎\";\r\ns: \"🍎\" F;"
+    let index = Index.read(source)?
+    let .Some(hit) = index.at(source.len() - 2) else { fail std.NotFound {} }
+    assert index.describe(hit.binding) == "%token F \"🍎\";" && index.bindings[hit.binding].sites.len() == 4
+    assert index.at(0).is_none() && index.at(source.len()).is_none()
+}
+
+test "Labels, fragments and modes are described" {
+    let index = Index.read("%fragment X /x/; %token T /{X}/ %push M; %mode M; s: T missing @hello_there;")?
+    let texts = [index.describe(id) for id in 0..index.bindings.len()]
+    for text in ["%fragment X /x/;", "Lexer mode M", "Case .HelloThere for one alternative"] { assert texts.contains(text) }
+}
+
+test "Renaming keeps comments, literals and equal labels" {
+    let source = "# λ Op\n%token Op \"-\"; %left Op; s: \"-\" s %prec Op @Op | Op;"
+    let renamed = rename(source, .Symbol, "Op", "Minus")?
+    assert renamed == "# λ Op\n%token Minus \"-\"; %left Minus; s: \"-\" s %prec Minus @Op | Minus;"
+    assert rename(renamed, .Token, "Minus", "Op")? == source && rename(source, .Label, "Op", "negative")?.count("negative") == 1
+}
+
+test "Renaming reaches nested uses and repeated declarations" {
+    let source = "%start item; item: \"a\"; item: \"(\" %list(item, \",\", trailing) \")\";"
+    let language = shuttle.compile(rename(source, .Production, "item", "element")?)?
+    let tree = language.parse("(a,(a,),)")?
+    assert language.symbols[tree.nodes[tree.root()].symbol] == "element"
+}
+
+test "Fragments and modes are renamed apart from tokens of the same name" {
+    let source = "%fragment T /x/; %token T /{T}/ %push T; %mode T; %token Close /{T}/ %pop; s: T Close;"
+    let once = rename(source, .Fragment, "T", "Part")?
+    assert once.count("Part") == 3 && once.contains("%push T")
+    assert shuttle.compile(rename(once, .Mode, "T", "Inside")?)?.modes[1] == "Inside"
+}
+
+test "Renaming refuses names that are taken, unknown or not names" {
+    let source = "%mode INITIAL; %token A /a/; s: A missing @s;"
+    for name in ["s", "missing", "9x", "a b", "x;", "λ", ""] { assert (try rename(source, .Token, "A", name)).is_err() }
+    assert (try rename(source, .Symbol, "missing", "X")).is_err() && (try rename(source, .Mode, "INITIAL", "X")).is_err()
+    assert rename(source, .Label, "s", "s")? == source
+}
+
+test "A grammar is formatted with one alternative per line and tight groups" {
+    let source = "%token  W/[a-z]+/;p: ( W| \"w\" ) +@many|%list1 ( W,\",\" , trailing ) @ list ;"
+    let tidied = "%token W /[a-z]+/;\np: (W | \"w\")+ @many\n    | %list1(W, \",\", trailing) @list;\n"
+    assert tidy(source, "    ")? == tidied && tidy(tidied, "    ")? == tidied
+}
+
+test "Comments, blank lines and CRLF survive formatting" {
+    let source = "# header\r\n\r\n\r\np: \"#\"# note \r\n |# inline\r\n\"🍪\";\r\n# footer"
+    let tidied = "# header\r\n\r\np: \"#\"  # note\r\n\t|  # inline\r\n\t\"🍪\";\r\n# footer\r\n"
+    assert tidy(source, "\t")? == tidied && tidy(tidied, "\t")? == tidied
+    let exact = "%token Path /[a-z]+\\/[a-z]+/;\ns: \"a\\/b\" %prec Sl @slash;\n"
+    assert tidy(exact, "  ")? == exact
+}
+
+test "Broken grammars are not formatted" {
+    for source in ["%unknown", "s:", "s: a |;", "%token ID /abc"] { assert (try tidy(source, "  ")).is_err() }
+}
+
+test "Colours split patterns at fragments and mark definitions" {
+    let source = "# 🍍\r\n%fragment Tail /x/;\r\n%token F /🍎{Tail}+/;\r\ns: F @fruit;"
+    let lines = runtime.Lines.of(source)
+    let data = Index.read(source)?.colors()?
+    let place = runtime.Point { line: 0, character: 0 }
+    let words: Vec<str> = []
+    for i in 0..data.len() / 5 {
+        let step = data.view_of()[5 * i..5 * i + 5]
+        place = runtime.Point { line: place.line + step[0], character: if step[0] > 0 { step[1] } else { place.character + step[1] } }
+        let start = lines.offset(place)?
+        let end = lines.offset(runtime.Point { line: place.line, character: place.character + step[2] })?
+        words.push("${source[start..end]}:${step[3]}.${step[4]}")
+    }
+    assert words == [
+        "# 🍍:0.0", "%fragment:1.0", "Tail:9.3", "/x/:3.0", ";:4.0", "%token:1.0", "F:7.3", "/🍎{:3.0", "Tail:9.0", "}+/:3.0", ";:4.0"
+        "s:6.3", "::4.0", "F:7.0", "@:4.0", "fruit:10.3", ";:4.0"
+    ]
+}
+
+test "Folds cover comments, declarations and groups" {
+    let folds = Index.read("# fruits\n# trees\nitem:\n  ( \"a\"\n  | \"b\"\n  )+\n  | %empty;")?.folds()?
+    assert std.json.encode(folds) == "[{\"startLine\":0,\"endLine\":1,\"kind\":\"comment\"},{\"startLine\":2,\"endLine\":6},{\"startLine\":3,\"endLine\":4}]"
+}
+
+fn hints_after(source: str) -> Vec<str> { [hint.label.clone() for hint in hints(runtime.Lines.of(source), source.len())] }
+
+test "Hints follow the grammar of grammars" {
+    assert hints_after("%to") == ["%token"] && hints_after("%parser l") == ["lalr", "lr1"]
+    assert hints_after("s: %li") == ["%list", "%list1"] && hints_after("s: %empty %p") == ["%prec"]
+    assert hints_after("%").contains("%mode") && !hints_after("%").contains("%push")
+}
+
+test "Hints offer only names that fit the place" {
+    let start = "%token ID /a/; %skip WS /b/; %mode Inner; stmt: ID @name; "
+    assert hints_after("${start}expr: I") == ["ID"] && hints_after("${start}%token X /c/ %push I") == ["INITIAL", "Inner"]
+    assert hints_after("${start}%start ") == ["stmt"] && hints_after("${start}expr: ID @") == ["name"]
+    assert hints_after("${start}# %to").is_empty() && hints_after("${start}expr: \"%to").is_empty()
+}
+
+test "A hint replaces the whole word under the cursor" {
+    let hints = hints(runtime.Lines.of("%tokin Arrow /x/;"), 3)
+    assert hints.len() == 1 && hints[0].label == "%token" && hints[0].edit.range.end.character == 6
+}
+
+fn ask(mut server: runtime.Server, method: str, params: str) -> str {
+    respond(mut server, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/$method\",\"params\":$params}") ?? ""
+}
+
+fn opened(source: str) -> runtime.Server {
+    let server = runtime.Server {}
+    let _ = respond(mut server, "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{}}")
+    let _ = tell(mut server, "didOpen", "{\"textDocument\":{\"uri\":\"file:g\",\"version\":7,\"text\":${std.json.encode(source)}}}")
+    server
+}
+
+fn tell(mut server: runtime.Server, method: str, params: str) -> str {
+    respond(mut server, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/$method\",\"params\":$params}") ?? ""
+}
+
+fn replaced(mut server: runtime.Server, version: u64, source: str) -> str {
+    tell(mut server, "didChange", "{\"textDocument\":{\"uri\":\"file:g\",\"version\":$version},\"contentChanges\":[{\"text\":${std.json.encode(source)}}]}")
+}
+
+fn place(line: u64, character: u64, more: str) -> str {
+    "{\"textDocument\":{\"uri\":\"file:g\"},\"position\":{\"line\":$line,\"character\":$character}$more}"
+}
+
+test "Problems are published while a grammar is written" {
+    let server = opened("")
+    let names = replaced(mut server, 8, "%token A /{Absent}/ %push Wrong;\ns: A | Missing;")
+    for code in ["undefined-symbol", "undefined-fragment", "undefined-mode"] { assert names.contains(code) }
+    let syntax = replaced(mut server, 9, "s: \"📦\"")
+    assert syntax.contains("\"character\":7") && syntax.contains("\"code\":\"syntax\"") && syntax.contains("\"version\":9")
+    assert replaced(mut server, 10, "e: e \"+\" e | \"x\";").contains("shift/reduce conflict")
+    assert replaced(mut server, 11, "%token A /a/ %switch INITIAL;\ns: A | \"b\";").contains("\"diagnostics\":[]")
+}
+
+test "Definitions and references connect a literal with its token" {
+    let server = opened("%token Plus \"+\";\ns: \"+\" | Plus;")
+    let use = place(1, 4, ",\"context\":{\"includeDeclaration\":false}")
+    assert ask(mut server, "references", use).count("\"uri\"") == 2
+    let definition = ask(mut server, "definition", use)
+    assert definition.count("\"uri\"") == 1 && definition.contains("\"start\":{\"line\":0,\"character\":7}")
+    assert ask(mut server, "hover", use).contains("%token Plus") && ask(mut server, "definition", place(0, 6, "")).contains("\"result\":null")
+    assert ask(mut server, "definition", place(12, 0, "")).contains("-32602")
+}
+
+test "Symbols list labels inside their rule" {
+    let server = opened("%start value;\nvalue: \"x\" @read | \"y\" @read;")
+    let symbols = ask(mut server, "documentSymbol", place(0, 0, ""))
+    assert symbols.count("\"name\"") == 3 && symbols.count("\"containerName\":\"value\"") == 2
+    assert ask(mut server, "definition", place(1, 13, "")).count("\"uri\"") == 2
+}
+
+test "A rename edits every use and refuses taken names" {
+    let server = opened("%token Arrow \"->\";\ns: Arrow | \"->\";")
+    assert ask(mut server, "prepareRename", place(1, 4, "")).contains("\"placeholder\":\"Arrow\"")
+    assert ask(mut server, "prepareRename", place(1, 13, "")).contains("\"result\":null")
+    let edit = ask(mut server, "rename", place(1, 4, ",\"newName\":\"Pair\""))
+    assert edit.contains("\"changes\":{\"file:g\"") && edit.count("\"newText\":\"Pair\"") == 2
+    assert ask(mut server, "rename", place(1, 4, ",\"newName\":\"s\"")).contains("already used")
+}
+
+test "Formatting uses the indentation of the editor" {
+    let server = opened("s:\"🍋\"|\"🔨\";")
+    let edit = ask(mut server, "formatting", "{\"textDocument\":{\"uri\":\"file:g\"},\"options\":{\"tabSize\":3,\"insertSpaces\":true}}")
+    assert edit.contains("\"newText\":\" \\\"🍋\\\"\\n   | \\\"🔨\\\";\\n\"")
+}
+
+test "The other services of the grammar server answer" {
+    let server = opened("%mode Inner; %token T \"t\";")
+    assert ask(mut server, "semanticTokens/full", place(0, 0, "")).contains("\"data\":[0,0,5,1,0")
+    assert ask(mut server, "foldingRange", place(0, 0, "")).contains("\"result\":[]")
+    assert ask(mut server, "selectionRange", "{\"textDocument\":{\"uri\":\"file:g\"},\"positions\":[{\"line\":0,\"character\":7}]}").contains("\"parent\"")
+    assert ask(mut server, "completion", place(0, 2, "")).contains("%mode")
+}

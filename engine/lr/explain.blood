@@ -1,0 +1,76 @@
+namespace lr
+
+pub fn rule_text(g: grammar.Grammar, id: u64, dot: Option<u64>) -> str {
+    let rule = g.rules[id]
+    let text = "${g.symbols[rule.head]} :"
+    for i in 0..rule.body.len() {
+        if dot is .Some(at) && at == i { text.push(" ·") }
+        text.push(" ${g.symbols[rule.body[i]]}")
+    }
+    if dot is .Some(at) && at == rule.body.len() { text.push(" ·") } else if rule.body.is_empty() { text.push(" %empty") }
+    if rule.label != "" { text.push(" @${rule.label}") }
+    text
+}
+
+pub fn action_text(g: grammar.Grammar, action: runtime.Action) -> str {
+    match action {
+        .Shift(state) => "shift to $state"
+        .Goto(state) => "goto $state"
+        .Reduce(rule) => "reduce $rule: ${rule_text(g, rule, .None)}"
+        .Accept => "accept"
+    }
+}
+
+pub fn Conflict.text(conflict: Conflict, g: grammar.Grammar, automaton: Automaton) -> str {
+    let text = "${conflict.clash.name()} conflict in state ${conflict.state} on ${g.symbols[conflict.symbol]}"
+    let path = automaton.path(conflict.state)
+    if !path.is_empty() {
+        text.push("\n  viable prefix:")
+        for symbol in path { text.push(" ${g.symbols[symbol]}") }
+    }
+    for action in conflict.choices { text.push("\n  ${action_text(g, action)}") }
+    text
+}
+
+pub fn Resolution.text(r: Resolution, g: grammar.Grammar) -> str {
+    let levels = "shift to ${r.shift} at level ${r.token_level} vs rule ${r.rule} at level ${r.rule_level}"
+    "resolved on ${g.symbols[r.symbol]}: $levels -> ${r.verdict.name()} (${r.because.name()})"
+}
+
+pub fn Table.error(table: Table, g: grammar.Grammar, automaton: Automaton) -> Option<grammar.Error> {
+    if table.conflicts.is_empty() { return .None }
+    let first = table.conflicts[0]
+    let at = g.rules[0].at
+    for action in first.choices {
+        if action is .Reduce(rule) {
+            at = g.rules[rule].at
+            break
+        }
+    }
+    let message = first.text(g, automaton)
+    if table.conflicts.len() > 1 { message.push("\n  ${table.conflicts.len() - 1} more conflicts") }
+    .Some(grammar.Error { at, message })
+}
+
+pub fn Table.resolution_summary(table: Table) -> str {
+    if table.resolutions.is_empty() { return "" }
+    ", ${table.resolutions.len()} resolved, ${table.rejected()} rejected"
+}
+
+pub fn Table.report(table: Table, g: grammar.Grammar, automaton: Automaton) -> str {
+    let out = "${automaton.states.len()} states, ${table.cells()} entries, ${table.conflicts.len()} conflicts${table.resolution_summary()}\n"
+    for id in 0..automaton.states.len() {
+        let state = automaton.states[id]
+        out.push("\nstate $id\n")
+        for i in 0..state.items.len() {
+            let item = state.items[i]
+            out.push("  ${item.rule}  ${rule_text(g, item.rule, .Some(item.dot))}")
+            if !state.lookahead.is_empty() { out.push(" [${std.text.join(state.lookahead[i].names(g), ", ")}]") }
+            out.push("\n")
+        }
+        for cell in table.rows[id] { out.push("    ${g.symbols[cell.symbol]}  ${action_text(g, cell.action)}\n") }
+        for resolution in table.resolutions { if resolution.state == id { out.push("  ${resolution.text(g)}\n") } }
+        for conflict in table.conflicts { if conflict.state == id { out.push("  ${conflict.text(g, automaton)}\n") } }
+    }
+    out
+}

@@ -1,0 +1,35 @@
+namespace study
+
+pub fn compare(spec: grammar.Spec) -> str fails { grammar.Error } {
+    let g = grammar.Grammar.of(spec)?
+    let sets = lr.Sets.of(g)?
+    let out = "         states   items  actions  conflicts\n"
+    for algorithm in [grammar.Algorithm.Slr, .Lalr, .Lr1] {
+        out.push_pad_end(algorithm.title(), 6, std.text.Char(' '))
+        let built = try {
+            let automaton = lr.Automaton.of(g, sets, algorithm)?
+            let table = lr.Table.of(g, automaton, sets)?
+            let clashes = [conflict.clash.name() for conflict in table.conflicts]
+            let detail = if clashes.is_empty() { "" } else { " (${std.text.join(kinds(clashes), ", ")})" }
+            "${cell(automaton.states.len(), 9)}${cell(automaton.items, 8)}${cell(table.cells(), 9)}${cell(clashes.len(), 11)}$detail"
+        }
+        out.push(match built {
+            .Ok(row) => row.clone()
+            .Err(error) => "  ${error.message}"
+        })
+        out.push("\n")
+    }
+    out
+}
+
+fn cell(n: u64, width: u64) -> str {
+    let text = ""
+    text.push_u64_pad_start(n, width, std.text.Char(' '))
+    text
+}
+
+fn kinds(clashes: Vec<str>) -> Vec<str> {
+    let counts: Map<str, u64> = Map.new()
+    for clash in clashes { counts.insert(clash.clone(), (counts.lookup(clash) ?? 0) + 1) }
+    ["${entry.1} ${entry.0}" for entry in counts.entries()]
+}

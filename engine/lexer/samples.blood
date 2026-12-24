@@ -1,0 +1,41 @@
+namespace lexer
+
+const MAX_SAMPLE: u64 = 256
+
+pub struct Samples {
+    pub words: Vec<str>
+    pub paths: Vec<str>
+}
+
+fn sample_char(low: u64, high: u64) -> u64 {
+    let friendly: [u64; 4] = ['a', 'A', '0', ' ']
+    for code in friendly {
+        if low <= code && code <= high { return code }
+    }
+    if low >= 0xd800 && low <= 0xdfff { 0xe000 } else { low }
+}
+
+pub fn Lexer.samples(lexer: Lexer) -> Samples {
+    let words = Vec.filled(lexer.names.len(), "")
+    let paths = Vec.filled(lexer.dfa.states.len(), "")
+    let queue = [mode for mode in 0..lexer.modes.len()]
+    let next: u64 = 0
+    while next < queue.len() {
+        let id = queue[next]
+        next += 1
+        if paths[id].len() >= MAX_SAMPLE { continue }
+        for printable in [true, false] {
+            for arc in lexer.dfa.states[id].arcs {
+                let code = sample_char(arc.low, arc.high)
+                if paths[arc.to] != "" || code > arc.high || (code >= ' ' && code != 127) != printable { continue }
+                let path = paths[id].clone()
+                path.push_scalar(code.to_u32())
+                let token = lexer.dfa.states[arc.to].accept
+                if token != 0 && words[token] == "" { words[token] = path.clone() }
+                paths[arc.to] = path
+                queue.push(arc.to)
+            }
+        }
+    }
+    Samples { words, paths }
+}

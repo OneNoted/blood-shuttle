@@ -1,0 +1,70 @@
+namespace runtime
+
+@derive(Eq, std.Json)
+pub struct Suggestion {
+    pub symbol: u64
+    pub name: str
+    pub insert: Option<str> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct Completion {
+    pub at: u64
+    pub mode: str
+    pub may_end: bool = false
+    pub suggestions: Vec<Suggestion> = []
+}
+
+struct Tail {
+    source: str
+    symbols: Vec<u64>
+    modes: Modes
+}
+
+fn Tail.of(language: Language, source: str, matches: Vec<Match>) -> Tail fails { Error } {
+    let tail = Tail { source: "", symbols: [], modes: Modes {} }
+    let open = matches.find_index { found => found.reach > source.len() } ?? return tail
+    for found in matches.view_of()[..open] { tail.modes.turn(language.terminals[found.token.symbol].turn, found.token.start)? }
+    tail.source = source[matches[open].token.start..].clone()
+    tail.symbols = [found.token.symbol for found in matches.view_of()[open..]]
+    tail
+}
+
+fn Tail.insertion(tail: Tail, language: Language, symbol: u64) -> Option<str> {
+    let sample = language.terminals[symbol].sample
+    if sample == "" { return .None }
+    for gap in GAPS {
+        let modes = tail.modes.clone()
+        let matches = try { language.scan_from("${tail.source}$gap$sample", 0, mut modes)? } catch { Error { .. } => continue }
+        let symbols = [found.token.symbol for found in matches if language.is_visible(found.token.symbol)]
+        let wanted = [known for known in tail.symbols if language.is_visible(known)]
+        wanted.push(symbol)
+        if symbols == wanted { return .Some("$gap$sample") }
+    }
+    .None
+}
+
+pub fn Language.complete(language: Language, source: str) -> Completion fails { Error } {
+    let modes = Modes {}
+    let matches = language.scan_from(source, 0, mut modes)?
+    let session = Session {}
+    let plan = Plan {}
+    for found in matches {
+        if language.is_visible(found.token.symbol) { let _ = session.step(language, source, found.token, mut plan)? }
+    }
+    let expected = try { language.expected(session.states)? } catch {
+        Exhausted {} => fail Error.limit(source.len(), "expected token analysis limit exceeded")
+    }
+    let tail = Tail.of(language, source, matches)?
+    let completion = Completion { at: source.len(), mode: language.modes[modes.active()].clone() }
+    for symbol in expected {
+        if symbol == 0 {
+            completion.may_end = modes.is_closed()
+        } else if language.terminals[symbol].mode == modes.active() {
+            completion.suggestions.push(Suggestion {
+                symbol, name: language.name(symbol), insert: tail.insertion(language, symbol)
+            })
+        }
+    }
+    completion
+}

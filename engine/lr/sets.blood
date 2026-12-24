@@ -1,0 +1,54 @@
+namespace lr
+
+pub struct Sets {
+    pub nullable: Vec<bool>
+    pub first: Vec<Terminals>
+    pub follow: Vec<Terminals>
+}
+
+pub fn Sets.of(g: grammar.Grammar) -> Sets fails { grammar.Error } {
+    let nullable = g.nullable()
+    let first = Flow {}
+    let follow = Flow {}
+    for id in 0..g.symbols.len() {
+        let _ = first.add(if id < g.terminals { Terminals.only(id) } else { Terminals {} })
+        let _ = follow.add(if id == g.terminals { Terminals.only(0) } else { Terminals {} })
+    }
+    for rule in g.rules {
+        for id in rule.body {
+            if rule.head != id { first.edges[id].push(rule.head) }
+            if !nullable[id] { break }
+        }
+    }
+    first.settle()?
+    for rule in g.rules {
+        let suffix = Terminals {}
+        let ends = true
+        for back in 1..=rule.body.len() {
+            let id = rule.body[rule.body.len() - back]
+            if id >= g.terminals {
+                let _ = follow.sets[id].add(suffix)
+                if ends && rule.head != id { follow.edges[rule.head].push(id) }
+            }
+            if nullable[id] {
+                let _ = suffix.add(first.sets[id])
+            } else {
+                suffix = first.sets[id]
+                ends = false
+            }
+        }
+    }
+    follow.settle()?
+    Sets { nullable, first: first.sets, follow: follow.sets }
+}
+
+pub fn set_report(g: grammar.Grammar) -> str fails { grammar.Error } {
+    let sets = Sets.of(g)?
+    let out = ""
+    for id in g.terminals + 1..g.symbols.len() {
+        out.push("${g.symbols[id]}${if sets.nullable[id] { " (nullable)" } else { "" }}\n")
+        out.push("  first  ${std.text.join(sets.first[id].names(g), " ")}\n")
+        out.push("  follow ${std.text.join(sets.follow[id].names(g), " ")}\n")
+    }
+    out
+}

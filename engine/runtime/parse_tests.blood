@@ -1,0 +1,112 @@
+namespace runtime
+
+const PAIRS: str = "s: \"a\" word \"c\" | \"b\" word \"d\"; word: \"x\";"
+
+fn labels(language: Language, tree: Tree) -> Vec<str> { [language.rules[node.rule].label.clone() for node in tree.nodes if node.rule != 0] }
+
+fn refusal(language: Language, source: str) -> Error { (try language.parse(source)).err() ?? Error.limit(0, "") }
+
+test "Labels and child order keep the structure of an expression" {
+    let language = shuttle.compile("%skip S /\\s+/; e: e \"+\" n @add | n; n: \"x\";")?
+    let tree = language.parse("  x + x + x  ")?
+    let root = tree.nodes[tree.root()]
+    assert language.rules[root.rule].label == "add" && root.start == 2 && root.end == 11
+    let kids = tree.children(tree.root())
+    assert kids.len() == 3 && tree.nodes[kids[0]].end == 7 && tree.text(kids[1]) == "+"
+    for id in 0..tree.nodes.len() {
+        for child in tree.children(id) { assert child < id }
+    }
+}
+
+test "Empty children have no width and do not stretch their parent" {
+    let language = shuttle.compile("%skip S /\\s+/; s: a \"🍂\" a; a: %empty;")?
+    let tree = language.parse("  🍂  ")?
+    assert tree.nodes[0].start == 2 && tree.nodes[0].end == 2 && tree.nodes[2].start == 8
+    assert tree.nodes[tree.root()].end == 6
+    assert shuttle.compile("s: %empty;")?.parse("")?.nodes.len() == 1
+}
+
+test "An error names what was found and what could follow" {
+    let language = shuttle.compile("s: \"(\" \"x\" \")\";")?
+    assert refusal(language, "(x").at == 2 && refusal(language, "(x").message() == "unexpected end of input, expected \")\""
+    assert refusal(language, "()").at == 1 && refusal(language, "()").message() == "unexpected \")\", expected \"x\""
+    let names = shuttle.compile("%token Name /[a-z]+/; s: \"=\";")?
+    assert refusal(names, "abc").message() == "unexpected Name \"abc\", expected \"=\""
+}
+
+test "Long lists need no recursion" {
+    let tree = shuttle.compile("items: items \"a\" | %empty;")?.parse("a".repeat(2000))?
+    assert tree.nodes.len() == 4001 && tree.nodes[tree.root()].end == 2000
+}
+
+test "A wrong token leaves the session as it was" {
+    let language = shuttle.compile(PAIRS)?
+    let tokens = language.tokenize("axc")?
+    let session = Session {}
+    session.feed(language, "axc", tokens[0])?
+    session.feed(language, "axc", tokens[1])?
+    let before = session.clone()
+    let result = try { session.feed(language, "axd", Token { symbol: 4, start: 2, end: 3 })? }
+    assert result.is_err() && session == before && language.expected(session.states)? == [2]
+    assert (try session.finish(language, "ax")).is_err() && session == before
+    session.feed(language, "axc", tokens[2])?
+    assert session.finish(language, "axc")? == language.parse("axc")?
+    assert (try session.finish(language, "axc")).is_err()
+}
+
+test "Fed tokens must be visible, ordered and lie on character boundaries" {
+    let language = shuttle.compile("%skip S / +/; %token M /./; s: M+;")?
+    let source = "🍂 x"
+    let session = Session {}
+    for (symbol, start, end) in [(0u64, 0u64, 4u64), (1, 4, 5), (2, 1, 4), (2, 0, 2), (2, 0, 9), (9, 0, 4)] {
+        assert (try session.feed(language, source, Token { symbol, start, end })).is_err() && session.nodes.is_empty()
+    }
+    session.feed(language, source, Token { symbol: 2, start: 0, end: 4 })?
+    assert (try session.feed(language, source, Token { symbol: 2, start: 0, end: 4 })).is_err()
+    assert language.expected(session.states)? == [0, 2]
+    session.feed(language, source, Token { symbol: 2, start: 5, end: 6 })?
+    assert session.finish(language, source)?.nodes.len() > 0
+}
+
+test "Trees show labels but not the helpers behind groups and lists" {
+    let language = shuttle.compile("s: \"[\" (item (\",\" item)*)? \"]\"; item: (\"α\" @letter | \"β\");")?
+    let tree = language.parse("[α,β]")?
+    assert tree.children(tree.root()) == [0, 3, 4, 6, 7] && language.rules[tree.nodes[2].rule].label == "letter"
+    assert tree.text(2) == "α" && tree.children(3) == [2] && tree.children(6) == [5]
+    assert tree.nodes[tree.root()].end == tree.source.len()
+}
+
+test "Absent helpers leave no trace while labelled empty nodes stay" {
+    let language = shuttle.compile("s: \"x\"* a \"z\"?; a: %empty @absent;")?
+    let tree = language.parse("")?
+    assert tree.nodes.len() == 2 && tree.children(1) == [0] && labels(language, tree) == ["absent", ""]
+    assert !tree.to_json(language).contains("$$star")
+}
+
+test "Long repetitions become one flat list of children" {
+    let tree = shuttle.compile("s: (\"x\" \"y\")+;")?.parse("xy".repeat(1000))?
+    assert tree.root() == 2000 && tree.children(2000).len() == 2000
+    for i in 0..2000 { assert tree.children(2000)[i] == i && tree.nodes[i].start == i }
+}
+
+test "Trees print as an outline and as JSON" {
+    let language = shuttle.compile("%token N /[0-9]+/; s: N @number;")?
+    let tree = language.parse("12")?
+    assert tree.outline(language) == "s @number  0..2\n  N \"12\"  0..2\n"
+    assert tree.to_json(language) == "{\"root\":1,\"nodes\":[{\"symbol\":\"N\",\"rule\":0,\"label\":\"\",\"start\":0,\"end\":2,\"text\":\"12\",\"children\":[]},{\"symbol\":\"s\",\"rule\":1,\"label\":\"number\",\"start\":0,\"end\":2,\"text\":\"\",\"children\":[0]}]}"
+}
+
+test "Completion leaves out what cannot follow and offers text that scans" {
+    let language = shuttle.compile("%skip S / +/; %token N /[a-z]+/; s: \"1\" a N | \"2\" a \"!\"; a: N;")?
+    let next = language.complete("1word")?
+    assert !next.may_end && next.suggestions == [Suggestion { symbol: next.suggestions[0].symbol, name: "N", insert: .Some(" a") }]
+    let done = language.complete("1word a")?
+    assert done.may_end && done.suggestions.is_empty()
+}
+
+test "Completion steps out of a comment and never joins earlier tokens" {
+    let comments = shuttle.compile("%skip S /\\s+/; %skip C /#[^\\n]*/; s: \"x\"*;")?.complete("x # comment")?
+    assert comments.may_end && comments.suggestions[0].insert == .Some("\nx")
+    assert shuttle.compile("%token N /[a-z]+/; s: N N;")?.complete("abc")?.suggestions[0].insert.is_none()
+    assert shuttle.compile("%token A \"x\"; %token B \"x\"; s: B;")?.complete("")?.suggestions[0].insert.is_none()
+}

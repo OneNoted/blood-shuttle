@@ -1,0 +1,190 @@
+namespace grammar
+
+fn refusal(source: str) -> Error { if (try Grammar.read(source)) is .Err(error) { error.clone() } else { Error.new(0, "") } }
+
+fn labels(source: str, input: str) -> Vec<str> fails { Error, runtime.Error } {
+    let language = shuttle.compile(source)?
+    [language.rules[node.rule].label.clone() for node in language.parse_tokens(input, language.tokenize(input)?)?.nodes if node.rule != 0]
+}
+
+test "Literals are unquoted, patterns keep their escapes and both know their place" {
+    let source = "# intro\n%token PATH /a\\/b/;\nexpr: PATH | \"÷\\t\\\"\";"
+    let spec = Spec.read(source)?
+    assert spec.tokens[1].body == .Pattern("a\\/b") && spec.tokens[1].body_at == 20
+    assert spec.tokens[0].body == .Literal("÷\t\"") && source[spec.tokens[0].at..].starts_with("\"÷")
+}
+
+test "Columns in reports count characters, not bytes" {
+    assert runtime.diagnostic("sample", "first\n\t🍂α!", 13, "expected ;") == "sample:2:4: expected ;\n      🍂α!\n        ^"
+}
+
+test "Malformed literals are reported at their opening delimiter" {
+    for source in ["a: \"oops", "a: /abc\nx/", "a: %;", "a: 🍂"] {
+        assert refusal(source).at == 3 && refusal(source).message != ""
+    }
+    assert refusal("a: \"oops").message == "unterminated literal"
+}
+
+test "The chosen start is augmented and forward references resolve" {
+    let g = Grammar.read("%start list; other: \"x\"; list: item item; item: \"y\" | %empty;")?
+    assert g.symbols[g.start] == "list" && g.rules[0].head == g.terminals && g.rules[0].body == [g.start]
+    assert g.warnings.len() == 2 && g.nullable()[g.start]
+    let item = g.rules[2].body[0]
+    assert g.symbols[item] == "item" && g.heads[item].len() == 2
+}
+
+test "Endless recursion is refused while seeded left recursion is fine" {
+    let g = Grammar.read("line: line \"x\" | item; item: %empty; unused: unused;")?
+    assert g.warnings == ["unreachable symbol 'unused'"]
+    let error = refusal("line: a; a: b; b: a;")
+    assert error.at == 6 && error.message.contains("no finite derivation")
+}
+
+test "Bad starts, skipped references, duplicate rules and missing symbols are refused" {
+    for source in [
+        "%token A \"x\"; A: A;", "%start bad; s: \"x\";", "%skip A \"x\"; s: A;", "s: a;", "s: \"x\" | \"x\" @other;", "%token ID /a/; %start ID; a: ID;"
+    ] {
+        assert refusal(source).message != "" && refusal(source).at <= source.len()
+    }
+}
+
+test "Quoted keywords win ties against identifiers and reuse named literals" {
+    let source = "%token ID /[a-z]+/; %start root; root: \"in\" name \"!\" @statement; name: ID | %empty @absent; %token BANG \"!\";"
+    let spec = Spec.read(source)?
+    assert [token.name.clone() for token in spec.tokens] == ["\"in\"", "ID", "BANG"] && spec.alternatives.len() == 3
+    assert spec.alternatives[0].label == "statement" && spec.alternatives[2].body.is_empty()
+    let language = shuttle.compile(source)?
+    assert language.tokenize("in!")?[0].symbol == 1 && language.tokenize("into!")?[0].symbol == 2
+}
+
+test "Empty branches must say so and stand alone" {
+    for source in [
+        "a: ;", "a: | b;", "a: %empty b;", "a: \"\";", "a: b @;", "%start a; %start a; a: \"x\";", "a: b |;", "%tokenx \"x\";", "s: \"x\" %empty;"
+        "%left ;", "s: \"x\" @label |;", "s: %list(x, \",\", wrong);", "%token T /x/ %push;", "%mode;", "%fragment F /./ %pop;"
+        "%skip T /x/ %pop N;", "%token T /x/ %oops;"
+    ] {
+        assert (try Spec.read(source)).is_err()
+    }
+}
+
+test "The parser strategy is one of three and given once" {
+    let error = refusal("%parser lr; s: \"x\";")
+    assert error.at == 8 && error.message.contains("lalr")
+    assert refusal("%parser slr; %parser lalr; s: \"x\";").message.contains("duplicate")
+    assert Spec.read("%parser lr1; s: \"x\";")?.algorithm == .Some(.Lr1)
+}
+
+test "Ranks follow the declarations and an override may name a virtual token" {
+    let g = Grammar.read("%left \"+\" \"-\"; %right \"^\"; %precedence NEG; e: e \"+\" e | e \"-\" e | e \"^\" e | \"-\" e %prec NEG @minus | \"x\";")?
+    let ranks = [rule.rank for rule in g.rules]
+    assert ranks[1] == .Some(Rank { level: 1, associativity: .Left }) && ranks[2] == ranks[1]
+    assert ranks[3] == .Some(Rank { level: 2, associativity: .Right })
+    assert ranks[4] == .Some(Rank { level: 3, associativity: .Undecided }) && ranks[5].is_none() && g.terminals == 5
+}
+
+test "An unranked last terminal hides the rank of earlier symbols" {
+    let g = Grammar.read("%token ADD \"+\"; %nonassoc ADD; e: \"+\" e \")\" | \"x\" %prec \"+\";")?
+    assert g.rules[1].rank.is_none() && g.rules[2].rank == .Some(Rank { level: 1, associativity: .Nonassoc })
+}
+
+test "Precedence names must be tokens or markers and appear once" {
+    for source in [
+        "%left s; s: \"a\";", "%left MISSING; s: \"a\";", "%left \"x\"; s: \"y\";", "s: \"x\" %prec UNBOUND;"
+        "%skip S / +/; %left S; s: \"a\";", "%token X \"x\"; %left \"x\"; %right X; s: X;"
+    ] {
+        assert refusal(source).message != ""
+    }
+}
+
+test "Groups keep the start symbol, labels and rule numbers in order" {
+    let source = "s: (\"a\" @a | (\"b\" | \"c\") @other) tail @s; tail: \"d\";"
+    let g = Grammar.read(source)?
+    assert g.symbols[g.start] == "s" && g.symbols[g.rules[2].head] == "tail"
+    assert labels(source, "ad")? == ["a", "", "s"] && labels(source, "cd")? == ["", "other", "", "s"]
+}
+
+test "A group can hold an empty alternative and a precedence" {
+    let source = "%left \"a\"; s: (\"a\" %prec \"a\" @value | %empty @absent) \"b\";"
+    assert labels(source, "b")? == ["absent", ""]
+    assert Grammar.read(source)?.rules[2].rank == .Some(Rank { level: 1, associativity: .Left })
+}
+
+test "Empty groups, missing alternatives and deep nesting are refused" {
+    let deep = "s: ${"(".repeat(33)}\"a\"${")".repeat(33)};"
+    for source in ["s: ();", "s: (\"a\"|);", "s: (\"x\";", "s: \"x\");", deep] { assert refusal(source).message != "" }
+}
+
+test "Optional and repeated symbols tell empty and present cases apart" {
+    let source = "s: \"x\"? \"y\"* \"z\"+ @s;"
+    assert labels(source, "z")? == ["none", "empty", "first", "s"]
+    assert labels(source, "xyyzz")? == ["some", "empty", "append", "append", "first", "append", "s"]
+    assert (try shuttle.compile(source)?.parse("xyy")).is_err()
+}
+
+test "Groups repeat with separators and nested options" {
+    let language = shuttle.compile("%parser lalr; s: \"[\" (item (\",\" item)*)? \"]\"; item: \"a\" | \"b\";")?
+    for input in ["[]", "[a]", "[a,b,b]"] { assert (try language.parse(input)).is_ok() }
+    for input in ["[a,]", "[,a]", "[ab]"] { assert (try language.parse(input)).is_err() }
+}
+
+test "Repeating something that may be empty is refused at the operator" {
+    for source in ["s: a*; a: b; b: %empty;", "s: a+; a: \"x\"?;", "s: a?; a: %empty;"] {
+        assert refusal(source).at == 4 && refusal(source).message.contains("empty")
+    }
+    assert refusal("s: \"x\"*?;").at == 7
+}
+
+test "Lists take an optional trailing separator after at least one item" {
+    let language = shuttle.compile("s: \"[\" %list(n, \",\", trailing) \"]\"; n: \"x\";")?
+    for input in ["[]", "[x]", "[x,]", "[x,x]", "[x,x,]"] {
+        let tree = language.parse(input)?
+        assert tree.children(tree.root()).len() == input.len()
+    }
+    for input in ["[,]", "[,x]", "[x,,]", "[x,,x]"] { assert (try language.parse(input)).is_err() }
+}
+
+test "Lists that need an item accept groups as items and separators" {
+    let source = "s: %list1((\"a\" | \"b\"), (\",\" | \";\"));"
+    let plain = expand(source)?
+    assert !plain.contains("%list1") && labels(source, "a;b,a")? == labels(plain, "a;b,a")?
+    for input in ["", "a,", "b;"] { assert (try shuttle.compile(source)?.parse(input)).is_err() }
+}
+
+test "Malformed lists and empty list parts are refused" {
+    for source in [
+        "s: %list(\"x\", a); a: %empty;", "s: %list1(a, \",\"); a: \"x\"?;", "s: %list(\"x\", \",\", yes);", "s: %list(\"x\");", "s: %list();"
+    ] {
+        assert refusal(source).message != ""
+    }
+}
+
+test "An expanded grammar is a fixed point with the same scanner and parser" {
+    let source = "%parser lalr; %skip S /\\s+/; %token Id /[a-z]+/; s: (\"as\" Id (\",\" Id)* \";\")+;"
+    let plain = expand(source)?
+    assert !plain.contains("$$star") && plain.contains("__star") && expand(plain)? == plain
+    let before = shuttle.Machine.read(source)?
+    let after = shuttle.Machine.read(plain)?
+    assert before.table.rows == after.table.rows && before.lexer.dfa == after.lexer.dfa
+    assert labels(source, "as x,y; as word;")? == labels(plain, "as x,y; as word;")?
+}
+
+test "Names invented by the expansion never capture existing ones" {
+    let source = "%precedence __group1; s: (\"x\") __literal1 %prec __group1; __literal1: \"🍂\";"
+    let plain = expand(source)?
+    assert plain.contains("__group1_1") && plain.contains("__literal1_1")
+    assert (try shuttle.compile(plain)?.parse("x🍂")).is_ok()
+}
+
+test "Quoted levels and escapes survive the expansion" {
+    let source = "%left \"+\"; e: e \"+\" e | \"\\n\" | \"\\\"\" | \"\\\\\" | \"\\t\";"
+    let plain = expand(source)?
+    assert expand(plain)? == plain && shuttle.Machine.read(plain)?.table.resolutions.len() == 1
+}
+
+test "Nested modes, fragments and counts survive the expansion" {
+    let source = "%token Raw /[a-z]+/; %token Open \"{\" %push Expr; %mode Expr; %token Name /[a-z]+/; %token Close \"}\" %pop; %token Wrap \"[\" %push INITIAL; %mode INITIAL; %token End \"]\" %pop; page: (Raw | Open expr Close)+; expr: Name | Wrap page End;"
+    let input = "raw{[text{name}]}tail"
+    assert labels(source, input)? == labels(expand(source)?, input)?
+    assert shuttle.compile(source)?.modes == ["INITIAL", "Expr"]
+    assert shuttle.compile(source)?.complete("raw{[text{")?.mode == "Expr"
+}

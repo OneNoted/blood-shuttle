@@ -1,0 +1,226 @@
+namespace grammar
+
+const MAX_NONTERMINALS: u64 = 512
+
+@derive(Copy, Eq)
+pub struct Rank {
+    pub level: u64
+    pub associativity: Associativity
+}
+
+@derive(Eq)
+pub struct Rule {
+    pub head: u64
+    pub body: Vec<u64>
+    pub label: str = ""
+    pub rank: Option<Rank> = .None
+    pub at: u64
+}
+
+@derive(Eq)
+pub struct Grammar {
+    pub symbols: Vec<str>
+    pub terminals: u64
+    pub start: u64
+    pub rules: Vec<Rule> = []
+    pub heads: Vec<Vec<u64>> = []
+    pub ranks: Vec<Option<Rank>> = []
+    pub skipped: Vec<bool>
+    pub warnings: Vec<str> = []
+}
+
+pub fn Grammar.read(source: str) -> Grammar fails { Error } { Grammar.of(Spec.read(source)?)? }
+
+pub fn Grammar.is_spliced(grammar: Grammar, rule: u64) -> bool {
+    let head = grammar.symbols[grammar.rules[rule].head]
+    rule != 0 && head.starts_with("$$") && !(head.starts_with("$$group") && grammar.rules[rule].label != "")
+}
+
+pub fn Grammar.name(grammar: Grammar, symbol: u64) -> str { grammar.symbols[symbol].clone() }
+
+struct Names {
+    symbols: Map<str, u64>
+    literals: Map<str, u64>
+}
+
+pub fn Grammar.of(spec: Spec) -> Grammar fails { Error } {
+    if spec.alternatives.is_empty() {
+        let at = if spec.start is .Some(word) { word.at } else { 0 }
+        fail Error.new(at, "expected a production")
+    }
+    let terminals = spec.tokens.len() + 1
+    let names = Names { symbols: Map.new(), literals: Map.new() }
+    let grammar = Grammar { symbols: ["$$"], terminals, start: terminals + 1, skipped: [false] }
+    for token in spec.tokens {
+        let id = grammar.symbols.len()
+        names.symbols.insert(token.name.clone(), id)
+        if token.mode == 0 && token.body is .Literal(text) && !names.literals.contains(text) {
+            names.literals.insert(text.clone(), id)
+        }
+        grammar.symbols.push(token.name.clone())
+        grammar.skipped.push(token.skipped)
+    }
+    grammar.symbols.push("$$accept")
+    for alternative in spec.alternatives {
+        if names.symbols.lookup(alternative.head) is .Some(id) {
+            if id < terminals { fail Error.new(alternative.at, "token '${alternative.head}' cannot be a production head") }
+            continue
+        }
+        if grammar.symbols.len() - terminals > MAX_NONTERMINALS { fail Error.new(alternative.at, "more than 512 nonterminals") }
+        names.symbols.insert(alternative.head.clone(), grammar.symbols.len())
+        grammar.symbols.push(alternative.head.clone())
+    }
+    let start_at: u64 = 0
+    if spec.start is .Some(word) {
+        start_at = word.at
+        grammar.start = names.symbols.lookup(word.text) ?? fail Error.new(word.at, "undefined start symbol '${word.text}'")
+        if grammar.start < terminals { fail Error.new(word.at, "start symbol must be a nonterminal") }
+    }
+    grammar.heads = [[] for _ in grammar.symbols]
+    grammar.add_rule(Rule { head: terminals, body: [grammar.start], at: start_at })
+    grammar.add_productions(names, spec)?
+    grammar.rank(names, spec)?
+    grammar.check_derivations()?
+    grammar.check_repeats(names, spec)?
+    grammar
+}
+
+fn Grammar.add_rule(mut grammar: Grammar, move rule: Rule) {
+    grammar.heads[rule.head].push(grammar.rules.len())
+    grammar.rules.push(rule)
+}
+
+fn Grammar.resolve(grammar: Grammar, names: Names, operand: Operand) -> u64 fails { Error } {
+    let word = operand.word()
+    let id = match operand {
+        .Name(_) => names.symbols.lookup(word.text) ?? fail Error.new(word.at, "undefined symbol '${word.text}'")
+        .Literal(_) => names.literals.lookup(word.text) ?? fail Error.new(word.at, "unknown literal")
+    }
+    if id < grammar.terminals && grammar.skipped[id] {
+        fail Error.new(word.at, "skipped token '${grammar.symbols[id]}' cannot appear in a production")
+    }
+    id
+}
+
+fn Grammar.add_productions(mut grammar: Grammar, names: Names, spec: Spec) fails { Error } {
+    for alternative in spec.alternatives {
+        let head = names.symbols.lookup(alternative.head) ?? 0
+        let body = [grammar.resolve(names, operand)? for operand in alternative.body]
+        for id in grammar.heads[head] {
+            if grammar.rules[id].body == body {
+                fail Error.new(alternative.at, "duplicate alternative for '${alternative.head}'")
+            }
+        }
+        grammar.add_rule(Rule { head, body, label: alternative.label.clone(), at: alternative.at })
+    }
+}
+
+fn Grammar.rank_key(grammar: Grammar, names: Names, operand: Operand) -> str fails { Error } {
+    match operand {
+        .Name(word) => word.text.clone()
+        .Literal(word) => grammar.name(names.literals.lookup(word.text) ?? fail Error.new(word.at, "unknown precedence literal"))
+    }
+}
+
+fn Grammar.rank(mut grammar: Grammar, names: Names, spec: Spec) fails { Error } {
+    grammar.ranks = Vec.filled(grammar.terminals, .None)
+    let markers = std.Set.new<str>()
+    for alternative in spec.alternatives {
+        if alternative.rank is .Some(operand) { let _ = markers.insert(grammar.rank_key(names, operand)?) }
+    }
+    let ranks: Map<str, Rank> = Map.new()
+    for i in 0..spec.levels.len() {
+        let rank = Rank { level: i + 1, associativity: spec.levels[i].associativity }
+        for operand in spec.levels[i].operands {
+            let at = operand.word().at
+            let name = grammar.rank_key(names, operand)?
+            if ranks.contains(name) { fail Error.new(at, "duplicate precedence for '$name'") }
+            if names.symbols.lookup(name) is .Some(id) {
+                if id >= grammar.terminals { fail Error.new(at, "precedence on nonterminal '$name'") }
+                if grammar.skipped[id] { fail Error.new(at, "precedence on skipped token '$name'") }
+                grammar.ranks[id] = .Some(rank)
+            } else if !markers.contains(name) {
+                fail Error.new(at, "unknown token or unused precedence marker '$name'")
+            }
+            ranks.insert(name, rank)
+        }
+    }
+    for i in 0..spec.alternatives.len() {
+        if spec.alternatives[i].rank is .Some(operand) {
+            let name = grammar.rank_key(names, operand)?
+            grammar.rules[i + 1].rank = .Some(ranks.lookup(name) ?? fail Error.new(operand.word().at, "missing precedence for '$name'"))
+            continue
+        }
+        let last: Option<Rank> = .None
+        for id in grammar.rules[i + 1].body {
+            if id < grammar.terminals { last = grammar.ranks[id] }
+        }
+        grammar.rules[i + 1].rank = last
+    }
+}
+
+fn Grammar.reachable(grammar: Grammar) -> Vec<bool> {
+    let reached = Vec.filled(grammar.symbols.len(), false)
+    reached[grammar.terminals] = true
+    let pending: Vec<u64> = [grammar.terminals]
+    while pending.try_pop() is .Some(symbol) {
+        for rule in grammar.heads[symbol] {
+            for id in grammar.rules[rule].body {
+                if !reached[id] { pending.push(id) }
+                reached[id] = true
+            }
+        }
+    }
+    reached
+}
+
+pub fn Grammar.derivable(grammar: Grammar, from_terminals: bool) -> Vec<bool> {
+    let ready = [i < grammar.terminals && from_terminals for i in 0..grammar.symbols.len()]
+    let uses: Vec<Vec<u64>> = [[] for _ in ready]
+    let missing: Vec<u64> = []
+    let queue: Vec<u64> = []
+    for i in 0..grammar.rules.len() {
+        missing.push(0)
+        for id in grammar.rules[i].body {
+            if ready[id] { continue }
+            uses[id].push(i)
+            missing[i] += 1
+        }
+        if missing[i] == 0 { queue.push(i) }
+    }
+    while queue.try_pop() is .Some(rule) {
+        let head = grammar.rules[rule].head
+        if ready[head] { continue }
+        ready[head] = true
+        for user in uses[head] {
+            missing[user] -= 1
+            if missing[user] == 0 { queue.push(user) }
+        }
+    }
+    ready
+}
+
+pub fn Grammar.nullable(grammar: Grammar) -> Vec<bool> { grammar.derivable(false) }
+
+fn Grammar.check_derivations(mut grammar: Grammar) fails { Error } {
+    let used = grammar.reachable()
+    let productive = grammar.derivable(true)
+    for id in 1..grammar.symbols.len() {
+        if id == grammar.terminals || (id < grammar.terminals && grammar.skipped[id]) { continue }
+        let name = grammar.name(id)
+        if !used[id] {
+            grammar.warnings.push("unreachable symbol '$name'")
+        } else if !productive[id] {
+            fail Error.new(grammar.rules[grammar.heads[id][0]].at, "'$name' has no finite derivation")
+        }
+    }
+}
+
+fn Grammar.check_repeats(grammar: Grammar, names: Names, spec: Spec) fails { Error } {
+    let nullable = grammar.nullable()
+    for repeat in spec.repeats {
+        if nullable[grammar.resolve(names, repeat.operand)?] {
+            fail Error.new(repeat.operator.at, "operand of ${repeat.operator.text} can match empty input")
+        }
+    }
+}

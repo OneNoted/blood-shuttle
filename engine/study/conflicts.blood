@@ -1,0 +1,91 @@
+namespace study
+
+const MAX_SEARCH: u64 = 131072
+const MAX_CONFIGURATIONS: u64 = 4096
+const MAX_PREFIX: u64 = 128
+
+pub struct Witness {
+    pub conflict: u64
+    pub symbols: Vec<u64>
+    pub text: Option<str>
+}
+
+pub struct Witnesses {
+    pub found: Vec<Witness> = []
+    pub limited: bool = false
+}
+
+struct Configuration {
+    states: Vec<u64> = [0]
+    symbols: Vec<u64> = []
+}
+
+struct Search {
+    language: runtime.Language
+    conflicts: Map<(u64, u64), u64>
+    queue: Vec<Configuration> = [Configuration {}]
+    seen: std.Set<Vec<u64>> = std.Set.new()
+    found: Vec<Witness> = []
+    budget: u64 = MAX_SEARCH
+}
+
+fn Search.visit(mut search: Search, move from: Configuration, symbol: u64) fails { runtime.Exhausted } {
+    let plan = runtime.Plan {}
+    let action = search.language.plan(from.states, symbol, mut plan, mut search.budget)?
+    let state = plan.top(from.states)
+    let symbols = from.symbols
+    if symbol > 0 { symbols.push(symbol) }
+    if action.is_none() {
+        if search.conflicts.remove((state, symbol)) is .Some(conflict) {
+            let text = spell(search.language, symbols)
+            search.found.push(Witness { conflict, symbols, text })
+        }
+        return
+    }
+    let states = from.states
+    plan.apply(mut states, action)
+    if !(action is .Some(.Shift(_))) || !search.seen.insert(states.clone()) { return }
+    if search.queue.len() >= MAX_CONFIGURATIONS || symbols.len() > MAX_PREFIX { fail runtime.Exhausted {} }
+    search.queue.push(Configuration { states, symbols })
+}
+
+fn Search.run(mut search: Search) fails { runtime.Exhausted } {
+    let next: u64 = 0
+    while next < search.queue.len() {
+        for symbol in 0..search.language.terminals.len() {
+            if search.conflicts.is_empty() { return }
+            search.visit(search.queue[next].clone(), symbol)?
+        }
+        next += 1
+    }
+}
+
+pub fn witnesses(machine: shuttle.Machine) -> Witnesses {
+    let conflicts: Map<(u64, u64), u64> = Map.new()
+    for i in 0..machine.table.conflicts.len() {
+        conflicts.insert((machine.table.conflicts[i].state, machine.table.conflicts[i].symbol), i)
+    }
+    let search = Search { language: machine.language(), conflicts }
+    let limited = (try search.run()).is_err()
+    search.found.sort_by_key { witness => witness.conflict }
+    Witnesses { found: search.found, limited }
+}
+
+pub fn Witnesses.report(witnesses: Witnesses, machine: shuttle.Machine) -> str {
+    let out = "${machine.table.conflicts.len()} conflicts\n"
+    let next: u64 = 0
+    for i in 0..machine.table.conflicts.len() {
+        out.push("\n${machine.table.conflicts[i].text(machine.grammar, machine.automaton)}\n")
+        if next == witnesses.found.len() || witnesses.found[next].conflict != i {
+            out.push(if witnesses.limited { "  no input found before the search limit\n" } else { "  no input reaches it\n" })
+            continue
+        }
+        let witness = witnesses.found[next]
+        next += 1
+        match witness.text {
+            .Some(text) => out.push("  reached by ${std.json.encode(text)}\n")
+            .None => out.push("  reached by ${std.text.join([machine.grammar.name(symbol) for symbol in witness.symbols], " ")}\n")
+        }
+    }
+    out
+}

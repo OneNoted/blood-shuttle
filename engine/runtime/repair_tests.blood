@@ -1,0 +1,75 @@
+namespace runtime
+
+struct Fixed {
+    at: u64
+    source: str
+    changes: Vec<Change>
+}
+
+fn fixed(grammar: str, source: str, radius: u64) -> Fixed fails { grammar.Error, Error } {
+    let .Found { fault, changes, source: repaired } = shuttle.compile(grammar)?.repair(source, radius)? else { fail Error.invalid(0, "no repair") }
+    Fixed { at: fault.at, source: repaired ?? "", changes }
+}
+
+test "A repair keeps names, comments and characters of more than one byte" {
+    let grammar = "%skip S /\\s+/; %skip C /#[^\\n]*/; %token Id /[α-ω]+/; s: Id \"=\" Id \";\";"
+    let repair = fixed(grammar, "α = β # note", 2)?
+    assert repair.source == "α = β; # note" && repair.changes.len() == 1
+    assert repair.changes[0].text == ";" && repair.changes[0].start == 7
+    assert shuttle.compile(grammar)?.repair(repair.source, 2)? == .Valid
+}
+
+test "A repair may change tokens before the reported error" {
+    let grammar = "s: \"a\" \"b\" \"c\" \"d\" | \"x\" \"b\" \"z\";"
+    let repair = fixed(grammar, "abz", 1)?
+    assert repair.source == "xbz" && repair.at == 2 && repair.changes[0].remove == .Some("\"a\"")
+    assert shuttle.compile(grammar)?.repair("abz", 0)? is .NotFound { limited: false, .. }
+}
+
+test "Repairs change as few tokens as possible" {
+    let grammar = "s: \"(\" \"x\" \")\";"
+    assert shuttle.compile(grammar)?.repair("x", 1)? is .NotFound { limited: false, .. }
+    assert fixed(grammar, "x", 2)?.source == "(x)" && fixed(grammar, "", 3)?.changes.len() == 3
+    let extra = fixed(grammar, "(xx)", 2)?
+    assert extra.changes.len() == 1 && extra.changes[0].insert.is_none() && extra.source == "(x)"
+}
+
+test "Long inputs are searched from shortly before the error" {
+    let repair = fixed("s: \"a\"* \"b\";", "a".repeat(80), 1)?
+    assert repair.changes[0].start == 80 && repair.source.ends_with("ab")
+}
+
+test "A repair without a spelling still names its token edits" {
+    let repair = fixed("%token N /[a-z]+/; s: N N;", "alpha", 1)?
+    assert repair.source == "" && repair.changes[0].insert == .Some("N")
+    assert fixed("%skip S / +/; %token N /[a-z]+/; s: N N;", "alpha", 1)?.source == "alpha a"
+}
+
+test "Unscannable input and too many edits are refused" {
+    let language = shuttle.compile("s: \"x\" \"y\";")?
+    assert language.repair("", 1)? is .NotFound { .. } && language.repair("", 2)? is .Found { .. }
+    assert (try language.repair("?", 1)).is_err() && (try language.repair("", 5)).is_err()
+}
+
+test "Removing a token between two names leaves a space" {
+    let repair = fixed("%skip S / +/; %token Id /[a-z]+/; %token Junk \"!\"; s: Id Id;", "left!right", 1)?
+    assert repair.source == "left right" && repair.changes[0].text == " "
+}
+
+test "Closing punctuation moves next to the code before a comment" {
+    let grammar = "%skip S /\\s+/; %skip C /#[^\\n]*/; s: \"[\" \"(\" \"x\" \")\" \"]\";"
+    let repair = fixed(grammar, "[(x # close\n", 2)?
+    assert repair.source == "[(x)] # close\n" && repair.changes[0].start == 3 && repair.changes[1].start == 3
+    let late = fixed("%skip S / +/; s: \"x\" \"a\" \";\";", "x ", 2)?
+    assert late.source == "x a;" && late.changes[0].end <= late.changes[1].start
+}
+
+test "Missing brackets, commas and operands in the examples are repaired" {
+    provide { std.sys.Host } {
+        for (name, broken, whole) in [
+            ("json", "{\"é\": [1 2]}", "{\"é\": [1, 2]}"), ("pulse", "at 00:01 say \"Stand by\"", "at 00:01 say \"Stand by\";"), ("operators", "2**", "2**0")
+        ] {
+            assert fixed(std.sys.Fs.read_text("examples/$name.shuttle")?, broken, 3)?.source == whole
+        }
+    }
+}

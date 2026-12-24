@@ -1,0 +1,115 @@
+namespace lexer
+
+fn ranges(text: str) -> Vec<Range> fails { grammar.Error } {
+    let pattern = Pattern { text: text.clone(), base: 0 }
+    pattern.class()?
+}
+
+fn machine(pattern: str) -> Nfa fails { grammar.Error } {
+    let nfa = Nfa { fragments: [] }
+    let _ = nfa.add(0)?
+    let tokens = grammar.Spec.read("%token T0 $pattern;")?.tokens
+    nfa.add_token(tokens[0], 1)?
+    nfa
+}
+
+fn prefix_length(nfa: Nfa, input: str) -> u64 {
+    let ids = nfa.closure([0])
+    let best: u64 = 0
+    let at: u64 = 0
+    while at < input.len() {
+        let char = input.decode_char(at)
+        let code = char.c.to_u64()
+        at += char.len
+        let next: Vec<u64> = []
+        for id in ids {
+            for arc in nfa.states[id].arcs { if arc.low <= code && code <= arc.high { next.push(arc.to) } }
+        }
+        ids = nfa.closure(next)
+        if !nfa.claims(ids).is_empty() { best = at }
+    }
+    best
+}
+
+test "Overlapping and adjacent character intervals normalize" {
+    let a = ranges("[f-sa-gp-z_0-9\\d]")?
+    assert a == [Range { low: '0', high: '9' }, Range { low: '_', high: '_' }, Range { low: 'a', high: 'z' }]
+    assert ranges("[^\\x00-\\x7f]")? == [Range { low: 128, high: LAST_CHAR }]
+}
+
+test "Escaped class operators, Unicode shorthands and end hyphens" {
+    let a = ranges("[\\]\\-a-]")?
+    assert a.len() == 3 && a[0].low == '-' && a[1].low == ']'
+    let b = ranges("[α-ω\\u{1f342}]")?
+    assert b == [Range { low: 945, high: 969 }, Range { low: 0x1f342, high: 0x1f342 }]
+    assert ranges("\\W")?.len() == 5
+    assert ranges("[^\\D]")? == [Range { low: '0', high: '9' }]
+}
+
+test "Inverted ranges and invalid scalars are rejected inside the pattern" {
+    for text in ["[a", "[]", "[z-a]", "[a-\\d]", "[\\w-x]", "\\1", "\\x9", "\\u{}", "\\u{D800}", "\\u{110000}"] {
+        let result = try { ranges(text)? }
+        assert result.is_err()
+        if result is .Err(error) { assert error.at <= text.len() && error.message != "" }
+    }
+}
+
+test "Concatenation and repetition keep alternative paths alive" {
+    let nfa = machine("/(a|aba)+z?/")?
+    assert prefix_length(nfa, "aabaz.") == 5
+    assert prefix_length(nfa, "abx") == 1
+    assert prefix_length(nfa, "zz") == 0
+}
+
+test "Literal operators stay literal and dot consumes one scalar" {
+    assert prefix_length(machine("\"(.*)\"")?, "(.*) and") == 4
+    assert prefix_length(machine("/ab.c/")?, "ab🍂c.") == 7
+    assert prefix_length(machine("/ab.c/")?, "ab\nc") == 0
+    assert prefix_length(machine("/x(y?)*z/")?, "xyyz") == 4
+}
+
+test "Nullable tokens, anchors, unmatched syntax and repeated quantifiers are rejected" {
+    for text in ["\"\"", "/a*/", "/(a?|b)/", "/a+?/", "/x|/", "/a)/", "/(b/", "/^a/", "/a$/", "/[^\\d\\D]/"] {
+        assert (try machine(text)).is_err()
+    }
+}
+
+test "Exact and ranged counts preserve inner loops and alternation" {
+    let nfa = machine("/(ab+|c){2,3}x/")?
+    for input in ["ccx", "abbbabx", "ccabbbx"] { assert prefix_length(nfa, input) == input.len() }
+    assert prefix_length(nfa, "cabccx") == 0 && prefix_length(nfa, "cx") == 0
+    let pairs = machine("/(a{2}|🍂){2}/")?
+    assert prefix_length(pairs, "aa🍂x") == 6 && prefix_length(pairs, "🍂🍂") == 8
+}
+
+test "Zero and open counts allow empty subexpressions within nonempty tokens" {
+    let nfa = machine("/a{0}b{0,2}c{2,}/")?
+    assert prefix_length(nfa, "cc") == 2 && prefix_length(nfa, "bbcccc") == 6
+    assert prefix_length(nfa, "bbbcc") == 0 && prefix_length(nfa, "acc") == 0
+    assert prefix_length(machine("/q{0,}x/")?, "qqqqx") == 5
+    assert prefix_length(machine("/\\{3\\}/")?, "{3}") == 3
+}
+
+test "Invalid counts and expansion limits are rejected" {
+    for text in ["/x{0}/", "/x{1,0}/", "/x{,2}/", "/x{1, 2}/", "/x{2/", "/x{2}*/", "/x{0,}/", "/x{1025}/", "/(x{100}){100}/", "/x{2}{3}/"] {
+        assert (try machine(text)).is_err()
+    }
+}
+
+test "The scanner agrees with a direct simulation of the pattern on mixed scalar paths" {
+    let chars = ["a", "x", "y", "z", "q", "α", "β", "🍂"]
+    for pattern in ["/(xy|x)+z?/", "/a*(x|α)+/", "/[^a-z]β/", "/..q/"] {
+        let nfa = machine(pattern)?
+        let scanner = Lexer.read("%token T0 $pattern;")?.scanner()
+        for a in chars {
+            for b in chars {
+                for c in chars {
+                    let input = "$a$b$c"
+                    let budget: u64 = 100
+                    let end = if (try scanner.longest(input, 0, 0, mut budget)) is .Ok(found) { found.token.end } else { 0 }
+                    assert end == prefix_length(nfa, input)
+                }
+            }
+        }
+    }
+}

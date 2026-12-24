@@ -1,0 +1,79 @@
+namespace runtime
+
+pub const MAX_INPUT: u64 = 67_108_864
+pub const MAX_NODES: u64 = 16_777_216
+
+@derive(Eq)
+pub enum Reason {
+    NoToken(str)
+    Unexpected { found: str, state: u64, expected: Vec<str> }
+    Unclosed(str)
+    Limit(str)
+    Invalid(str)
+}
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub reason: Reason
+}
+
+pub fn Error.limit(at: u64, what: str) -> Error { Error { at, reason: .Limit(what.clone()) } }
+
+pub fn Error.invalid(at: u64, what: str) -> Error { Error { at, reason: .Invalid(what.clone()) } }
+
+pub fn Error.message(error: Error) -> str {
+    match error.reason {
+        .NoToken(text) => "no token starts with ${std.json.encode(text)}"
+        .Unexpected { found, expected, .. } => {
+            let shown = std.text.join(expected.slice(0, std.num.min(expected.len(), 16)), ", ")
+            let more = if expected.len() > 16 { ", …" } else { "" }
+            "unexpected $found, expected $shown$more"
+        }
+        .Unclosed(mode) => "unclosed lexer mode '$mode' at end of input"
+        .Limit(what) => what.clone()
+        .Invalid(what) => what.clone()
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Position {
+    pub line: u64 = 1
+    pub column: u64 = 1
+    pub start: u64 = 0
+}
+
+pub fn Position.of(source: str, offset: u64) -> Position {
+    let position = Position {}
+    for (at, char) in source.char_indices() {
+        if at >= offset { break }
+        if char == '\n' {
+            position = Position { line: position.line + 1, column: 1, start: at + 1 }
+        } else {
+            position.column += 1
+        }
+    }
+    position
+}
+
+pub fn diagnostic(path: str, source: str, at: u64, message: str) -> str {
+    let position = Position.of(source, at)
+    let first = if position.column > 64 { position.column - 64 } else { 1 }
+    let line = if first > 1 { "…" } else { "" }
+    let margin = if first > 1 { " " } else { "" }
+    let column: u64 = 0
+    for char in source[position.start..].chars() {
+        column += 1
+        if char == '\n' || char == '\r' { break }
+        if column >= first + 120 {
+            line.push("…")
+            break
+        }
+        if column < first { continue }
+        if char == '\t' { line.push("    ") } else if char < ' ' || char == '\x7f' { line.push("�") } else { line.push_char(char) }
+        if column < position.column { margin.push(if char == '\t' { "    " } else { " " }) }
+    }
+    "$path:${position.line}:${position.column}: $message\n  $line\n  $margin^"
+}
+
+pub fn Error.report(error: Error, path: str, source: str) -> str { diagnostic(path, source, error.at, error.message()) }

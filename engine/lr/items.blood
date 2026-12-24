@@ -1,0 +1,131 @@
+namespace lr
+
+const MAX_STATES: u64 = 4096
+const MAX_ITEMS: u64 = 131072
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Item {
+    pub rule: u64
+    pub dot: u64 = 0
+}
+
+fn Item.next(item: Item, g: grammar.Grammar) -> Option<u64> {
+    let body = g.rules[item.rule].body
+    if item.dot < body.len() { .Some(body[item.dot]) } else { .None }
+}
+
+fn Item.advanced(item: Item) -> Item { Item { rule: item.rule, dot: item.dot + 1 } }
+
+@derive(Copy)
+pub struct Jump {
+    pub symbol: u64
+    pub state: u64
+}
+
+pub struct State {
+    pub items: Vec<Item>
+    pub lookahead: Vec<Terminals> = []
+    pub jumps: Vec<Jump> = []
+    pub parent: u64
+    pub via: u64
+}
+
+pub struct Automaton {
+    pub states: Vec<State> = []
+    pub items: u64 = 0
+}
+
+pub fn Automaton.path(automaton: Automaton, state: u64) -> Vec<u64> {
+    let path: Vec<u64> = []
+    let id = state
+    while id != 0 {
+        path.push(automaton.states[id].via)
+        id = automaton.states[id].parent
+    }
+    path.reverse()
+    path
+}
+
+fn close(g: grammar.Grammar, kernel: Vec<Item>) -> Vec<Item> {
+    let items = kernel.clone()
+    let opened = std.Set.new<u64>()
+    let next: u64 = 0
+    while next < items.len() {
+        let symbol = items[next].next(g) ?? 0
+        next += 1
+        if symbol < g.terminals || !opened.insert(symbol) { continue }
+        for rule in g.heads[symbol] { items.push(Item { rule }) }
+    }
+    items.sort()
+    items
+}
+
+fn index_of(items: Vec<Item>, item: Item) -> u64 fails { grammar.Error } {
+    items.binary_search(item) ?? fail grammar.Error.new(0, "incomplete LR item collection")
+}
+
+struct Step {
+    symbol: u64
+    kernel: Vec<Item>
+}
+
+fn steps(g: grammar.Grammar, items: Vec<Item>) -> Vec<Step> {
+    let places: Map<u64, u64> = Map.new()
+    let steps: Vec<Step> = []
+    for item in items {
+        let symbol = item.next(g) ?? continue
+        let place = places.lookup(symbol) ?? steps.len()
+        if place == steps.len() {
+            places.insert(symbol, place)
+            steps.push(Step { symbol, kernel: [] })
+        }
+        steps[place].kernel.push(item.advanced())
+    }
+    steps.sort_by_key { step => step.symbol }
+    steps
+}
+
+@derive(Eq, Hash)
+struct Context {
+    kernel: Vec<Item>
+    lookahead: Vec<Terminals>
+}
+
+fn Automaton.build(g: grammar.Grammar, sets: Option<Sets>) -> Automaton fails { grammar.Error } {
+    let automaton = Automaton {}
+    let known: Map<Context, u64> = Map.new()
+    let start = Context { kernel: [Item { rule: 0 }], lookahead: if sets.is_some() { [Terminals.only(0)] } else { [] } }
+    automaton.add(g, sets, start, 0, 0)?
+    known.insert(start, 0)
+    let from: u64 = 0
+    while from < automaton.states.len() {
+        for step in steps(g, automaton.states[from].items) {
+            let context = Context { kernel: step.kernel.clone(), lookahead: [] }
+            if sets.is_some() {
+                for item in step.kernel {
+                    let state = automaton.states[from]
+                    context.lookahead.push(state.lookahead[index_of(state.items, Item { rule: item.rule, dot: item.dot - 1 })?])
+                }
+            }
+            let to = known.lookup(context) ?? automaton.states.len()
+            if to == automaton.states.len() {
+                automaton.add(g, sets, context, from, step.symbol)?
+                known.insert(context, to)
+            }
+            automaton.states[from].jumps.push(Jump { symbol: step.symbol, state: to })
+        }
+        from += 1
+    }
+    automaton
+}
+
+fn Automaton.add(mut automaton: Automaton, g: grammar.Grammar, sets: Option<Sets>, context: Context, parent: u64, via: u64) fails { grammar.Error } {
+    let items = close(g, context.kernel)
+    automaton.items += items.len()
+    if automaton.states.len() >= MAX_STATES || automaton.items > MAX_ITEMS {
+        fail grammar.Error.new(g.rules[context.kernel[0].rule].at, "LR collection exceeds 4096 states or 131072 items")
+    }
+    let state = State { items, parent, via }
+    if sets is .Some(known) { state.lookahead = close_lookahead(g, known, state.items, context)? }
+    automaton.states.push(state)
+}

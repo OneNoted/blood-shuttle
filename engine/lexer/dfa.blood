@@ -1,0 +1,105 @@
+namespace lexer
+
+const MAX_STATES: u64 = 4096
+const MAX_MEMBERS: u64 = 262144
+const MAX_WORK: u64 = 8000000
+const MAX_ARCS: u64 = 65536
+
+@derive(Eq)
+pub struct State {
+    pub accept: u64
+    pub arcs: Vec<runtime.Arc> = []
+}
+
+@derive(Eq)
+pub struct Dfa { pub states: Vec<State> = [] }
+
+pub fn Dfa.arcs(dfa: Dfa) -> u64 {
+    let count: u64 = 0
+    for state in dfa.states { count += state.arcs.len() }
+    count
+}
+
+pub fn Dfa.step(dfa: Dfa, state: u64, code: u64) -> u64 {
+    let arcs = dfa.states[state].arcs
+    let i = std.slice.partition_point(arcs) { arc => arc.high < code }
+    if i < arcs.len() && arcs[i].low <= code { arcs[i].to } else { 0 }
+}
+
+fn State.push_arc(mut state: State, arc: runtime.Arc) {
+    let last = state.arcs.len()
+    if last > 0 && state.arcs[last - 1].high + 1 == arc.low && state.arcs[last - 1].to == arc.to {
+        state.arcs[last - 1].high = arc.high
+    } else {
+        state.arcs.push(arc)
+    }
+}
+
+struct Subsets {
+    sets: Vec<Vec<u64>> = []
+    ids: Map<Vec<u64>, u64> = Map.new()
+    members: u64 = 0
+    work: u64 = 0
+}
+
+fn Subsets.id(mut subsets: Subsets, move set: Vec<u64>) -> u64 fails { grammar.Error } {
+    subsets.work += set.len()
+    if subsets.ids.lookup(set) is .Some(id) { return id }
+    let id = subsets.sets.len()
+    subsets.members += set.len()
+    if id >= MAX_STATES || subsets.members > MAX_MEMBERS {
+        fail grammar.Error.new(0, "too many scanner states, simplify overlapping patterns")
+    }
+    subsets.ids.insert(set.clone(), id)
+    subsets.sets.push(set)
+    id
+}
+
+fn Nfa.claims(nfa: Nfa, set: Vec<u64>) -> Vec<u64> {
+    let tokens = [nfa.states[id].accept for id in set if nfa.states[id].accept > 0]
+    tokens.sort()
+    tokens
+}
+
+fn Nfa.outgoing(nfa: Nfa, mut subsets: Subsets, id: u64) -> State fails { grammar.Error } {
+    let state = State { accept: nfa.claims(subsets.sets[id]).get(0) ?? 0 }
+    let arcs: Vec<runtime.Arc> = []
+    for member in subsets.sets[id] { arcs.append_copy(nfa.states[member].arcs) }
+    let cuts: Vec<u64> = []
+    for arc in arcs {
+        cuts.push(arc.low)
+        cuts.push(arc.high + 1)
+    }
+    cuts.sort()
+    cuts.dedup()
+    for i in 1..cuts.len() {
+        subsets.work += arcs.len()
+        if subsets.work > MAX_WORK { fail grammar.Error.new(0, "scanner construction budget exceeded") }
+        let low = cuts[i - 1]
+        let targets = [arc.to for arc in arcs if arc.low <= low && low <= arc.high]
+        if targets.is_empty() { continue }
+        state.push_arc(runtime.Arc { low, high: cuts[i] - 1, to: subsets.id(nfa.closure(targets))? })
+    }
+    state
+}
+
+struct Determinized {
+    dfa: Dfa
+    claims: Vec<Vec<u64>>
+}
+
+fn Nfa.determinize(nfa: Nfa, modes: u64) -> Determinized fails { grammar.Error } {
+    let subsets = Subsets {}
+    for mode in 0..modes { let _ = subsets.id(nfa.closure([mode]))? }
+    let result = Determinized { dfa: Dfa {}, claims: [] }
+    let arcs: u64 = 0
+    while result.dfa.states.len() < subsets.sets.len() {
+        let id = result.dfa.states.len()
+        let state = nfa.outgoing(mut subsets, id)?
+        arcs += state.arcs.len()
+        if arcs > MAX_ARCS { fail grammar.Error.new(0, "scanner exceeds 65536 transitions") }
+        result.claims.push(nfa.claims(subsets.sets[id]))
+        result.dfa.states.push(state)
+    }
+    result
+}

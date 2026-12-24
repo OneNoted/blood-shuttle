@@ -1,0 +1,29 @@
+namespace emit
+
+const KEYWORDS: [str; 44] = [
+    "as", "break", "catch", "const", "continue", "copy", "defer", "dyn", "else", "enum", "errdefer", "extern", "fail", "fails", "false"
+    "fn", "for", "fork", "from", "if", "impl", "in", "is", "let", "linear", "loop", "match", "move", "mut", "namespace", "needs", "priv"
+    "provide", "pub", "return", "scope", "self", "service", "struct", "test", "trait", "true", "try", "while"
+]
+
+@derive(Eq)
+pub struct Namespace { priv text: str }
+
+pub fn Namespace.of(text: str) -> Option<Namespace> {
+    for part in text.split(".") {
+        let starts = part != "" && (std.text.is_ascii_lower(part.byte(0)) || part.byte(0) == '_')
+        let end = part.skip_bytes(0) { byte => std.text.is_ascii_alnum(byte) || byte == '_' }
+        if !starts || end != part.len() || part == "std" || std.slice.any(KEYWORDS, { word => word == part }) { return .None }
+    }
+    .Some(Namespace { text: text.clone() })
+}
+
+impl cli.Value for Namespace {
+    fn kind() -> cli.Kind { .One }
+
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        Namespace.of(texts[0]) ?? fail cli.ValueError { text: texts[0].clone(), expected: "lower-case names separated by dots" }
+    }
+
+    fn choices() -> Vec<str> { [] }
+}

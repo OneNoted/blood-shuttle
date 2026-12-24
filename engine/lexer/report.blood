@@ -1,0 +1,68 @@
+namespace lexer
+
+fn char_text(code: u64) -> str {
+    if code > ' ' && code < 127 { return std.text.from_scalar(code.to_u32()) }
+    let digits: Vec<u8> = []
+    digits.push_hex(code, if code > 0xffff { 6 } else { 4 }, .Upper)
+    "U+${std.text.from_utf8_lossy(digits)}"
+}
+
+pub fn Lexer.report(lexer: Lexer) -> str {
+    let out = "${lexer.summary()}\n\n"
+    let wins = lexer.winners()
+    for id in 1..lexer.names.len() {
+        let terminal = lexer.terminals[id]
+        let notes: Vec<str> = []
+        if terminal.skipped { notes.push("skipped") }
+        if lexer.modes.len() > 1 { notes.push("mode ${lexer.modes[terminal.mode]}") }
+        if terminal.turn != .Stay { notes.push(lexer.turn_text(id)) }
+        if !wins[id] { notes.push("never wins") }
+        let detail = if notes.is_empty() { "" } else { " (${std.text.join(notes, ", ")})" }
+        out.push("token $id ${lexer.names[id]}$detail ${std.json.encode(terminal.sample)}\n")
+    }
+    let paths = lexer.samples().paths
+    for id in 0..lexer.dfa.states.len() {
+        let state = lexer.dfa.states[id]
+        out.push("\nstate $id ${std.json.encode(paths[id])}")
+        if state.accept > 0 { out.push(" accepts ${lexer.names[state.accept]}") }
+        if lexer.claims[id].len() > 1 {
+            let others = [lexer.names[token].clone() for token in lexer.claims[id].view_of()[1..]]
+            out.push(" before ${std.text.join(others, ", ")}")
+        }
+        out.push("\n")
+        for arc in state.arcs {
+            let range = if arc.low == arc.high { char_text(arc.low) } else { "${char_text(arc.low)}..${char_text(arc.high)}" }
+            out.push("  $range -> ${arc.to}\n")
+        }
+    }
+    out
+}
+
+pub fn Lexer.trace(lexer: Lexer, source: str) -> str fails { runtime.Error } {
+    let language = lexer.language()
+    let modes = runtime.Modes {}
+    let budget = runtime.scan_budget(source)?
+    let out = ""
+    let at: u64 = 0
+    while at < source.len() {
+        let mode = modes.active()
+        let found = language.scanner.longest(source, at, mode, mut budget)?
+        out.push("$at..${found.token.end} ${lexer.names[found.token.symbol]} ${std.json.encode(source[at..found.token.end])}")
+        if lexer.modes.len() > 1 { out.push(" in ${lexer.modes[mode]}") }
+        let states: Vec<str> = ["$mode"]
+        let state = mode
+        let read = at
+        while read < std.num.min(found.reach, source.len()) {
+            let char = source.decode_char(read)
+            state = language.scanner.step(state, char.c.to_u64())
+            if state == 0 { break }
+            read += char.len
+            states.push("$state")
+        }
+        out.push("\n  states ${std.text.join(states, " ")}${if read > found.token.end { ", went back ${read - found.token.end} bytes" } else { "" }}\n")
+        modes.turn(lexer.terminals[found.token.symbol].turn, at)?
+        at = found.token.end
+    }
+    modes.finish(language)?
+    out
+}

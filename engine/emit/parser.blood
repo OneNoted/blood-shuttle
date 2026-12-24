@@ -1,0 +1,117 @@
+namespace emit
+
+const HOME: str = "https://github.com/OneNoted/blood-shuttle"
+
+fn quoted(text: str) -> str { std.json.encode(text).replace("$$", "$$$$") }
+
+fn quoted_list(texts: Vec<str>) -> str { std.text.join([quoted(text) for text in texts], ", ") }
+
+fn numbers(row: [u64]) -> str { std.text.join(["$n" for n in row], ", ") }
+
+fn push_line(mut out: str, line: str) {
+    out.push(line)
+    out.push("\n")
+}
+
+fn terminal_text(terminal: runtime.Terminal) -> str {
+    let fields: Vec<str> = []
+    if terminal.sample != "" { fields.push("sample: ${quoted(terminal.sample)}") }
+    if terminal.skipped { fields.push("skipped: true") }
+    if terminal.mode > 0 { fields.push("mode: ${terminal.mode}") }
+    match terminal.turn {
+        .Stay => {}
+        .Pop => fields.push("turn: .Pop")
+        .Push(mode) => fields.push("turn: .Push($mode)")
+        .Switch(mode) => fields.push("turn: .Switch($mode)")
+    }
+    if fields.is_empty() { "Terminal {}" } else { "Terminal { ${std.text.join(fields, ", ")} }" }
+}
+
+fn rule_source(g: grammar.Grammar, id: u64) -> str {
+    let rule = g.rules[id]
+    let text = "Rule { head: ${rule.head}, body: [${numbers(rule.body)}]"
+    if rule.label != "" { text.push(", label: ${quoted(rule.label)}") }
+    if g.is_spliced(id) { text.push(", spliced: true") }
+    text.push(" }")
+    text
+}
+
+fn push_symbols(mut out: str, g: grammar.Grammar) {
+    let names = symbol_names(g)
+    push_line(mut out, "@derive(Copy, Eq, std.Name)\npub enum Symbol {")
+    for name in names { push_line(mut out, "    $name") }
+    let list = std.text.join([".$name" for name in names], ", ")
+    push_line(mut out, "}\n\npriv const SYMBOLS: [Symbol; ${names.len()}] = [$list]\n")
+    push_line(mut out, "pub fn Symbol.of(id: u64) -> Symbol { SYMBOLS[id] }\n")
+}
+
+fn push_cases(mut out: str, g: grammar.Grammar, prefix: str) {
+    let cases = cases(g)
+    push_line(mut out, "@derive(Copy)\npub enum Case {\n    Token(Symbol)")
+    for case in cases { push_line(mut out, "    ${case.declaration()}") }
+    push_line(mut out, "}\n\npub fn Case.of(tree: ${prefix}Tree, id: u64) -> Case from { tree } {")
+    push_line(mut out, "    let kids = tree.children(id)\n    match tree.nodes[id].rule {")
+    for case in cases { push_line(mut out, "        ${case.arm()}") }
+    push_line(mut out, "        _ => .Token(Symbol.of(tree.nodes[id].symbol))\n    }\n}\n")
+}
+
+fn push_language(mut out: str, g: grammar.Grammar, lexer: lexer.Lexer, table: lr.Table, prefix: str) {
+    push_line(mut out, "pub const LANGUAGE: ${prefix}Language = ${prefix}Language {")
+    push_line(mut out, "    symbols: [${quoted_list(g.symbols)}]\n    modes: [${quoted_list(lexer.modes)}]\n    terminals: [")
+    for terminal in lexer.terminals { push_line(mut out, "        $prefix${terminal_text(terminal)}") }
+    push_line(mut out, "    ]\n    rules: [")
+    for id in 0..g.rules.len() { push_line(mut out, "        $prefix${rule_source(g, id)}") }
+    push_line(mut out, "    ]\n    scanner: ${prefix}Scanner.of([")
+    let rows = lexer.rows()
+    let at: u64 = 0
+    while at < rows.len() {
+        let end = at + 2 + 3 * rows[at + 1]
+        push_line(mut out, "        ${numbers(rows[at..end])},")
+        at = end
+    }
+    push_line(mut out, "    ])\n    table: ${prefix}Table.of(${g.terminals}, [")
+    let cells = table.rows_of()
+    let from: u64 = 0
+    while from < cells.len() {
+        let end = from + 1 + 2 * cells[from]
+        push_line(mut out, "        ${numbers(cells[from..end])},")
+        from = end
+    }
+    push_line(mut out, "    ])\n}")
+}
+
+pub struct Options {
+    pub name: Namespace = Namespace { text: "parser" }
+    pub runtime: Option<Namespace> = .None
+    pub form: Form = .Library
+    pub features: Vec<Feature> = []
+    pub style: Option<runtime.Style> = .None
+}
+
+fn parse_function(options: Options, prefix: str) -> str {
+    if options.features.contains(.Forest) {
+        return "pub fn read(source: str, penalties: Vec<${prefix}Penalty>, limit: u64) -> Vec<${prefix}Reading> fails { ${prefix}Error } {\n    LANGUAGE.forest(source)?.best(LANGUAGE, penalties, limit)?\n}\n"
+    }
+    "pub fn parse(source: str) -> ${prefix}Tree fails { ${prefix}Error } { LANGUAGE.parse(source)? }\n"
+}
+
+pub fn parser(source: str, options: Options) -> str fails { grammar.Error } {
+    let machine = shuttle.Machine.read(source)?
+    machine.lexer.minimize()?
+    let general = options.features.contains(.Forest)
+    if !general { machine.check()? }
+    let prefix = if options.runtime is .Some(name) { "${name.text}." } else { "" }
+    let out = "// $HOME\n\nnamespace ${options.name.text}\n\n"
+    push_symbols(mut out, machine.grammar)
+    push_cases(mut out, machine.grammar, prefix)
+    push_line(mut out, parse_function(options, prefix))
+    push_language(mut out, machine.grammar, machine.lexer, if general { lr.Table {} } else { machine.table }, prefix)
+    if options.style is .Some(style) { push_style(mut out, style) }
+    match options.form {
+        .Library => {}
+        .Program => push_program(mut out, options)
+        .Server => push_server(mut out, options)
+    }
+    if options.runtime.is_none() { push_runtime(mut out, options.features) }
+    out
+}

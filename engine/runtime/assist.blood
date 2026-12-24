@@ -1,0 +1,227 @@
+namespace runtime
+
+const MAX_FIX_SOURCE: u64 = 65536
+
+@derive(Eq, std.Json)
+pub struct TextEdit {
+    pub range: Range
+    @std.Json(rename: "newText")
+    pub text: str
+}
+
+@derive(Eq, std.Json)
+pub struct Hint {
+    pub label: str
+    pub detail: str
+    pub kind: u64 = 1
+    @std.Json(rename: "textEdit")
+    pub edit: TextEdit
+}
+
+@derive(std.Json)
+struct Plain {
+    kind: str = "plaintext"
+    value: str
+}
+
+@derive(std.Json)
+struct Hover {
+    contents: Plain
+    range: Range
+}
+
+pub fn hover(text: str, range: Range) -> str { std.json.encode(Hover { contents: Plain { value: text.clone() }, range }) }
+
+pub fn Document.syntax(document: Document, language: Language) -> Syntax fails { Error } {
+    Syntax.of(document.tree(language)?, [found.token for found in document.matches])?
+}
+
+pub fn syntax_features(formats: bool) -> str {
+    let formatting = if formats { ",\"documentFormattingProvider\":true" } else { "" }
+    ",\"hoverProvider\":true,\"completionProvider\":{},\"selectionRangeProvider\":true,\"foldingRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}$formatting"
+}
+
+fn Syntax.around(syntax: Syntax, at: u64) -> Vec<u64> fails { Error } {
+    [id for id in syntax.path(syntax.node_at(at)?) if syntax.tree.nodes[id].start <= at && at < syntax.tree.nodes[id].end]
+}
+
+fn Language.hover_at(language: Language, syntax: Syntax, lines: Lines, at: u64) -> str fails { Error } {
+    let notes: Vec<str> = []
+    let range = lines.range(at, at)?
+    let index = syntax.token_at(at)
+    let around = syntax.around(at)?
+    if index < syntax.tokens.len() && syntax.leaves[index].is_none() {
+        let token = syntax.tokens[index]
+        notes.push("Skipped ${language.symbols[token.symbol]}")
+        range = lines.range(token.start, token.end)?
+    } else if !around.is_empty() {
+        range = lines.range(syntax.tree.nodes[around[0]].start, syntax.tree.nodes[around[0]].end)?
+    }
+    for id in around.view_of()[..std.num.min(around.len(), 16)] {
+        let node = syntax.tree.nodes[id]
+        let label = language.rules[node.rule].label
+        notes.push("${language.symbols[node.symbol]}${if label == "" { "" } else { " @$label" }}  [${node.start}, ${node.end})")
+    }
+    if notes.is_empty() { "null" } else { hover(std.text.join(notes, "\n"), range) }
+}
+
+@derive(std.Json)
+struct Positions { positions: Vec<Point> }
+
+fn Syntax.selections(syntax: Syntax, lines: Lines, positions: Vec<Point>) -> str fails { Error } {
+    let chains: Vec<str> = []
+    for point in positions {
+        let at = lines.offset(point)?
+        let ranges: Vec<Range> = []
+        let index = syntax.token_at(at)
+        if index < syntax.tokens.len() { ranges.push(lines.range(syntax.tokens[index].start, syntax.tokens[index].end)?) }
+        for id in syntax.around(at)? { ranges.push(lines.range(syntax.tree.nodes[id].start, syntax.tree.nodes[id].end)?) }
+        ranges.dedup()
+        if ranges.is_empty() { ranges.push(Range { start: point, end: point }) }
+        let chain = ""
+        for back in 1..=ranges.len() {
+            let parent = if chain == "" { "" } else { ",\"parent\":$chain" }
+            chain = "{\"range\":${std.json.encode(ranges[ranges.len() - back])}$parent}"
+        }
+        chains.push(chain)
+    }
+    "[${std.text.join(chains, ",")}]"
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Fold {
+    @std.Json(rename: "startLine")
+    pub start: u64
+    @std.Json(rename: "endLine")
+    pub end: u64
+}
+
+pub fn Tree.folds(tree: Tree, lines: Lines) -> Vec<Fold> fails { Error } {
+    let ends: Map<u64, u64> = Map.new()
+    for node in tree.nodes {
+        if node.rule == 0 || node.start == node.end { continue }
+        let range = lines.range(node.start, node.end)?
+        if range.end.line <= range.start.line + 1 { continue }
+        let end = std.num.max(ends.lookup(range.start.line) ?? 0, range.end.line - 1)
+        ends.insert(range.start.line, end)
+    }
+    let folds = [Fold { start: entry.0, end: entry.1 } for entry in ends.entries()]
+    folds.sort_by_key { fold => fold.start }
+    folds
+}
+
+fn Language.hints(language: Language, lines: Lines, at: u64) -> Vec<Hint> {
+    let source = lines.source
+    let start = at
+    let found = try { language.complete(source[..at].clone())? }
+    if found is .Err(error) && error.at < at {
+        start = error.at
+        found = try { language.complete(source[..start].clone())? }
+    }
+    let .Ok(completion) = found else { return [] }
+    let range = lines.range(start, at) ?? return []
+    let typed: view str = source[start..at]
+    let hints: Vec<Hint> = []
+    for suggestion in completion.suggestions {
+        let sample = language.terminals[suggestion.symbol].sample
+        let insert = suggestion.insert.clone() ?? continue
+        if !sample.starts_with(typed) { continue }
+        hints.push(Hint { label: sample.clone(), detail: suggestion.name.clone(), edit: TextEdit { range, text: insert } })
+    }
+    hints
+}
+
+@derive(std.Json)
+struct ActionContext { only: Option<Vec<str>> = .None }
+
+@derive(std.Json)
+struct ActionQuery {
+    range: Range
+    context: ActionContext = ActionContext {}
+}
+
+fn ActionQuery.wants_fixes(query: ActionQuery) -> bool {
+    match query.context.only {
+        .Some(kinds) => kinds.contains("quickfix")
+        .None => true
+    }
+}
+
+@derive(std.Json)
+struct DocumentEdits {
+    @std.Json(rename: "textDocument")
+    document: Versioned
+    edits: Vec<TextEdit>
+}
+
+pub fn workspace_edit(buffer: Buffer, versioned: bool, edits: Vec<TextEdit>) -> str {
+    if !versioned { return "{\"changes\":{${std.json.encode(buffer.uri)}:${std.json.encode(edits)}}}" }
+    let document = Versioned { uri: buffer.uri.clone(), version: buffer.version }
+    "{\"documentChanges\":[${std.json.encode(DocumentEdits { document, edits: edits.clone() })}]}"
+}
+
+fn Language.fixes(language: Language, buffer: Buffer, versioned: bool, lines: Lines, query: ActionQuery) -> str fails { Error } {
+    let .Some(error) = buffer.document.error else { return "[]" }
+    let selection = lines.edit(query.range, "")?
+    if !versioned || !query.wants_fixes() || lines.source.len() > MAX_FIX_SOURCE || selection.start > error.at || selection.end < error.at { return "[]" }
+    let .Ok(.Found { changes, source, .. }) = (try { language.repair(lines.source, 2)? }) else { return "[]" }
+    let .Some(repaired) = source else { return "[]" }
+    let .Some(edit) = smallest_edit(0, lines.source, repaired) else { return "[]" }
+    let title = "Repair syntax (${changes.len()} token edits)"
+    if changes.len() == 1 {
+        title = match (changes[0].remove, changes[0].insert) {
+            (.Some(old), .Some(new)) => "Replace $old with $new"
+            (.Some(old), .None) => "Remove $old"
+            (.None, .Some(new)) => "Insert $new"
+            (.None, .None) => title
+        }
+    }
+    let edits: Vec<TextEdit> = [TextEdit { range: lines.range(edit.start, edit.end)?, text: edit.text }]
+    "[{\"title\":${std.json.encode(title)},\"kind\":\"quickfix\",\"edit\":${workspace_edit(buffer, true, edits)}}]"
+}
+
+fn Language.format_edits(language: Language, lines: Lines, style: Style) -> Vec<TextEdit> fails { Error } {
+    [TextEdit { range: lines.range(edit.start, edit.end)?, text: edit.text.clone() } for edit in language.format(lines.source, style)?.edits]
+}
+
+pub fn Language.answer(language: Language, server: Server, query: Query, style: Option<Style>) -> str fails { Error } {
+    let buffer = server.buffers[query.buffer]
+    let lines = Lines.of(buffer.document.source)
+    match query.method {
+        "textDocument/completion" => {
+            let cursor = decode<Cursor>(query.params, "position")?
+            return std.json.encode(language.hints(lines, lines.offset(cursor.position)?))
+        }
+        "textDocument/codeAction" => {
+            return language.fixes(buffer, server.versioned, lines, decode<ActionQuery>(query.params, "range")?)?
+        }
+        "textDocument/hover" | "textDocument/selectionRange" | "textDocument/foldingRange" | "textDocument/formatting" => {}
+        _ => fail Error.invalid(0, "unknown method ${query.method}")
+    }
+    if buffer.document.error.is_some() { return "null" }
+    match query.method {
+        "textDocument/formatting" => {
+            let .Some(rules) = style else { fail Error.invalid(0, "no formatting style configured") }
+            std.json.encode(language.format_edits(lines, rules)?)
+        }
+        "textDocument/foldingRange" => std.json.encode(buffer.document.tree(language)?.folds(lines)?)
+        "textDocument/hover" => {
+            let at = lines.offset(decode<Cursor>(query.params, "position")?.position)?
+            language.hover_at(buffer.document.syntax(language)?, lines, at)?
+        }
+        _ => buffer.document.syntax(language)?.selections(lines, decode<Positions>(query.params, "positions")?.positions)?
+    }
+}
+
+pub fn Language.respond(language: Language, mut server: Server, body: str, style: Option<Style>) -> Option<str> {
+    match server.accept(language, body, syntax_features(style.is_some())) {
+        .Nothing => .None
+        .Reply(text) => .Some(text)
+        .Changed(i) => .Some(server.buffers[i].publish(try { server.buffers[i].syntax_issues()? }))
+        .Query(query) => .Some(query.reply(try { language.answer(server, query, style)? }))
+    }
+}
+
+pub fn Language.serve(language: Language, style: Option<Style>) -> u8 needs { std.sys.Stdio } {
+    run_server { mut server, body => language.respond(mut server, body, style) }
+}

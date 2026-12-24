@@ -1,0 +1,118 @@
+namespace study
+
+fn covered(language: runtime.Language, sources: [str]) -> Coverage fails { runtime.Error } {
+    let coverage = Coverage.new(language)
+    for source in sources { coverage.add(language, source)? }
+    coverage
+}
+
+test "The shortest sentence for a rule uses the cheapest parts around it" {
+    let g = grammar.Grammar.read("s: \"x\" a \"x\" | b; b: a; a: \"x\" a | %empty;")?
+    let costs = Costs.of(g)
+    assert costs.sentence(g, 4) == [1] && costs.sentence(g, 5).is_empty() && costs.sentence(g, 1) == [1, 1]
+    let twice = grammar.Grammar.read("s: \"(\" a a \")\"; a: \"x\" | \"x\" \"x\";")?
+    assert Costs.of(twice).sentence(twice, 3).len() == 5
+}
+
+test "Cycles use their shortest exit and unreachable rules have no sentence" {
+    let samples = samples(shuttle.Machine.read("s: a; a: b | \"x\"; b: a \"y\"; unused: \"a\";")?, Coverage.new(shuttle.compile("s: a; a: b | \"x\"; b: a \"y\"; unused: \"a\";")?))
+    assert samples[1].text == "xy" && samples[2].text == "x" && samples[4].status == .Unreachable
+}
+
+test "Samples tell an empty sentence from one that cannot be spelled" {
+    let source = "%token Word /[a-z]+/; s: Word Word | %empty; unused: Word;"
+    let samples = samples(shuttle.Machine.read(source)?, Coverage.new(shuttle.compile(source)?))
+    assert [sample.status for sample in samples] == [.Unspelled, .Verified, .Unreachable] && samples[1].text == ""
+}
+
+test "Only rules that the files miss are sampled" {
+    let source = "%skip Space / +/; %token Word /[a-z]+/; s: Word Word | Word;"
+    let language = shuttle.compile(source)?
+    let samples = samples(shuttle.Machine.read(source)?, covered(language, ["one"])?)
+    assert samples.len() == 1 && samples[0].rule == 1 && samples[0].covers == [1] && samples[0].text.contains(" ")
+}
+
+test "Precedence can send a sentence past the rule it was made for" {
+    let source = "%left \"x\"; s: a \"x\" | \"x\"; a: %empty %prec \"x\";"
+    let samples = samples(shuttle.Machine.read(source)?, Coverage.new(shuttle.compile(source)?))
+    assert samples[1].status == .Diverted && samples[1].covers == [1, 3]
+}
+
+test "A suite drops samples that later ones make needless" {
+    let samples: Vec<Sample> = [
+        Sample { rule: 1, status: .Verified, text: "a", covers: [1, 2, 3, 4] }, Sample { rule: 5, status: .Verified, text: "ab", covers: [1, 2, 5] }
+        Sample { rule: 6, status: .Verified, text: "cd", covers: [3, 4, 6] }
+    ]
+    let none = Coverage { tokens: [], rules: Vec.filled(7, 0), states: [], cells: [] }
+    assert smallest_suite(samples, none) == [1, 2]
+}
+
+test "A suite prefers short texts and skips what is covered or diverted" {
+    let samples: Vec<Sample> = [
+        Sample { rule: 1, status: .Verified, text: "x", covers: [1, 2] }, Sample { rule: 2, status: .Verified, text: "", covers: [2] }
+        Sample { rule: 3, status: .Diverted, text: "y", covers: [4] }
+    ]
+    assert smallest_suite(samples, Coverage { tokens: [], rules: [0, 10, 0, 0, 0], states: [], cells: [] }) == [1]
+}
+
+test "The suite of every example covers all its reachable rules" {
+    provide { std.sys.Host } {
+        for name in ["json", "pulse", "operators", "ferry", "worksheet", "jsonc"] {
+            let source = std.sys.Fs.read_text("examples/$name.shuttle")?
+            let language = shuttle.compile(source)?
+            let coverage = Coverage.new(language)
+            let samples = samples(shuttle.Machine.read(source)?, coverage)
+            for i in smallest_suite(samples, coverage) { coverage.add(language, samples[i].text)? }
+            for id in 1..coverage.rules.len() { assert coverage.rules[id] > 0 }
+        }
+    }
+}
+
+test "Coverage counts skipped tokens, reductions, gotos and the end" {
+    let language = shuttle.compile("%skip Gap / +/; %token X /x/; line: line X @again | X @first;")?
+    let coverage = covered(language, ["x  x x "])?
+    assert coverage.tokens == [0, 3, 3] && coverage.rules == [0, 2, 1]
+    let gotos: u64 = 0
+    let others: u64 = 0
+    for i in 0..coverage.cells.len() {
+        if language.table.cells[i].action is .Goto(_) { gotos += coverage.cells[i] } else { others += coverage.cells[i] }
+    }
+    let visits: u64 = 0
+    for count in coverage.states { visits += count }
+    assert gotos == 3 && others == 7 && visits == 7
+    assert covered(shuttle.compile("s: \"x\"*;")?, ["", "xxx"])?.rules == [0, 2, 2, 3]
+}
+
+test "Files that do not parse leave the coverage unchanged" {
+    let language = shuttle.compile("s: \"x\" \";\" @only | \"y\" @other;")?
+    let coverage = covered(language, ["x;"])?
+    let before = coverage.report(language)
+    for source in ["x", "xx", "?"] { assert (try coverage.add(language, source)).is_err() }
+    assert coverage.report(language) == before && before.contains("untested rule 2 s @other\n") && before.contains("untested token \"y\"\n")
+}
+
+test "A conflict is shown with the shortest text that reaches it" {
+    let machine = shuttle.Machine.read("%skip WS / +/; %token Name /[a-z]+/; s: s s | Name;")?
+    let search = witnesses(machine)
+    assert !search.limited && search.found[0].text == .Some("a a a")
+    let blocked = witnesses(shuttle.Machine.read("%token Name /[a-z]+/; s: s s | Name;")?)
+    assert blocked.found[0].text.is_none() && blocked.found[0].symbols == [1, 1, 1]
+}
+
+test "A conflict may need no input at all" {
+    let found = witnesses(shuttle.Machine.read("s: a | b; a: %empty; b: %empty;")?).found
+    assert found.len() == 1 && found[0].text == .Some("") && found[0].symbols.is_empty()
+}
+
+test "A conflict behind another one stays unreached" {
+    let machine = shuttle.Machine.read("s: x y; x: a | b; y: c | d; a: \"p\"; b: \"p\"; c: \"q\"; d: \"q\";")?
+    let search = witnesses(machine)
+    assert [witness.conflict for witness in search.found] == [0] && search.report(machine).contains("no input reaches it")
+    assert witnesses(shuttle.Machine.read("s: opt e; opt: %empty; e: e e | \"n\";")?).found[0].symbols == [1, 1, 1]
+}
+
+test "The comparison shows which strategy a grammar needs" {
+    let table = compare(grammar.Spec.read("s: l \"=\" r | r; l: \"*\" r | \"x\"; r: l;")?)?.split("\n")
+    assert table[1].starts_with("SLR") && table[1].contains("1 shift/reduce")
+    assert table[2].starts_with("LALR") && table[2].ends_with(" 0") && table[3].starts_with("LR(1)") && table[3].ends_with(" 0")
+}

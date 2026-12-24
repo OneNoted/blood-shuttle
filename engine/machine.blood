@@ -1,0 +1,63 @@
+namespace shuttle
+
+pub struct Machine {
+    pub algorithm: grammar.Algorithm
+    pub grammar: grammar.Grammar
+    pub lexer: lexer.Lexer
+    pub automaton: lr.Automaton
+    pub table: lr.Table
+}
+
+pub fn Machine.read(source: str) -> Machine fails { grammar.Error } { Machine.of(grammar.Spec.read(source)?)? }
+
+pub fn Machine.of(spec: grammar.Spec) -> Machine fails { grammar.Error } {
+    let g = grammar.Grammar.of(spec)?
+    let lexer = lexer.Lexer.of(spec)?
+    let algorithm = spec.algorithm ?? .Slr
+    let sets = lr.Sets.of(g)?
+    let automaton = lr.Automaton.of(g, sets, algorithm)?
+    let table = lr.Table.of(g, automaton, sets)?
+    Machine { algorithm, grammar: g, lexer, automaton, table }
+}
+
+pub fn Machine.check(machine: Machine) fails { grammar.Error } {
+    if machine.table.error(machine.grammar, machine.automaton) is .Some(error) { fail error }
+}
+
+pub fn language_rules(g: grammar.Grammar) -> Vec<runtime.Rule> {
+    [runtime.Rule {
+        head: g.rules[id].head, body: g.rules[id].body.clone(), label: g.rules[id].label.clone(), spliced: g.is_spliced(id)
+    } for id in 0..g.rules.len()]
+}
+
+pub fn Machine.language(machine: Machine) -> runtime.Language {
+    runtime.Language {
+        symbols: machine.grammar.symbols.clone()
+        modes: machine.lexer.modes.clone()
+        terminals: machine.lexer.terminals.clone()
+        rules: language_rules(machine.grammar)
+        scanner: machine.lexer.scanner()
+        table: runtime.Table.of(machine.grammar.terminals, machine.table.rows_of())
+    }
+}
+
+pub fn compile(source: str) -> runtime.Language fails { grammar.Error } {
+    let machine = Machine.read(source)?
+    machine.check()?
+    machine.language()
+}
+
+pub fn general(source: str) -> runtime.Language fails { grammar.Error } {
+    let spec = grammar.Spec.read(source)?
+    let g = grammar.Grammar.of(spec)?
+    runtime.Language { symbols: g.symbols.clone(), rules: language_rules(g), ..lexer.Lexer.of(spec)?.language() }
+}
+
+pub fn Machine.summary(machine: Machine) -> str {
+    let g = machine.grammar
+    let text = machine.lexer.summary()
+    text.push("\n${machine.algorithm.title()} start ${g.symbols[g.start]}, ${g.rules.len() - 1} rules, ")
+    text.push("${machine.automaton.states.len()} states, ${machine.table.cells()} entries${machine.table.resolution_summary()}")
+    for warning in g.warnings { text.push("\nwarning: $warning") }
+    text
+}

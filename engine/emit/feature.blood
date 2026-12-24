@@ -1,0 +1,31 @@
+namespace emit
+
+@derive(Copy, Eq, cli.Value)
+pub enum Feature { Complete, Repair, Document, Select, Format, Server, Forest }
+
+const CORE: [str; 4] = ["language", "error", "scan", "tree"]
+
+fn Feature.files(feature: Feature) -> Vec<str> {
+    match feature {
+        .Complete => ["complete"]
+        .Repair => ["repair"]
+        .Document => ["edit", "document"]
+        .Select => ["edit", "syntax", "select"]
+        .Format => ["edit", "syntax", "style"]
+        .Server => ["edit", "complete", "repair", "document", "syntax", "style", "lines", "server", "assist"]
+        .Forest => ["forest", "rank"]
+    }
+}
+
+pub struct Part {
+    pub file: str
+    pub text: str
+}
+
+fn push_runtime(mut out: str, features: Vec<Feature>) {
+    let wanted = std.Set.new<str>()
+    for file in CORE { let _ = wanted.insert(file.clone()) }
+    if !features.contains(.Forest) { let _ = wanted.insert("parse") }
+    for feature in features { for file in feature.files() { let _ = wanted.insert(file.clone()) } }
+    for part in RUNTIME { if wanted.contains(part.file) { out.push(part.text) } }
+}

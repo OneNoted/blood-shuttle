@@ -1,0 +1,47 @@
+namespace editor
+
+@derive(Copy, std.Json)
+pub struct Fold {
+    @std.Json(rename: "startLine")
+    start: u64
+    @std.Json(rename: "endLine")
+    end: u64
+    @std.Json(omit_empty: true)
+    kind: Option<FoldKind> = .None
+}
+
+@derive(Copy, std.Json)
+enum FoldKind { @std.Json(rename: "comment") Comment }
+
+pub fn Index.folds(index: Index) -> Vec<Fold> fails { runtime.Error } {
+    let lines = runtime.Lines.of(index.tree.source)
+    let folds: Vec<Fold> = []
+    for id in index.tree.children(index.tree.root()) {
+        let range = lines.range(index.tree.nodes[id].start, index.tree.nodes[id].end)?
+        folds.push(Fold { start: range.start.line, end: range.end.line })
+    }
+    let open: Vec<u64> = []
+    let comments: Option<Fold> = .None
+    for token in notation.LANGUAGE.scan(index.tree.source)? {
+        let kind = notation.Symbol.of(token.symbol)
+        if kind == .Space { continue }
+        let line = lines.point(token.start)?.line
+        if kind == .Comment {
+            comments = match comments {
+                .Some(fold) if fold.end + 1 == line => .Some(Fold { end: line, ..fold })
+                previous => {
+                    if previous is .Some(fold) { folds.push(fold) }
+                    .Some(Fold { start: line, end: line, kind: .Some(.Comment) })
+                }
+            }
+            continue
+        }
+        if kind == .LeftParen { open.push(line) }
+        if kind == .RightParen && open.try_pop() is .Some(start) && line > start { folds.push(Fold { start, end: line - 1 }) }
+    }
+    if comments is .Some(fold) { folds.push(fold) }
+    folds.retain { fold => fold.start < fold.end }
+    folds.sort_by_key { fold => (fold.start, std.Reverse.new(fold.end)) }
+    folds.dedup_by { fold, next => fold.start == next.start }
+    folds
+}

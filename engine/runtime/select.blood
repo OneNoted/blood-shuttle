@@ -1,0 +1,137 @@
+namespace runtime
+
+const MAX_STEPS: u64 = 64
+const MAX_SELECTED: u64 = 4096
+const MAX_VISITS: u64 = 4194304
+
+@derive(Eq)
+enum Kind { Any, Leaf, Branch, Label(str), Symbol(str) }
+
+struct Step {
+    kind: Kind
+    ordinal: Option<u64> = .None
+    below: bool
+}
+
+pub struct Selector {
+    rooted: bool
+    steps: Vec<Step> = []
+}
+
+fn Step.parse(text: str, at: u64, below: bool) -> Step fails { Error } {
+    let name = text.clone()
+    let ordinal: Option<u64> = .None
+    if text.ends_with("]") {
+        let open = text.find("[") ?? fail Error.invalid(at, "missing selector bracket")
+        let digits = text[open + 1..text.len() - 1].clone()
+        if digits == "" { fail Error.invalid(at, "empty child ordinal") }
+        ordinal = .Some(digits.parse_u64() ?? fail Error.invalid(at, "invalid child ordinal"))
+        name = text[..open].clone()
+    }
+    let kind: Kind = match name {
+        "*" => .Any
+        ":leaf" => .Leaf
+        ":branch" => .Branch
+        _ => {
+            let word = name.strip_prefix("@") ?? name.clone()
+            let valid = word != "" && !std.text.is_ascii_digit(word.byte(0))
+            if !valid { fail Error.invalid(at, "expected a symbol, @label, :leaf, :branch or *") }
+            let end = word.skip_bytes(0) { byte => std.text.is_ascii_alnum(byte) || byte == '_' }
+            if end != word.len() { fail Error.invalid(at + name.len() - word.len() + end, "invalid selector name") }
+            if name.starts_with("@") { .Label(word) } else { .Symbol(word) }
+        }
+    }
+    Step { kind, ordinal, below }
+}
+
+pub fn Selector.parse(path: str) -> Selector fails { Error } {
+    let selector = Selector { rooted: path.starts_with("/") && !path.starts_with("//") }
+    let at: u64 = 0
+    loop {
+        let below = path[at..].starts_with("//")
+        if below { at += 2 } else if path[at..].starts_with("/") { at += 1 }
+        let end = path.find_from("/", at) ?? path.len()
+        if end == at { fail Error.invalid(at, "missing selector step") }
+        if selector.steps.len() >= MAX_STEPS { fail Error.limit(at, "selector exceeds 64 steps") }
+        selector.steps.push(Step.parse(path[at..end].clone(), at, below)?)
+        at = end
+        if at == path.len() { break }
+    }
+    selector
+}
+
+fn Step.accepts(step: Step, language: Language, node: Node, link: Link) -> bool {
+    if step.ordinal is .Some(ordinal) && ordinal != link.ordinal { return false }
+    match step.kind {
+        .Any => true
+        .Leaf => node.rule == 0
+        .Branch => node.rule != 0
+        .Label(label) => language.rules[node.rule].label == label
+        .Symbol(name) => language.symbols[node.symbol] == name
+    }
+}
+
+@derive(Copy)
+struct Visit {
+    id: u64
+    parent: u64 = 0
+    ancestors: u64 = 0
+}
+
+pub fn Syntax.select(syntax: Syntax, language: Language, selector: Selector) -> Vec<u64> fails { Error } {
+    let count = selector.steps.len()
+    if count * syntax.links.len() > MAX_VISITS { fail Error.limit(0, "selector traversal budget exceeded") }
+    let selected: Vec<u64> = []
+    let stack: Vec<Visit> = [Visit { id: syntax.tree.root() }]
+    while stack.try_pop() is .Some(visit) {
+        let node = syntax.tree.nodes[visit.id]
+        let here: u64 = 0
+        for i in 0..count {
+            let step = selector.steps[i]
+            let reached = if i == 0 { !selector.rooted || visit.id == syntax.tree.root() } else {
+                (if step.below { visit.ancestors } else { visit.parent }) & (1u64 << (i - 1)) != 0
+            }
+            if reached && step.accepts(language, node, syntax.links[visit.id]) { here |= 1u64 << i }
+        }
+        if here & (1u64 << (count - 1)) != 0 {
+            if selected.len() >= MAX_SELECTED { fail Error.limit(node.start, "too many selector results") }
+            selected.push(visit.id)
+        }
+        for back in 1..=node.count {
+            let child = syntax.tree.links[node.first + node.count - back]
+            stack.push(Visit { id: child, parent: here, ancestors: visit.ancestors | here })
+        }
+    }
+    selected
+}
+
+@derive(Eq, std.Json)
+pub struct Replacement {
+    pub node: u64
+    pub start: u64
+    pub expected: str
+    pub replacement: str
+}
+
+pub fn Syntax.replace(syntax: Syntax, node: u64, replacement: str) -> Replacement {
+    Replacement {
+        node, start: syntax.tree.nodes[node].start
+        expected: syntax.tree.text(node).to_owned(), replacement: replacement.clone()
+    }
+}
+
+pub fn Syntax.rewrite(syntax: Syntax, language: Language, replacements: Vec<Replacement>) -> Syntax fails { Error } {
+    let edits: Vec<Edit> = []
+    for change in replacements {
+        if change.node >= syntax.tree.nodes.len() { fail Error.invalid(0, "missing node ${change.node}") }
+        let node = syntax.tree.nodes[change.node]
+        if node.start != change.start || syntax.tree.text(change.node) != change.expected {
+            fail Error.invalid(node.start, "stale edit for node ${change.node}")
+        }
+        edits.push(Edit { start: node.start, end: node.end, text: change.replacement.clone() })
+    }
+    let source = apply_edits(syntax.tree.source, edits)?
+    try { language.syntax(source)? } catch {
+        Error { at, reason } => fail Error.invalid(0, "invalid rewrite at output byte $at: ${Error { at, reason }.message()}")
+    }
+}

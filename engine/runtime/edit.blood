@@ -1,0 +1,31 @@
+namespace runtime
+
+@derive(Eq, std.Json)
+pub struct Edit {
+    pub start: u64
+    pub end: u64
+    pub text: str
+}
+
+pub fn Edit.fits(edit: Edit, source: str) -> bool {
+    edit.start <= edit.end && edit.end <= source.len()
+        && source.is_char_boundary(edit.start) && source.is_char_boundary(edit.end)
+}
+
+pub fn apply_edits(source: str, move edits: Vec<Edit>) -> str fails { Error } {
+    edits.sort_by_key { edit => edit.start }
+    let out = ""
+    let at: u64 = 0
+    let previous: Option<u64> = .None
+    for edit in edits {
+        if !edit.fits(source) { fail Error.invalid(0, "invalid input byte range") }
+        if edit.start < at || previous == .Some(edit.start) { fail Error.invalid(edit.start, "overlapping or coincident replacements") }
+        out.push(source[at..edit.start])
+        out.push(edit.text)
+        at = edit.end
+        previous = .Some(edit.start)
+    }
+    out.push(source[at..])
+    if out.len() > MAX_INPUT { fail Error.limit(0, "rewritten input exceeds 64 MiB") }
+    out
+}

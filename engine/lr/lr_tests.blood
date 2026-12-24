@@ -1,0 +1,169 @@
+namespace lr
+
+const ARITHMETIC: str = "expr: expr \"+\" term | term; term: term \"*\" atom | atom; atom: \"(\" expr \")\" | \"x\";"
+const ASSIGNMENT: str = "s: left \"=\" right | right; left: \"*\" right | \"x\"; right: left;"
+const SPLIT: str = "s: \"a\" x \"d\" | \"b\" x \"e\" | \"a\" y \"e\" | \"b\" y \"d\"; x: \"c\"; y: \"c\";"
+const OPERATORS: str = "%parser lalr; %nonassoc \"<\"; %left \"+\"; %left \"*\"; %precedence NEG; %right \"^\"; e: e \"<\" e @lt | e \"+\" e @add | e \"*\" e @mul | e \"^\" e @power | \"-\" e %prec NEG @minus | \"x\" @x;"
+
+struct Built {
+    grammar: grammar.Grammar
+    automaton: Automaton
+    table: Table
+}
+
+fn built(source: str, algorithm: grammar.Algorithm) -> Built fails { grammar.Error } {
+    let g = grammar.Grammar.read(source)?
+    let sets = Sets.of(g)?
+    let automaton = Automaton.of(g, sets, algorithm)?
+    let table = Table.of(g, automaton, sets)?
+    Built { grammar: g, automaton, table }
+}
+
+fn start_lookahead(source: str, rule: u64) -> Vec<str> fails { grammar.Error } {
+    let built = built(source, .Lr1)?
+    let state = built.automaton.states[0]
+    state.lookahead[index_of(state.items, Item { rule })?].names(built.grammar)
+}
+
+fn action(built: Built, state: u64, symbol: u64) -> Option<runtime.Action> {
+    let i = built.table.rows[state].find_index { cell => cell.symbol == symbol }?
+    .Some(built.table.rows[state][i].action)
+}
+
+test "Nullable prefixes and tails reach FIRST and FOLLOW" {
+    let g = grammar.Grammar.read("s: a b c; a: \"x\" | %empty; b: \"y\" | %empty; c: \"z\" | %empty;")?
+    let sets = Sets.of(g)?
+    let s = g.start
+    assert sets.nullable[s] && sets.first[s].names(g).len() == 3 && sets.follow[s].names(g) == ["$$"]
+    assert sets.follow[s + 1].names(g) == ["$$", "\"y\"", "\"z\""] && sets.follow[s + 2].names(g) == ["$$", "\"z\""]
+    assert sets.follow[s + 3].names(g) == ["$$"] && sets.first[s + 1].names(g) == ["\"x\""]
+}
+
+test "Mutual recursion settles without mixing FOLLOW into FIRST" {
+    let g = grammar.Grammar.read("s: a \"!\"; a: b | \"x\"; b: a | \"y\";")?
+    let sets = Sets.of(g)?
+    assert sets.first[g.start].names(g) == ["\"x\"", "\"y\""] && !sets.nullable[g.start]
+    assert sets.first[g.start + 1] == sets.first[g.start + 2] && sets.follow[g.start + 2].names(g) == ["\"!\""]
+}
+
+test "Terminal sets hold the highest symbol" {
+    let set = Terminals.only(511)
+    assert set.add(Terminals.only(63)) && set.add(Terminals.only(64)) && !set.add(Terminals.only(511))
+    assert set.members(512) == [63, 64, 511]
+}
+
+test "The expression grammar has twelve LR(0) states with shortest paths" {
+    let automaton = built(ARITHMETIC, .Slr)?.automaton
+    assert automaton.states.len() == 12 && automaton.states[0].items.len() == 7
+    for id in 0..automaton.states.len() {
+        let at: u64 = 0
+        for symbol in automaton.path(id) {
+            let jumps = automaton.states[at].jumps
+            at = jumps[jumps.find_index { jump => jump.symbol == symbol } ?? 0].state
+        }
+        assert at == id
+    }
+}
+
+test "Nullable recursive rules add one item per alternative" {
+    let built = built("line: line \"x\" | %empty;", .Slr)?
+    assert built.automaton.states.len() == 3 && built.automaton.states[0].items.len() == 3
+    assert built.automaton.path(2) == [built.grammar.start, 1]
+}
+
+test "LR(1) predicts what can follow here, not everywhere" {
+    assert start_lookahead("s: a b \"y\" | \"x\" a \"z\"; a: \"d\"; b: \"b\" | %empty;", 3)? == ["\"y\"", "\"b\""]
+    let recursive = "s: a b; a: c | \"a\"; b: \"b\" | %empty; c: a | a \"x\";"
+    assert start_lookahead(recursive, 3)? == ["$$", "\"b\"", "\"x\""]
+    assert start_lookahead(recursive, 3)? == start_lookahead(recursive, 6)?
+    let shared = "s: a \"x\" | a \"y\" | a \"z\"; a: \"c\" | %empty;"
+    assert start_lookahead(shared, 4)? == start_lookahead(shared, 5)?
+}
+
+test "LALR lookahead is the union of the LR(1) states with the same items" {
+    for source in [ASSIGNMENT, ARITHMETIC, SPLIT, "s: a s b | %empty; a: \"x\" | \"y\"; b: \"z\" | %empty;", "s: s s | \"x\" | %empty;"] {
+        let merged = built(source, .Lalr)?.automaton
+        let canonical = built(source, .Lr1)?.automaton
+        let matched: u64 = 0
+        for state in merged.states {
+            let union: Vec<Terminals> = Vec.filled(state.items.len(), Terminals {})
+            for other in canonical.states {
+                if other.items != state.items { continue }
+                matched += 1
+                for i in 0..union.len() { let _ = union[i].add(other.lookahead[i]) }
+            }
+            assert union == state.lookahead
+        }
+        assert matched == canonical.states.len()
+    }
+}
+
+test "SLR settles expressions and leaves accept to the end of input" {
+    let built = built(ARITHMETIC, .Slr)?
+    assert built.table.conflicts.is_empty() && built.table.rows.len() == 12 && built.table.cells() == 45
+    let .Some(.Goto(next)) = action(built, 0, built.grammar.start) else { fail std.NotFound {} }
+    assert action(built, next, 0) == .Some(.Accept) && action(built, 0, 0).is_none()
+}
+
+test "LALR avoids a conflict that SLR finds in assignments" {
+    assert built(ASSIGNMENT, .Slr)?.table.conflicts.len() == 1
+    let lalr = built(ASSIGNMENT, .Lalr)?
+    assert lalr.automaton.states.len() == 10 && lalr.table.conflicts.is_empty()
+}
+
+test "LR(1) keeps contexts apart that LALR merges into a conflict" {
+    let merged = built(SPLIT, .Lalr)?.table.conflicts
+    assert merged.len() == 2 && merged[0].clash == .ReduceReduce && merged[0].state == merged[1].state
+    let canonical = built(SPLIT, .Lr1)?
+    assert canonical.table.conflicts.is_empty() && canonical.automaton.states.len() == 14
+    assert built(SPLIT, .Slr)?.automaton.states.len() == 13 && built(ARITHMETIC, .Lr1)?.automaton.states.len() == 22
+    let language = shuttle.compile("%parser lr1; $SPLIT")?
+    for input in ["acd", "bce"] { assert language.parse(input)?.nodes[2].rule == 5 }
+    for input in ["ace", "bcd"] { assert language.parse(input)?.nodes[2].rule == 6 }
+}
+
+test "No strategy hides a real ambiguity" {
+    for algorithm in [grammar.Algorithm.Slr, .Lalr, .Lr1] { assert built("s: s s | \"a\";", algorithm)?.table.conflicts.len() == 1 }
+}
+
+test "Conflicting actions stay out of the table and are explained" {
+    let built = built("e: e \"+\" e @add | \"n\";", .Slr)?
+    let conflict = built.table.conflicts[0]
+    assert built.table.conflicts.len() == 1 && conflict.clash == .ShiftReduce && conflict.choices.len() == 2
+    assert action(built, conflict.state, conflict.symbol).is_none()
+    let .Some(error) = built.table.error(built.grammar, built.automaton) else { fail std.NotFound {} }
+    assert error.message.contains("viable prefix: e \"+\" e") && error.message.contains("@add")
+}
+
+test "Conflicts keep every competing action" {
+    let empty = built("s: a | b | c; a: %empty; b: %empty; c: %empty;", .Slr)?.table.conflicts[0]
+    assert empty.clash == .ReduceReduce && empty.choices.len() == 3
+    assert built("s: s | \"x\";", .Slr)?.table.conflicts[0].clash == .AcceptReduce
+}
+
+fn reductions(input: str) -> Vec<str> fails { grammar.Error, runtime.Error } {
+    let language = shuttle.compile(OPERATORS)?
+    [language.rules[node.rule].label.clone() for node in language.parse(input)?.nodes if node.rule != 0]
+}
+
+test "Precedence binds minus below power and above multiplication" {
+    assert built(OPERATORS, .Lalr)?.table.resolutions.len() == 20
+    assert reductions("-x^x*x+x")? == ["x", "x", "power", "minus", "x", "mul", "x", "add"]
+    assert reductions("x+x+x")? == ["x", "x", "add", "x", "add"]
+    assert reductions("x^x^x")? == ["x", "x", "x", "power", "power"]
+    assert reductions("x+x<x*x")? == ["x", "x", "add", "x", "x", "mul", "lt"]
+    assert (try shuttle.compile(OPERATORS)?.parse("x<x<x")).is_err()
+}
+
+test "Ranks settle only pairs of a shift and a reduction with ranks on both sides" {
+    assert built("%precedence \"+\"; e: e \"+\" e | e \"*\" e | \"x\";", .Slr)?.table.conflicts.len() == 4
+    let table = built("%left \"x\"; s: a \"x\" | b \"x\" | \"x\"; a: %empty %prec \"x\"; b: %empty %prec \"x\";", .Slr)?.table
+    assert table.resolutions.is_empty() && table.conflicts[0].choices.len() == 3
+}
+
+test "Reports tell deliberate rejections from open conflicts" {
+    let built = built("%nonassoc \"<\"; e: e \"<\" e | \"x\";", .Slr)?
+    let report = built.table.report(built.grammar, built.automaton)
+    assert report.contains("0 conflicts") && report.contains("reject (nonassociative)") && report.contains("rule 1 at level 1")
+    assert built.table.resolution_summary() == ", 1 resolved, 1 rejected"
+}

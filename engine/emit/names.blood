@@ -1,0 +1,80 @@
+namespace emit
+
+fn sign_name(char: std.text.Char) -> str {
+    match char {
+        '(' => "LeftParen"
+        ')' => "RightParen"
+        '[' => "LeftBracket"
+        ']' => "RightBracket"
+        '{' => "LeftBrace"
+        '}' => "RightBrace"
+        '<' => "Less"
+        '>' => "Greater"
+        '+' => "Plus"
+        '-' => "Minus"
+        '*' => "Star"
+        '/' => "Slash"
+        '%' => "Percent"
+        '=' => "Equal"
+        '!' => "Bang"
+        '?' => "Question"
+        '&' => "Ampersand"
+        '|' => "Pipe"
+        '^' => "Caret"
+        '~' => "Tilde"
+        ',' => "Comma"
+        ';' => "Semicolon"
+        ':' => "Colon"
+        '.' => "Dot"
+        '@' => "At"
+        '#' => "Hash"
+        '$' => "Dollar"
+        '\\' => "Backslash"
+        '"' => "Quote"
+        '\'' => "Apostrophe"
+        '`' => "Backtick"
+        ' ' => "Blank"
+        '\n' => "Newline"
+        '\t' => "Tab"
+        '\r' => "Return"
+        _ => "U${char.to_u64()}"
+    }
+}
+
+pub fn variant_name(text: str) -> str {
+    let name = ""
+    let starts = true
+    for char in text.chars() {
+        if char >= 128 || !std.text.is_ascii_alnum(char.to_u8()) {
+            if char != '_' { name.push(sign_name(char)) }
+            starts = true
+            continue
+        }
+        name.push_char(if starts { std.text.upper_char(char) } else { char })
+        starts = false
+    }
+    if name == "" || std.text.is_ascii_digit(name.byte(0)) { "N$name" } else { name }
+}
+
+struct Variants { taken: std.Set<str> }
+
+fn Variants.unique(mut variants: Variants, name: str) -> str {
+    let unique = name.clone()
+    let suffix: u64 = 2
+    while !variants.taken.insert(unique.clone()) {
+        unique = "$name$suffix"
+        suffix += 1
+    }
+    unique
+}
+
+fn symbol_names(g: grammar.Grammar) -> Vec<str> {
+    let variants = Variants { taken: std.Set.new() }
+    let names = [variants.unique("End")]
+    for id in 1..g.terminals {
+        let name = g.symbols[id]
+        let text = if name.starts_with("\"") { std.json.decode<str>(name) ?? name.clone() } else { name.clone() }
+        names.push(variants.unique(variant_name(text)))
+    }
+    names
+}

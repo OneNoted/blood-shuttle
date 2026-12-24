@@ -1,0 +1,264 @@
+namespace runtime
+
+const MAX_INDENT: u64 = 4096
+
+@derive(Eq, std.Json)
+pub struct Group {
+    pub label: str
+    pub open: u64 = 0
+    pub separator: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct Style {
+    pub width: u64 = 80
+    pub indent: u64 = 2
+    pub groups: Vec<Group> = []
+    pub lines: Vec<str> = []
+    pub rows: Vec<str> = []
+    pub prefixes: Vec<str> = []
+    pub left: Vec<str> = []
+    pub right: Vec<str> = []
+}
+
+fn check_unique(names: Vec<str>, role: str) fails { Error } {
+    let seen = std.Set.new<str>()
+    for name in names {
+        if name == "" { fail Error.invalid(0, "invalid $role name") }
+        if !seen.insert(name.clone()) { fail Error.invalid(0, "duplicate $role '$name'") }
+    }
+}
+
+pub fn Style.check(style: Style, language: Language) fails { Error } {
+    if style.width < 8 || style.width > 512 { fail Error.invalid(0, "width must be 8 through 512") }
+    if style.indent < 1 || style.indent > 8 { fail Error.invalid(0, "indent must be 1 through 8") }
+    let has_label = std.Set.new<str>()
+    for rule in language.rules { if rule.label != "" { let _ = has_label.insert(rule.label.clone()) } }
+    for group in style.groups { if !has_label.contains(group.label) { fail Error.invalid(0, "unknown group label @${group.label}") } }
+    for name in style.rows { if !has_label.contains(name) { fail Error.invalid(0, "unknown row label @$name") } }
+    for name in style.prefixes { if !has_label.contains(name) { fail Error.invalid(0, "unknown prefix label @$name") } }
+    for name in style.lines {
+        let id = language.symbols.index_of(name) ?? 0
+        if id == 0 || id >= language.terminals.len() || !language.terminals[id].skipped {
+            fail Error.invalid(0, "line token '$name' must be skipped")
+        }
+    }
+    check_unique([group.label.clone() for group in style.groups], "group label")?
+    check_unique(style.lines, "line token")?
+    check_unique(style.rows, "row")?
+    check_unique(style.prefixes, "prefix")?
+    check_unique(style.left, "left join")?
+    check_unique(style.right, "right join")?
+}
+
+@derive(Copy, Eq)
+enum Role { Plain, Open { close: u64 }, Close, Separator }
+
+@derive(Copy)
+struct Mark {
+    blank: bool = false
+    tight_left: bool = false
+    tight_right: bool = false
+    ends_line: bool = false
+    role: Role = .Plain
+}
+
+fn mark_group(mut marks: Vec<Mark>, syntax: Syntax, id: u64, group: Group) fails { Error } {
+    let kids = syntax.tree.children(id)
+    let broken = kids.len() <= group.open + 1
+        || !syntax.tree.is_leaf(kids[group.open]) || !syntax.tree.is_leaf(kids[kids.len() - 1])
+    if broken {
+        fail Error.invalid(syntax.tree.nodes[id].start, "group @${group.label} requires distinct opening and final terminal children")
+    }
+    let close = syntax.links[kids[kids.len() - 1]].first
+    marks[syntax.links[kids[group.open]].first].role = .Open { close }
+    marks[close].role = .Close
+    if group.separator == "" { return }
+    for kid in kids[group.open + 1..kids.len() - 1] {
+        if syntax.tree.is_leaf(kid) && syntax.tree.text(kid) == group.separator { marks[syntax.links[kid].first].role = .Separator }
+    }
+}
+
+fn Style.marks(style: Style, language: Language, syntax: Syntax) -> Vec<Mark> fails { Error } {
+    let marks: Vec<Mark> = []
+    for i in 0..syntax.tokens.len() {
+        let text = syntax.token_text(i)
+        if syntax.leaves[i].is_some() {
+            marks.push(Mark {
+                tight_left: style.left.any { word => text == word }, tight_right: style.right.any { word => text == word }
+            })
+        } else {
+            marks.push(Mark {
+                blank: text.trim_view() == "", ends_line: style.lines.contains(language.symbols[syntax.tokens[i].symbol])
+            })
+        }
+    }
+    for id in 0..syntax.tree.nodes.len() {
+        let label = language.rules[syntax.tree.nodes[id].rule].label
+        if label == "" { continue }
+        if style.groups.find_index({ group => group.label == label }) is .Some(group) { mark_group(mut marks, syntax, id, style.groups[group])? }
+        let link = syntax.links[id]
+        if link.first == link.last { continue }
+        if style.rows.contains(label) { marks[link.last - 1].ends_line = true }
+        if style.prefixes.contains(label) { marks[link.first].tight_right = true }
+    }
+    marks
+}
+
+@derive(Copy)
+struct Size {
+    columns: u64 = 0
+    tokens: u64 = 0
+    breaks: u64 = 0
+    space: bool = false
+    tail: u64 = 0
+    tall: bool = false
+}
+
+fn sizes(syntax: Syntax, marks: Vec<Mark>) -> Vec<Size> {
+    let sizes: Vec<Size> = []
+    let total = Size {}
+    let tight = true
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        total.space = false
+        total.tail = 0
+        total.tall = false
+        if !mark.blank {
+            total.space = !tight && !mark.tight_left
+            tight = mark.tight_right
+            for char in syntax.token_text(i).chars() {
+                if char == '\n' || char == '\r' {
+                    total.tail = 0
+                    total.tall = true
+                } else {
+                    total.tail += 1
+                }
+            }
+            total.tokens += 1
+            total.columns += total.tail + if total.space { 1 } else { 0 }
+            total.breaks += if total.tall || mark.ends_line { 1 } else { 0 }
+        }
+        sizes.push(total)
+    }
+    sizes
+}
+
+struct Printer {
+    out: str = ""
+    newline: str
+    pad: str
+    column: u64 = 0
+    depth: u64 = 0
+    open: Vec<bool> = []
+    pending: bool = false
+}
+
+fn Printer.gap(mut printer: Printer, space: bool, at: u64) fails { Error } {
+    if printer.pending {
+        let indent = printer.pad.repeat(printer.depth)
+        if indent.len() > MAX_INDENT { fail Error.limit(at, "layout exceeds 4096 columns of indentation") }
+        if !printer.out.ends_with("\n") { printer.out.push(printer.newline) }
+        printer.out.push(indent)
+        printer.column = indent.len()
+        printer.pending = false
+    } else if space {
+        printer.out.push(" ")
+        printer.column += 1
+    }
+}
+
+fn newline_of(syntax: Syntax, marks: Vec<Mark>) -> str {
+    for i in 0..marks.len() {
+        let text = syntax.token_text(i)
+        if marks[i].blank && text.contains("\n") { return if text.contains("\r\n") { "\r\n" } else { "\n" } }
+    }
+    "\n"
+}
+
+fn Style.print(style: Style, syntax: Syntax, marks: Vec<Mark>) -> str fails { Error } {
+    let sizes = sizes(syntax, marks)
+    let printer = Printer { pad: " ".repeat(style.indent), newline: newline_of(syntax, marks) }
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        if mark.blank { continue }
+        if mark.role == .Close && (printer.open.pop() ?? false) {
+            printer.depth -= 1
+            printer.pending = true
+        }
+        printer.gap(sizes[i].space, syntax.tokens[i].start)?
+        printer.out.push(syntax.token_text(i))
+        printer.column = if sizes[i].tall { sizes[i].tail } else { printer.column + sizes[i].tail }
+        printer.pending = mark.ends_line
+        match mark.role {
+            .Open { close } => {
+                let filled = sizes[close].tokens > sizes[i].tokens + 1
+                let forced = mark.ends_line || sizes[close - 1].breaks > sizes[i].breaks
+                let wraps = filled && (forced || printer.column + sizes[close].columns - sizes[i].columns > style.width)
+                printer.open.push(wraps)
+                if wraps {
+                    printer.depth += 1
+                    printer.pending = true
+                }
+            }
+            .Separator => if !printer.open.is_empty() && printer.open[printer.open.len() - 1] { printer.pending = true }
+            _ => {}
+        }
+    }
+    if printer.out != "" && !printer.out.ends_with("\n") { printer.out.push(printer.newline) }
+    printer.out
+}
+
+fn splits_newline(text: str, at: u64) -> bool {
+    at > 0 && at < text.len() && text.byte(at - 1) == '\r' && text.byte(at) == '\n'
+}
+
+pub fn smallest_edit(offset: u64, old: str, new: str) -> Option<Edit> {
+    if old == new { return .None }
+    let start: u64 = 0
+    while start < old.len() && start < new.len() && old.byte(start) == new.byte(start) { start += 1 }
+    while !old.is_char_boundary(start) || splits_newline(old, start) || splits_newline(new, start) { start -= 1 }
+    let same: u64 = 0
+    let limit = std.num.min(old.len(), new.len()) - start
+    while same < limit && old.byte(old.len() - same - 1) == new.byte(new.len() - same - 1) { same += 1 }
+    while !old.is_char_boundary(old.len() - same) || splits_newline(old, old.len() - same) || splits_newline(new, new.len() - same) { same -= 1 }
+    .Some(Edit { start: offset + start, end: offset + old.len() - same, text: new[start..new.len() - same].clone() })
+}
+
+fn layout_edits(language: Language, syntax: Syntax, formatted: str) -> Vec<Edit> fails { Error } {
+    let tokens = try { language.scan(formatted)? } catch {
+        Error { at, reason } => fail Error.invalid(0, "layout cannot be scanned at output byte $at: ${Error { at, reason }.message()}")
+    }
+    let source = syntax.tree.source
+    let old = [token for token in syntax.tokens if language.is_visible(token.symbol) || source[token.start..token.end].trim() != ""]
+    let new = [token for token in tokens if language.is_visible(token.symbol) || formatted[token.start..token.end].trim() != ""]
+    let edits: Vec<Edit> = []
+    let from: u64 = 0
+    let to: u64 = 0
+    for i in 0..old.len() {
+        if i == new.len() { fail Error.invalid(old[i].start, "layout dropped a token") }
+        if old[i].symbol != new[i].symbol || source[old[i].start..old[i].end] != formatted[new[i].start..new[i].end] {
+            fail Error.invalid(old[i].start, "layout changed '${language.symbols[old[i].symbol]}' near output byte ${new[i].start}")
+        }
+        if smallest_edit(from, source[from..old[i].start], formatted[to..new[i].start]) is .Some(edit) { edits.push(edit) }
+        from = old[i].end
+        to = new[i].end
+    }
+    if new.len() > old.len() { fail Error.invalid(from, "layout introduced a token") }
+    if smallest_edit(from, source[from..], formatted[to..]) is .Some(edit) { edits.push(edit) }
+    edits
+}
+
+@derive(Eq)
+pub struct Formatted {
+    pub source: str
+    pub edits: Vec<Edit>
+}
+
+pub fn Language.format(language: Language, source: str, style: Style) -> Formatted fails { Error } {
+    style.check(language)?
+    let syntax = language.syntax(source)?
+    let marks = style.marks(language, syntax)?
+    let formatted = style.print(syntax, marks)?
+    Formatted { edits: layout_edits(language, syntax, formatted)?, source: formatted }
+}

@@ -1,0 +1,316 @@
+namespace runtime
+
+const MAX_CHART_TOKENS: u64 = 4096
+const MAX_CHART_ITEMS: u64 = 131072
+const MAX_CHART_WORK: u64 = 1048576
+const MAX_FAMILIES: u64 = 262144
+
+@derive(Copy, Eq, Hash)
+struct Item {
+    rule: u64
+    dot: u64 = 0
+    origin: u64
+}
+
+@derive(Copy)
+struct Advance {
+    item: Item
+    split: u64
+    end: u64
+}
+
+struct Column {
+    items: Vec<Item> = []
+    seen: std.Set<Item> = std.Set.new()
+    waiting: Map<u64, Vec<u64>> = Map.new()
+    completed: std.Set<Item> = std.Set.new()
+    expected: std.Set<u64> = std.Set.new()
+}
+
+pub struct Chart {
+    columns: Vec<Column> = [Column {}]
+    advances: Vec<Advance> = []
+    items: u64 = 0
+    work: u64 = 0
+}
+
+fn Chart.add(mut chart: Chart, at: u64, item: Item) fails { Error } {
+    chart.work += 1
+    if chart.work > MAX_CHART_WORK { fail Error.limit(0, "Earley agenda budget exceeded") }
+    if !chart.columns[at].seen.insert(item) { return }
+    if chart.items >= MAX_CHART_ITEMS { fail Error.limit(0, "Earley chart exceeds 131072 items") }
+    chart.columns[at].items.push(item)
+    chart.items += 1
+}
+
+fn Chart.advance(mut chart: Chart, split: u64, id: u64, end: u64) fails { Error } {
+    let item = chart.columns[split].items[id]
+    item.dot += 1
+    chart.add(end, item)?
+    if chart.advances.len() >= MAX_FAMILIES { fail Error.limit(0, "forest exceeds 262144 links") }
+    chart.advances.push(Advance { item, split, end })
+}
+
+fn Chart.predict(mut chart: Chart, heads: Vec<Vec<u64>>, at: u64, id: u64, symbol: u64) fails { Error } {
+    if !chart.columns[at].waiting.contains(symbol) {
+        for rule in heads[symbol] { chart.add(at, Item { rule, origin: at })? }
+    }
+    chart.columns[at].waiting.push_entry(symbol, id)
+    if chart.columns[at].completed.contains(Item { rule: symbol, origin: at }) { chart.advance(at, id, at)? }
+}
+
+fn Chart.complete(mut chart: Chart, at: u64, origin: u64, head: u64) fails { Error } {
+    if !chart.columns[at].completed.insert(Item { rule: head, origin }) { return }
+    let waiting = chart.columns[origin].waiting.lookup(head) ?? return
+    for id in waiting { chart.advance(origin, id, at)? }
+}
+
+fn Chart.close(mut chart: Chart, language: Language, heads: Vec<Vec<u64>>, at: u64, token: Token) fails { Error } {
+    let next: u64 = 0
+    while next < chart.columns[at].items.len() {
+        let item = chart.columns[at].items[next]
+        let rule = language.rules[item.rule]
+        if item.dot == rule.body.len() {
+            if item.rule == 0 { let _ = chart.columns[at].expected.insert(0) }
+            chart.complete(at, item.origin, rule.head)?
+        } else if rule.body[item.dot] < language.terminals.len() {
+            let _ = chart.columns[at].expected.insert(rule.body[item.dot])
+            if rule.body[item.dot] == token.symbol { chart.advance(at, next, at + 1)? }
+        } else {
+            chart.predict(heads, at, next, rule.body[item.dot])?
+        }
+        next += 1
+    }
+    if chart.columns[at].expected.contains(token.symbol) { return }
+    let expected = chart.columns[at].expected.items()
+    expected.sort()
+    let names = [language.name(symbol) for symbol in expected]
+    fail Error { at: token.start, reason: .Unexpected { found: language.name(token.symbol), state: at, expected: names } }
+}
+
+fn Chart.of(language: Language, tokens: Vec<Token>, end: u64) -> Chart fails { Error } {
+    if tokens.len() > MAX_CHART_TOKENS { fail Error.limit(tokens[MAX_CHART_TOKENS].start, "Earley input exceeds 4096 tokens") }
+    let heads: Vec<Vec<u64>> = [[] for _ in language.symbols]
+    for id in 0..language.rules.len() { heads[language.rules[id].head].push(id) }
+    let chart = Chart {}
+    chart.add(0, Item { rule: 0, origin: 0 })?
+    for at in 0..tokens.len() {
+        chart.columns.push(Column {})
+        chart.close(language, heads, at, tokens[at])?
+    }
+    chart.close(language, heads, tokens.len(), Token { symbol: 0, start: end, end })?
+    chart
+}
+
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Span {
+    pub symbol: u64
+    pub first: u64
+    pub last: u64
+    pub rule: u64 = 0
+    pub dot: u64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct Family {
+    pub rule: u64
+    pub children: Vec<u64>
+}
+
+@derive(Eq, std.Json)
+pub struct Packed {
+    pub span: Span
+    pub start: u64
+    pub end: u64
+    pub families: Vec<Family> = []
+}
+
+pub struct Forest {
+    pub source: str
+    pub nodes: Vec<Packed>
+}
+
+struct Packer {
+    tokens: Vec<Token>
+    size: u64
+    ids: Map<Span, u64> = Map.new()
+    nodes: Vec<Packed> = []
+}
+
+fn Packer.node(mut packer: Packer, span: Span) -> u64 {
+    let id = packer.ids.ensure(span, packer.nodes.len())
+    if id < packer.nodes.len() { return id }
+    let start = if span.first < packer.tokens.len() { packer.tokens[span.first].start } else { packer.size }
+    let end = if span.first == span.last { start } else { packer.tokens[span.last - 1].end }
+    packer.nodes.push(Packed { span, start, end })
+    id
+}
+
+fn Packer.add(mut packer: Packer, language: Language, advance: Advance) {
+    let item = advance.item
+    if item.rule == 0 { return }
+    let rule = language.rules[item.rule]
+    let whole = Span { symbol: rule.head, first: item.origin, last: advance.end }
+    let id = packer.node(if item.dot == rule.body.len() { whole } else { Span { rule: item.rule, dot: item.dot, ..whole } })
+    let children: Vec<u64> = []
+    if item.dot > 1 { children.push(packer.node(Span { rule: item.rule, dot: item.dot - 1, last: advance.split, ..whole })) }
+    children.push(packer.node(Span { symbol: rule.body[item.dot - 1], first: advance.split, last: advance.end }))
+    packer.nodes[id].families.push(Family { rule: item.rule, children })
+}
+
+fn Packer.reachable(packer: Packer, root: u64) -> Vec<Packed> {
+    let nodes: Vec<Packed> = []
+    let order: Vec<u64> = [root]
+    let ids: Map<u64, u64> = Map.new()
+    ids.insert(root, 0)
+    while nodes.len() < order.len() {
+        let node = packer.nodes[order[nodes.len()]].clone()
+        for family in mut node.families {
+            for child in mut family.children {
+                let id = ids.ensure(child, order.len())
+                if id == order.len() { order.push(child) }
+                child = id
+            }
+        }
+        nodes.push(node)
+    }
+    nodes
+}
+
+pub fn Language.forest(language: Language, source: str) -> Forest fails { Error } {
+    let tokens = language.tokenize(source)?
+    let chart = Chart.of(language, tokens, source.len())?
+    let packer = Packer { tokens, size: source.len() }
+    for at in 0..chart.columns.len() {
+        for item in chart.columns[at].items {
+            if item.dot != 0 || !language.rules[item.rule].body.is_empty() { continue }
+            let id = packer.node(Span { symbol: language.rules[item.rule].head, first: at, last: at })
+            packer.nodes[id].families.push(Family { rule: item.rule, children: [] })
+        }
+    }
+    for advance in chart.advances { packer.add(language, advance) }
+    let root = packer.node(Span { symbol: language.rules[0].body[0], first: 0, last: packer.tokens.len() })
+    Forest { source: source.clone(), nodes: packer.reachable(root) }
+}
+
+pub const MAX_COUNT: u64 = 9_007_199_254_740_991
+
+@derive(Copy, Eq)
+pub enum Count { Exactly(u64), Over(u64), Infinite }
+
+fn Count.times(a: Count, b: Count) -> Count {
+    match (a, b) {
+        (.Exactly(m), .Exactly(n)) if m <= MAX_COUNT / n => .Exactly(m * n)
+        _ => .Over(MAX_COUNT)
+    }
+}
+
+fn Count.plus(a: Count, b: Count) -> Count {
+    match (a, b) {
+        (.Exactly(m), .Exactly(n)) if m <= MAX_COUNT - n => .Exactly(m + n)
+        _ => .Over(MAX_COUNT)
+    }
+}
+
+fn Count.value(count: Count) -> u64 {
+    match count {
+        .Exactly(n) => n
+        _ => MAX_COUNT
+    }
+}
+
+fn Family.count(family: Family, counts: Vec<Count>) -> Count {
+    let total = Count.Exactly(1)
+    for child in family.children { total = total.times(counts[child]) }
+    total
+}
+
+pub fn Forest.counts(forest: Forest) -> Vec<Count> {
+    let counts: Vec<Count> = Vec.filled(forest.nodes.len(), .Infinite)
+    let parents: Vec<Vec<u64>> = [[] for _ in forest.nodes]
+    let missing: Vec<u64> = Vec.filled(forest.nodes.len(), 0)
+    for id in 0..forest.nodes.len() {
+        for family in forest.nodes[id].families {
+            for child in family.children {
+                parents[child].push(id)
+                missing[id] += 1
+            }
+        }
+    }
+    let ready = [id for id in 0..missing.len() if missing[id] == 0]
+    while ready.try_pop() is .Some(id) {
+        let families = forest.nodes[id].families
+        let total: Count = if families.is_empty() { .Exactly(1) } else { .Exactly(0) }
+        for family in families { total = total.plus(family.count(counts)) }
+        counts[id] = total
+        for parent in parents[id] {
+            missing[parent] -= 1
+            if missing[parent] == 0 { ready.push(parent) }
+        }
+    }
+    counts
+}
+
+@derive(Copy, Eq, Ord)
+struct Choice {
+    node: u64
+    family: u64
+    left: u64 = 0
+    right: u64 = 0
+}
+
+@derive(Copy)
+struct Expansion {
+    node: u64
+    rank: u64 = 0
+    base: Option<u64> = .None
+    rule: u64 = 0
+}
+
+fn Forest.build(forest: Forest, rank: u64, choose: (u64, u64) -> Choice from { choose } fails E) -> Tree fails { Error, E } {
+    let tree = Tree { source: forest.source.clone(), nodes: [], links: [] }
+    let values: Vec<u64> = []
+    let pending: Vec<Expansion> = [Expansion { node: 0, rank }]
+    while pending.try_pop() is .Some(step) {
+        let node = forest.nodes[step.node]
+        let base = if node.families.is_empty() { Option.Some(values.len()) } else { step.base }
+        if base is .Some(from) {
+            if tree.nodes.len() >= MAX_CHART_ITEMS { fail Error.limit(node.start, "derivation exceeds 131072 nodes") }
+            tree.nodes.push(Node {
+                symbol: node.span.symbol, rule: step.rule, start: node.start, end: node.end
+                first: tree.links.len(), count: values.len() - from
+            })
+            for value in values.view_of()[from..] { tree.links.push(value) }
+            values.truncate(from)
+            values.push(tree.nodes.len() - 1)
+            continue
+        }
+        let choice = choose(step.node, step.rank)?
+        let family = node.families[choice.family]
+        if node.span.dot == 0 { pending.push(Expansion { node: step.node, base: .Some(values.len()), rule: family.rule }) }
+        for back in 1..=family.children.len() {
+            let i = family.children.len() - back
+            pending.push(Expansion { node: family.children[i], rank: if i == 0 { choice.left } else { choice.right } })
+        }
+    }
+    tree
+}
+
+pub fn Forest.derivation(forest: Forest, rank: u64) -> Tree fails { Error } {
+    let counts = forest.counts()
+    if counts[0] == .Infinite { fail Error.invalid(0, "cannot rank infinitely many derivations") }
+    let total = counts[0].value()
+    if rank >= total { fail Error.invalid(0, "rank outside 0..${total - 1}") }
+    forest.build(rank) { id, wanted =>
+        let left = wanted
+        let families = forest.nodes[id].families
+        let family: u64 = 0
+        while left >= families[family].count(counts).value() {
+            left -= families[family].count(counts).value()
+            family += 1
+        }
+        let children = families[family].children
+        let radix = if children.len() == 2 { counts[children[1]].value() } else { 1 }
+        Choice { node: id, family, left: left / radix, right: left % radix }
+    }?
+}

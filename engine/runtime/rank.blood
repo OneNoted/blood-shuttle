@@ -1,0 +1,158 @@
+namespace runtime
+
+const MAX_READINGS: u64 = 128
+const MAX_COST: u64 = 1_000_000_000
+
+@derive(Eq, std.Json)
+pub struct Penalty {
+    pub label: str
+    pub cost: u64
+}
+
+@derive(Eq, std.Json)
+pub struct Charge {
+    pub rule: u64
+    pub label: str
+    pub count: u64
+    pub cost: u64
+}
+
+@derive(Eq)
+pub struct Reading {
+    pub cost: u64
+    pub size: u64
+    pub charges: Vec<Charge>
+    pub tree: Tree
+}
+
+@derive(Copy, Eq, Ord)
+struct Weight {
+    cost: u64 = 0
+    size: u64 = 0
+}
+
+@derive(Copy, Eq, Ord)
+struct Entry {
+    weight: Weight
+    ticket: u64
+    choice: Choice
+}
+
+struct Ranking {
+    costs: Vec<u64>
+    limit: u64
+    best: Vec<Vec<Entry>>
+    waiting: Vec<Vec<Choice>>
+    ready: std.BinaryHeap<std.Reverse<Entry>> = std.BinaryHeap.new()
+    offered: u64 = 0
+    work: u64 = 0
+}
+
+pub fn Language.rule_costs(language: Language, penalties: Vec<Penalty>) -> Vec<u64> fails { Error } {
+    let costs: Map<str, u64> = Map.new()
+    for penalty in penalties {
+        let label = penalty.label
+        if label == "" || !(language.rules.any { rule => rule.label == label }) { fail Error.invalid(0, "unknown cost label '$label'") }
+        if costs.contains(label) { fail Error.invalid(0, "duplicate cost for '$label'") }
+        if penalty.cost > MAX_COST { fail Error.invalid(0, "cost for '$label' exceeds one billion") }
+        costs.insert(label.clone(), penalty.cost)
+    }
+    [costs.lookup(rule.label) ?? 0 for rule in language.rules]
+}
+
+fn Ranking.offer(mut ranking: Ranking, forest: Forest, choice: Choice) fails { Error } {
+    if ranking.best[choice.node].len() == ranking.limit { return }
+    ranking.work += 1
+    if ranking.work > MAX_CHART_WORK { fail Error.limit(0, "weighted search exceeds one million scheduling steps") }
+    let node = forest.nodes[choice.node]
+    let weight = Weight { size: if node.span.dot == 0 { 1 } else { 0 } }
+    if choice.family < node.families.len() {
+        let family = node.families[choice.family]
+        if node.span.dot == 0 { weight.cost = ranking.costs[family.rule] }
+        for i in 0..family.children.len() {
+            let child = family.children[i]
+            let rank = if i == 0 { choice.left } else { choice.right }
+            if rank >= ranking.best[child].len() {
+                ranking.waiting[child].push(choice)
+                return
+            }
+            let part = ranking.best[child][rank].weight
+            weight.cost = std.num.min(weight.cost + part.cost, MAX_COUNT)
+            weight.size = std.num.min(weight.size + part.size, MAX_CHART_ITEMS + 1)
+        }
+    }
+    ranking.ready.push(std.Reverse.new(Entry { weight, ticket: ranking.offered, choice }))
+    ranking.offered += 1
+}
+
+fn Ranking.settle(mut ranking: Ranking, forest: Forest, winner: Entry) fails { Error } {
+    let choice = winner.choice
+    ranking.best[choice.node].push(winner)
+    for waiting in std.mem.take(mut ranking.waiting[choice.node]) { ranking.offer(forest, waiting)? }
+    let node = forest.nodes[choice.node]
+    if node.families.is_empty() { return }
+    let width = node.families[choice.family].children.len()
+    if width > 0 && choice.right == 0 && choice.left + 1 < ranking.limit { ranking.offer(forest, Choice { left: choice.left + 1, ..choice })? }
+    if width == 2 && choice.right + 1 < ranking.limit { ranking.offer(forest, Choice { right: choice.right + 1, ..choice })? }
+}
+
+pub fn Tree.charges(tree: Tree, language: Language, costs: Vec<u64>) -> Vec<Charge> {
+    let counts = Vec.filled(costs.len(), 0u64)
+    for node in tree.nodes { counts[node.rule] += 1 }
+    [Charge { rule, label: language.rules[rule].label.clone(), count: counts[rule], cost: costs[rule] }
+        for rule in 1..costs.len() if costs[rule] > 0 && counts[rule] > 0]
+}
+
+pub fn Forest.best(forest: Forest, language: Language, penalties: Vec<Penalty>, limit: u64) -> Vec<Reading> fails { Error } {
+    if limit < 1 || limit > MAX_READINGS { fail Error.invalid(0, "expected a result limit from 1 through 128") }
+    let ranking = Ranking {
+        costs: language.rule_costs(penalties)?, limit, best: [[] for _ in forest.nodes], waiting: [[] for _ in forest.nodes]
+    }
+    for node in 0..forest.nodes.len() {
+        for family in 0..std.num.max(forest.nodes[node].families.len(), 1) { ranking.offer(forest, Choice { node, family })? }
+    }
+    let settled: u64 = 0
+    while ranking.best[0].len() < limit {
+        let .Some(next) = ranking.ready.pop() else { break }
+        if ranking.best[next.value.choice.node].len() == limit { continue }
+        settled += 1
+        if settled > MAX_FAMILIES { fail Error.limit(0, "weighted search exceeds 262144 derivations") }
+        ranking.settle(forest, next.value)?
+    }
+    let readings: Vec<Reading> = []
+    for rank in 0..ranking.best[0].len() {
+        let weight = ranking.best[0][rank].weight
+        if weight.size > MAX_CHART_ITEMS { fail Error.limit(0, "weighted result exceeds tree size limits") }
+        let tree = forest.build(rank) { node, wanted => ranking.best[node][wanted].choice }?
+        readings.push(Reading {
+            cost: weight.cost, size: weight.size, charges: tree.charges(language, ranking.costs), tree: tree.splice(language)
+        })
+    }
+    readings
+}
+
+@derive(Eq, std.Json)
+pub struct Fork {
+    pub symbol: str
+    pub start: u64
+    pub end: u64
+    pub alternatives: Vec<str>
+}
+
+pub fn Forest.forks(forest: Forest, language: Language) -> Vec<Fork> {
+    let ids = [id for id in 0..forest.nodes.len() if forest.nodes[id].families.len() > 1]
+    ids.sort_by_key { id => (forest.nodes[id].span.last - forest.nodes[id].span.first, forest.nodes[id].span.first, id) }
+    let forks: Vec<Fork> = []
+    for id in ids {
+        let node = forest.nodes[id]
+        let alternatives: Vec<str> = []
+        for family in node.families {
+            let label = language.rules[family.rule].label
+            let name = if label == "" { "rule ${family.rule}" } else { "@$label" }
+            let split = if family.children.len() < 2 { node.start } else { forest.nodes[family.children[1]].start }
+            alternatives.push("$name split at $split")
+        }
+        forks.push(Fork { symbol: language.name(node.span.symbol), start: node.start, end: node.end, alternatives })
+    }
+    forks
+}

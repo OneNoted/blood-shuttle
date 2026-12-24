@@ -1,0 +1,63 @@
+namespace editor
+
+struct Tidy {
+    indent: str
+    newline: str
+    out: str = ""
+    previous: str = ""
+    depth: u64 = 0
+    breaks: u64 = 0
+    after_comment: bool = false
+}
+
+fn hugs(previous: str, next: str) -> bool {
+    match previous {
+        "(" | "@" | "%list" | "%list1" => return true
+        _ => {}
+    }
+    match next {
+        ":" | ";" | ")" | "," | "?" | "+" | "*" => true
+        _ => false
+    }
+}
+
+fn Tidy.gap(mut tidy: Tidy, text: str, comment: bool) {
+    if tidy.out == "" { return }
+    if comment && tidy.breaks == 0 && !tidy.after_comment {
+        tidy.out.push("  ")
+        return
+    }
+    let ends = tidy.previous == ";"
+    if tidy.after_comment || comment || ends || (tidy.depth == 0 && text == "|") {
+        tidy.out.push(tidy.newline)
+        if tidy.breaks >= 2 && (ends || tidy.after_comment) { tidy.out.push(tidy.newline) }
+        if tidy.previous != "" && !ends { tidy.out.push(tidy.indent) }
+    } else if !hugs(tidy.previous, text) {
+        tidy.out.push(" ")
+    }
+}
+
+pub fn tidy(source: str, indent: str) -> str fails { grammar.Error } {
+    let tree = grammar.parse(source)?
+    for id in tree.children(tree.root()) {
+        if notation.Case.of(tree, id) is .Unknown(_) { fail grammar.Error.new(tree.nodes[id].start, "unknown directive '${tree.text(id)}'") }
+    }
+    let tidy = Tidy { indent: indent.clone(), newline: if source.contains("\r\n") { "\r\n" } else { "\n" } }
+    for token in notation.LANGUAGE.scan(source) ?? [] {
+        let text = source[token.start..token.end].clone()
+        let kind = notation.Symbol.of(token.symbol)
+        if kind == .Space {
+            tidy.breaks = runtime.Lines.of(text).count() - 1
+            continue
+        }
+        tidy.gap(text, kind == .Comment)
+        tidy.out.push(if kind == .Comment { text.trim_end() } else { text.clone() })
+        if text == "(" { tidy.depth += 1 }
+        if text == ")" { tidy.depth -= 1 }
+        tidy.after_comment = kind == .Comment
+        tidy.breaks = 0
+        if kind != .Comment { tidy.previous = text }
+    }
+    if tidy.out != "" { tidy.out.push(tidy.newline) }
+    tidy.out
+}

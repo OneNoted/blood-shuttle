@@ -1,0 +1,73 @@
+namespace runtime
+
+@derive(Copy, Eq, std.Json)
+pub struct Point {
+    pub line: u64
+    pub character: u64
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Range {
+    pub start: Point
+    pub end: Point
+}
+
+@derive(Eq)
+pub struct Lines {
+    pub source: str
+    starts: Vec<u64>
+}
+
+pub fn Lines.of(source: str) -> Lines {
+    let starts: Vec<u64> = [0]
+    for i in 0..source.len() {
+        let byte = source.byte(i)
+        if byte == '\n' || (byte == '\r' && (i + 1 == source.len() || source.byte(i + 1) != '\n')) { starts.push(i + 1) }
+    }
+    Lines { source: source.clone(), starts }
+}
+
+fn is_break(source: str, at: u64) -> bool { at < source.len() && (source.byte(at) == '\n' || source.byte(at) == '\r') }
+
+pub fn Lines.point(lines: Lines, offset: u64) -> Point fails { Error } {
+    if offset > lines.source.len() || !lines.source.is_char_boundary(offset) { fail Error.invalid(0, "invalid UTF-8 byte position") }
+    if splits_newline(lines.source, offset) { fail Error.invalid(offset, "cannot split a line ending") }
+    let line = std.slice.partition_point(lines.starts) { start => start <= offset } - 1
+    let character: u64 = 0
+    for char in lines.source[lines.starts[line]..offset].chars() { character += if char > 0xffff { 2 } else { 1 } }
+    Point { line, character }
+}
+
+pub fn Lines.offset(lines: Lines, point: Point) -> u64 fails { Error } {
+    if point.line >= lines.starts.len() { fail Error.invalid(lines.source.len(), "line outside document") }
+    let at = lines.starts[point.line]
+    let units: u64 = 0
+    while units < point.character && at < lines.source.len() && !is_break(lines.source, at) {
+        let char = lines.source.decode_char(at)
+        units += if char.c > 0xffff { 2 } else { 1 }
+        if units > point.character { fail Error.invalid(at, "cannot split a surrogate pair") }
+        at += char.len
+    }
+    if units != point.character { fail Error.invalid(at, "character outside line") }
+    at
+}
+
+pub fn Lines.range(lines: Lines, start: u64, end: u64) -> Range fails { Error } {
+    if start > end { fail Error.invalid(0, "reversed range") }
+    Range { start: lines.point(start)?, end: lines.point(end)? }
+}
+
+pub fn Lines.edit(lines: Lines, range: Range, text: str) -> Edit fails { Error } {
+    let edit = Edit { start: lines.offset(range.start)?, end: lines.offset(range.end)?, text: text.clone() }
+    if edit.start > edit.end { fail Error.invalid(edit.start, "reversed range") }
+    edit
+}
+
+pub fn Lines.char_range(lines: Lines, at: u64) -> Range fails { Error } {
+    let start = lines.source.floor_char_boundary(std.num.min(at, lines.source.len()))
+    if splits_newline(lines.source, start) { start -= 1 }
+    let end = if start == lines.source.len() || is_break(lines.source, start) { start } else { start + lines.source.decode_char(start).len }
+    lines.range(start, end)?
+}
+
+pub fn Lines.count(lines: Lines) -> u64 { lines.starts.len() }

@@ -1,0 +1,33 @@
+namespace editor
+
+fn is_identifier(name: str) -> bool {
+    name != "" && !std.text.is_ascii_digit(name.byte(0))
+        && name.skip_bytes(0) { byte => std.text.is_ascii_alnum(byte) || byte == '_' } == name.len()
+}
+
+pub fn Index.rename(index: Index, id: u64, name: str) -> Vec<runtime.Edit> fails { grammar.Error } {
+    let binding = index.bindings[id]
+    let at = binding.sites[0].start
+    let domain = binding.kind.domain()
+    if domain == .Literal { fail grammar.Error.new(at, "literal spellings are not identifiers") }
+    if !is_identifier(name) { fail grammar.Error.new(at, "expected an ASCII identifier") }
+    if domain == .Mode && (binding.name == "INITIAL" || name == "INITIAL") { fail grammar.Error.new(at, "INITIAL is a built-in lexer mode") }
+    if index.find(binding.kind, name) is .Some(other) && other != id {
+        fail grammar.Error.new(index.bindings[other].sites[0].start, "'$name' is already used in the ${domain.name()} namespace")
+    }
+    if !(binding.sites.any { site => site.role == .Definition && site.editable }) {
+        fail grammar.Error.new(at, "cannot rename a name with no definition")
+    }
+    if name == binding.name { return [] }
+    [runtime.Edit { start: site.start, end: site.end, text: name.clone() } for site in binding.sites if site.editable]
+}
+
+pub fn rename(source: str, kind: Kind, name: str, replacement: str) -> str fails { grammar.Error } {
+    let index = Index.read(source)?
+    let id = index.find(kind, name) ?? fail grammar.Error.new(0, "unknown ${kind.name()} '$name'")
+    if kind != .Symbol && index.bindings[id].kind != kind { fail grammar.Error.new(0, "'$name' is not a ${kind.name()}") }
+    let edits = index.rename(id, replacement)?
+    try { runtime.apply_edits(source, edits)? } catch {
+        runtime.Error { at, reason } => fail grammar.Error { at, message: runtime.Error { at, reason }.message() }
+    }
+}

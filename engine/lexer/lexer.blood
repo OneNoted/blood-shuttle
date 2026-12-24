@@ -1,0 +1,101 @@
+namespace lexer
+
+@derive(Eq)
+pub struct Lexer {
+    pub names: Vec<str>
+    pub terminals: Vec<runtime.Terminal>
+    pub modes: Vec<str>
+    pub dfa: Dfa
+    pub claims: Vec<Vec<u64>>
+    pub nfa_states: u64
+    pub unused: Vec<str>
+}
+
+pub fn Lexer.of(spec: grammar.Spec) -> Lexer fails { grammar.Error } {
+    if spec.alternatives.is_empty() && spec.tokens.is_empty() { fail grammar.Error.new(0, "expected a token declaration") }
+    let terminals = terminals(spec)?
+    let nfa = Nfa { fragments: spec.fragments.clone() }
+    for mode in spec.modes { let _ = nfa.add(mode.at)? }
+    for i in 0..spec.tokens.len() { nfa.add_token(spec.tokens[i], i + 1)? }
+    let Determinized { dfa, claims } = nfa.determinize(spec.modes.len())?
+    let nfa_states = nfa.states.len()
+    let names: Vec<str> = ["$$"]
+    for token in spec.tokens { names.push(token.name.clone()) }
+    let lexer = Lexer {
+        names, terminals, modes: [mode.text.clone() for mode in spec.modes], dfa, claims, nfa_states
+        unused: nfa.unused_fragments()?
+    }
+    let samples = lexer.samples()
+    for i in 0..samples.words.len() { lexer.terminals[i].sample = samples.words[i].clone() }
+    lexer
+}
+
+pub fn Lexer.read(source: str) -> Lexer fails { grammar.Error } { Lexer.of(grammar.Spec.read(source)?)? }
+
+pub fn Lexer.minimize(mut lexer: Lexer) fails { grammar.Error } {
+    lexer.dfa = lexer.dfa.minimize(lexer.modes.len())?
+}
+
+fn find_mode(spec: grammar.Spec, name: grammar.Word) -> u64 fails { grammar.Error } {
+    spec.mode(name.text) ?? fail grammar.Error.new(name.at, "undefined lexer mode '${name.text}'")
+}
+
+fn terminals(spec: grammar.Spec) -> Vec<runtime.Terminal> fails { grammar.Error } {
+    let terminals: Vec<runtime.Terminal> = [runtime.Terminal {}]
+    for token in spec.tokens {
+        let turn: runtime.Turn = match token.turn {
+            .Stay => .Stay
+            .Pop => .Pop
+            .Push(name) => .Push(find_mode(spec, name)?)
+            .Switch(name) => .Switch(find_mode(spec, name)?)
+        }
+        terminals.push(runtime.Terminal { skipped: token.skipped, mode: token.mode, turn })
+    }
+    if spec.modes.len() == 1 && !(terminals.any { terminal => terminal.turn != .Stay }) { return terminals }
+    for i in 0..spec.modes.len() {
+        if !(spec.tokens.any { token => token.mode == i }) {
+            fail grammar.Error.new(spec.modes[i].at, "lexer mode '${spec.modes[i].text}' has no rules")
+        }
+    }
+    terminals
+}
+
+pub fn Lexer.winners(lexer: Lexer) -> Vec<bool> {
+    let wins = Vec.filled(lexer.names.len(), false)
+    for state in lexer.dfa.states { wins[state.accept] = true }
+    wins
+}
+
+pub fn Lexer.scanner(lexer: Lexer) -> runtime.Scanner { runtime.Scanner.of(lexer.rows()) }
+
+pub fn Lexer.rows(lexer: Lexer) -> Vec<u64> {
+    let rows: Vec<u64> = []
+    for state in lexer.dfa.states {
+        rows.push(state.accept)
+        rows.push(state.arcs.len())
+        for arc in state.arcs {
+            rows.push(arc.low)
+            rows.push(arc.high)
+            rows.push(arc.to)
+        }
+    }
+    rows
+}
+
+pub fn Lexer.language(lexer: Lexer) -> runtime.Language {
+    runtime.Language {
+        symbols: lexer.names.clone(), modes: lexer.modes.clone(), terminals: lexer.terminals.clone(), rules: []
+        scanner: lexer.scanner(), table: runtime.Table { starts: [0], cells: [] }
+    }
+}
+
+pub fn Lexer.summary(lexer: Lexer) -> str {
+    let text = "${lexer.names.len() - 1} declarations, ${lexer.dfa.states.len()} states, ${lexer.dfa.arcs()} transitions"
+    for name in lexer.unused { text.push("\nwarning: unused regex fragment $name") }
+    let wins = lexer.winners()
+    for i in 1..wins.len() {
+        if !wins[i] { text.push("\nwarning: '${lexer.names[i]}' never wins a token match") }
+    }
+    for warning in lexer.warnings() { text.push("\nwarning: $warning") }
+    text
+}

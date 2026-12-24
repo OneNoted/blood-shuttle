@@ -1,0 +1,193 @@
+namespace runtime
+
+const VERSIONS: str = "{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}}}"
+
+struct Client {
+    language: Language
+    style: Option<Style> = .None
+    server: Server = Server {}
+}
+
+fn Client.send(mut client: Client, body: str) -> str { client.language.respond(mut client.server, body, client.style) ?? "" }
+
+fn Client.ask(mut client: Client, method: str, params: str) -> str {
+    client.send("{\"jsonrpc\":\"2.0\",\"id\":\"雪\",\"method\":\"$method\",\"params\":$params}")
+}
+
+fn Client.tell(mut client: Client, method: str, params: str) -> str {
+    client.send("{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":$params}")
+}
+
+fn Client.open(mut client: Client, text: str) -> str {
+    client.tell("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"file:a\",\"version\":1,\"text\":${std.json.encode(text)}}}")
+}
+
+fn Client.change(mut client: Client, version: u64, changes: str) -> str {
+    client.tell("textDocument/didChange", "{\"textDocument\":{\"uri\":\"file:a\",\"version\":$version},\"contentChanges\":[$changes]}")
+}
+
+fn replaced(line: u64, from: u64, to: u64, text: str) -> str {
+    "{\"range\":{\"start\":{\"line\":$line,\"character\":$from},\"end\":{\"line\":$line,\"character\":$to}},\"text\":${std.json.encode(text)}}"
+}
+
+fn at(line: u64, character: u64) -> str {
+    "{\"textDocument\":{\"uri\":\"file:a\"},\"position\":{\"line\":$line,\"character\":$character}}"
+}
+
+fn board() -> Client needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, grammar.Error, std.json.Bad } {
+    let client = Client {
+        language: shuttle.compile(std.sys.Fs.read_text("examples/jsonc.shuttle")?)?
+        style: .Some(std.json.decode<Style>(std.sys.Fs.read_text("examples/jsonc.layout.json")?)?)
+    }
+    let _ = client.ask("initialize", VERSIONS)
+    client
+}
+
+test "Positions count UTF-16 units and know three kinds of line ends" {
+    let lines = Lines.of("a🍎é\r\nb\rc\n")
+    assert lines.count() == 4 && lines.point(lines.source.len())? == Point { line: 3, character: 0 }
+    assert lines.range(1, 5)? == Range { start: Point { line: 0, character: 1 }, end: Point { line: 0, character: 3 } }
+    assert lines.point(7)?.character == 4 && lines.point(9)?.line == 1
+    for offset in [0u64, 1, 5, 7, 9, 10, 11, 12, 13] { assert lines.offset(lines.point(offset)?)? == offset }
+    let edit = lines.edit(lines.range(1, 5)?, "π")?
+    assert apply_edits(lines.source, [edit])? == "aπé\r\nb\rc\n"
+}
+
+test "Positions inside characters, surrogate pairs and CRLF are refused" {
+    let lines = Lines.of("a🍎é\r\nb")
+    for offset in [2u64, 3, 4, 6, 8, 11] { assert (try lines.point(offset)).is_err() }
+    for (line, character) in [(0u64, 2u64), (1, 2), (2, 0)] { assert (try lines.offset(Point { line, character })).is_err() }
+}
+
+test "Messages arrive in pieces and in batches" {
+    let first = "{\"letter\":\"🎷\"}"
+    let stream = "${frame(first)}content-length: 2\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n{}"
+    let frames = Frames {}
+    let received: Vec<str> = []
+    for i in 0..stream.len() {
+        frames.bytes.push_byte(stream.byte(i))
+        if frames.next()? is .Some(body) { received.push(body) }
+    }
+    assert received == [first.clone(), "{}"] && frames.bytes.is_empty() && frame("🎷").starts_with("Content-Length: 4\r\n")
+    frames.bytes.push_str(stream)
+    assert frames.next()? == .Some(first) && frames.next()? == .Some("{}") && frames.next()? == .None
+}
+
+test "Malformed, repeated and oversized headers are refused" {
+    for header in ["A", "A: x", "Content-Length: 0", "Content-Length: 16777217", "Content-Length: -1", "Content-Length: 2\r\nContent-Length: 2"] {
+        let frames = Frames {}
+        frames.bytes.push_str("$header\r\n\r\n{}")
+        assert (try frames.next()).is_err()
+    }
+    let frames = Frames {}
+    frames.bytes.push_str("Content-Length: 1\r\n\r\n")
+    frames.bytes.push_byte(255)
+    assert (try frames.next()).is_err()
+}
+
+test "Requests wait for initialize and stop after shutdown" {
+    let client = Client { language: shuttle.compile("a: \"a\";")? }
+    assert client.ask("unknown", "{}").contains("-32002") && client.open("a") == ""
+    assert client.ask("initialize", "{}").starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"雪\",\"result\":")
+    assert client.ask("initialize", "{}").contains("-32600") && client.tell("initialized", "{}") == ""
+    assert client.ask("unknown", "null").contains("-32601") && client.tell("textDocument/didOpen", "{}").contains("window/logMessage")
+    assert client.send("{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"id\":0}") == "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":null}"
+    assert client.ask("shutdown", "{}").contains("-32600") && client.tell("exit", "null") == "" && client.server.clean
+}
+
+test "Broken messages change nothing" {
+    let client = Client { language: shuttle.compile("a: \"a\";")? }
+    assert client.send("{").contains("-32700")
+    for body in ["[]", "{\"method\":3}", "{\"jsonrpc\":\"2.0\",\"id\":false,\"method\":\"initialize\"}"] { assert client.send(body).contains("-32600") }
+    assert client.server.phase == .Waiting && client.tell("exit", "null") == "" && !client.server.clean
+}
+
+test "Changes apply in order and errors point at UTF-16 positions" {
+    provide { std.sys.Host } {
+        let client = board()?
+        assert client.open("[\r\n\"🌷\",1]").contains("\"diagnostics\":[]")
+        let reply = client.change(2, "${replaced(1, 5, 6, "22")},${replaced(1, 7, 8, "}")}")
+        assert reply.contains("\"character\":7") && reply.contains("\"version\":2")
+        assert client.server.buffers[0].document.source == "[\r\n\"🌷\",22}"
+        assert client.change(2, "{\"text\":\"null\"}") == "" && client.change(3, replaced(1, 7, 8, "]")).contains("\"diagnostics\":[]")
+    }
+}
+
+test "After a batch that fails the whole text has to be sent again" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("\"🍀\"")
+        assert client.change(2, "${replaced(0, 4, 4, " ")},${replaced(0, 2, 2, "x")}").contains("logMessage")
+        assert client.server.buffers[0].document.source == "\"🍀\"" && client.ask("textDocument/hover", at(0, 0)).contains("synchronization")
+        assert client.change(3, replaced(0, 0, 0, " ")).contains("resend the whole document")
+        assert client.change(4, "{\"text\":17}").contains("logMessage")
+        assert client.change(5, "{\"text\":\"null\"}").contains("\"diagnostics\":[]") && client.change(4, "{\"text\":17}") == ""
+        assert client.server.buffers[0].document.source == "null" && client.ask("textDocument/hover", at(0, 0)).contains("null")
+    }
+}
+
+test "Closed documents are forgotten" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("[1]")
+        assert client.open("[1]").contains("already open") && client.ask("textDocument/hover", at(0, 1)).contains("@number")
+        assert client.tell("textDocument/didClose", at(0, 0)).contains("\"diagnostics\":[]")
+        assert client.ask("textDocument/hover", at(0, 1)).contains("document not open")
+    }
+}
+
+test "Hovering shows the path and selections grow around it" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("{\"🌳\": [1,2]}")
+        let path = client.ask("textDocument/hover", at(0, 8))
+        for part in ["Number", "@number", "@array", "@entry"] { assert path.contains(part) }
+        assert client.ask("textDocument/hover", at(0, 13)).contains("\"result\":null")
+        let ranges = client.ask("textDocument/selectionRange", "{\"textDocument\":{\"uri\":\"file:a\"},\"positions\":[{\"line\":0,\"character\":8}]}")
+        assert ranges.count("\"parent\"") == 3 && ranges.contains("\"character\":13")
+    }
+}
+
+test "Folds leave the closing line visible" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("[ // notice\n  [\n1,\n2\n],\n3\n]")
+        assert client.ask("textDocument/foldingRange", at(0, 0)).contains("[{\"startLine\":0,\"endLine\":5},{\"startLine\":1,\"endLine\":3}]")
+        assert client.ask("textDocument/hover", at(0, 4)).contains("Skipped Line")
+    }
+}
+
+test "Completion replaces a word that has begun" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("[\"🎟\", tr")
+        let hints = client.ask("textDocument/completion", at(0, 9))
+        assert hints.count("\"label\"") == 1 && hints.contains("\"newText\":\"true\"") && hints.contains("\"character\":7")
+        let _ = client.change(2, "{\"text\":\"[true\"}")
+        assert client.ask("textDocument/completion", at(0, 5)).contains("\"label\":\"]\"")
+    }
+}
+
+test "Formatting sends edits that give the formatted text" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let source = "[\n1, // line\r\n2\r\n]\r\n"
+        let edits = client.language.format_edits(Lines.of(source), client.style ?? Style {})?
+        let patches = [Lines.of(source).edit(edit.range, edit.text)? for edit in edits]
+        assert apply_edits(source, patches)? == "[\n  1,\n  // line\n  2\n]\n"
+    }
+}
+
+test "A quick fix belongs to the version it was made for" {
+    provide { std.sys.Host } {
+        let client = board()?
+        let _ = client.open("[42")
+        let query = "{\"textDocument\":{\"uri\":\"file:a\"},\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":3}},\"context\":{\"only\":[\"quickfix\"]}}"
+        let fix = client.ask("textDocument/codeAction", query)
+        assert fix.contains("Insert \\\"]\\\"") && fix.contains("\"newText\":\"]\"") && fix.contains("\"version\":1")
+        assert client.ask("textDocument/codeAction", query.replace("quickfix", "refactor")).contains("\"result\":[]")
+        assert client.ask("textDocument/codeAction", query.replace("\"character\":3", "\"character\":0")).contains("\"result\":[]")
+        let _ = client.change(2, "{\"text\":\"[]\"}")
+        assert client.ask("textDocument/codeAction", query.replace("\"character\":3", "\"character\":0")).contains("\"result\":[]")
+    }
+}

@@ -1,0 +1,114 @@
+namespace runtime
+
+@derive(Copy, Eq)
+pub struct Link {
+    pub parent: Option<u64> = .None
+    pub ordinal: u64 = 0
+    pub depth: u64 = 0
+    pub first: u64
+    pub last: u64
+}
+
+@derive(Eq)
+pub struct Syntax {
+    pub tree: Tree
+    pub tokens: Vec<Token>
+    pub leaves: Vec<Option<u64>>
+    pub links: Vec<Link>
+}
+
+pub fn Syntax.of(move tree: Tree, move tokens: Vec<Token>) -> Syntax fails { Error } {
+    let leaves: Vec<Option<u64>> = Vec.filled(tokens.len(), .None)
+    let links: Vec<Link> = []
+    let next: u64 = 0
+    for id in 0..tree.nodes.len() {
+        let node = tree.nodes[id]
+        let link = Link { first: next, last: next }
+        if node.start == node.end || node.rule == 0 {
+            while next < tokens.len() && tokens[next].start < node.start { next += 1 }
+            link = Link { first: next, last: next }
+        }
+        if node.rule == 0 {
+            let token = Token { symbol: node.symbol, start: node.start, end: node.end }
+            if next == tokens.len() || tokens[next] != token { fail Error.invalid(node.start, "tokens and parse tree disagree") }
+            leaves[next] = .Some(id)
+            next += 1
+            link.last = next
+        }
+        let empty = true
+        for ordinal in 0..node.count {
+            let child = tree.links[node.first + ordinal]
+            links[child].parent = .Some(id)
+            links[child].ordinal = ordinal
+            if links[child].first == links[child].last { continue }
+            if empty { link.first = links[child].first }
+            link.last = links[child].last
+            empty = false
+        }
+        links.push(link)
+    }
+    for back in 1..=links.len() {
+        let id = links.len() - back
+        if links[id].parent is .Some(parent) { links[id].depth = links[parent].depth + 1 }
+    }
+    Syntax { tree, tokens, leaves, links }
+}
+
+pub fn Language.syntax(language: Language, source: str) -> Syntax fails { Error } {
+    let tokens = language.scan(source)?
+    let visible = [token for token in tokens if language.is_visible(token.symbol)]
+    let tree = language.parse_tokens(source, visible)?.splice(language)
+    Syntax.of(tree, tokens)?
+}
+
+pub fn Syntax.token_text(syntax: Syntax, index: u64) -> view str from { syntax } {
+    let token = syntax.tokens[index]
+    syntax.tree.source[token.start..token.end]
+}
+
+fn Syntax.token_at(syntax: Syntax, offset: u64) -> u64 { std.slice.partition_point(syntax.tokens) { token => token.end <= offset } }
+
+fn Syntax.common(syntax: Syntax, left: u64, right: u64) -> u64 {
+    let a = left
+    let b = right
+    while a != b {
+        let deeper = if syntax.links[a].depth >= syntax.links[b].depth { a } else { b }
+        let parent = syntax.links[deeper].parent ?? return syntax.tree.root()
+        if deeper == a { a = parent } else { b = parent }
+    }
+    a
+}
+
+pub fn Syntax.node_at(syntax: Syntax, offset: u64) -> u64 fails { Error } {
+    let source = syntax.tree.source
+    if offset > source.len() || !source.is_char_boundary(offset) {
+        fail Error.invalid(0, "expected a UTF-8 byte boundary inside input")
+    }
+    let index = syntax.token_at(offset)
+    let root = syntax.tree.root()
+    if index == syntax.tokens.len() { return root }
+    if syntax.leaves[index] is .Some(leaf) { return leaf }
+    let before: Option<u64> = .None
+    for i in 0..index { if syntax.leaves[i].is_some() { before = syntax.leaves[i] } }
+    let after: Option<u64> = .None
+    for i in index..syntax.tokens.len() {
+        if syntax.leaves[i].is_some() {
+            after = syntax.leaves[i]
+            break
+        }
+    }
+    match (before, after) {
+        (.Some(left), .Some(right)) => syntax.common(left, right)
+        _ => root
+    }
+}
+
+pub fn Syntax.path(syntax: Syntax, node: u64) -> Vec<u64> {
+    let path: Vec<u64> = [node]
+    let current = node
+    while syntax.links[current].parent is .Some(parent) {
+        path.push(parent)
+        current = parent
+    }
+    path
+}

@@ -1,0 +1,52 @@
+namespace lexer
+
+@derive(Copy, Eq)
+struct Flow {
+    roots: u64 = 1
+    pushed: u64 = 0
+    exits: u64 = 0
+    returns: u64 = 1
+}
+
+fn Flow.follow(mut flow: Flow, terminal: runtime.Terminal) {
+    let from: u64 = 1u64 << terminal.mode
+    match terminal.turn {
+        .Stay => {}
+        .Push(mode) => if (flow.roots | flow.pushed) & from != 0 { flow.pushed |= 1u64 << mode }
+        .Pop => flow.exits |= from
+        .Switch(mode) => {
+            let to: u64 = 1u64 << mode
+            if flow.roots & from != 0 { flow.roots |= to }
+            if flow.pushed & from != 0 { flow.pushed |= to }
+            if flow.exits & to != 0 { flow.exits |= from }
+            if flow.returns & to != 0 { flow.returns |= from }
+        }
+    }
+}
+
+pub fn Lexer.warnings(lexer: Lexer) -> Vec<str> {
+    let wins = lexer.winners()
+    let flow = Flow {}
+    loop {
+        let before = flow
+        for i in 1..lexer.terminals.len() {
+            if wins[i] { flow.follow(lexer.terminals[i]) }
+        }
+        if flow == before { break }
+    }
+    let warnings: Vec<str> = []
+    for mode in 0..lexer.modes.len() {
+        let bit: u64 = 1u64 << mode
+        let name = lexer.modes[mode]
+        if (flow.roots | flow.pushed) & bit == 0 { warnings.push("unreachable lexer mode '$name'") }
+        if flow.pushed & bit != 0 && flow.exits & bit == 0 { warnings.push("nested mode '$name' has no path to %pop") }
+        if flow.roots & bit != 0 && flow.returns & bit == 0 { warnings.push("root mode '$name' has no path back to INITIAL") }
+    }
+    for i in 1..lexer.terminals.len() {
+        let terminal = lexer.terminals[i]
+        if wins[i] && terminal.turn == .Pop && flow.roots & (1u64 << terminal.mode) != 0 {
+            warnings.push("'${lexer.names[i]}' can pop the root lexer mode")
+        }
+    }
+    warnings
+}

@@ -1,0 +1,113 @@
+namespace grammar
+
+@derive(Eq)
+pub struct Error {
+    pub at: u64
+    pub message: str
+}
+
+pub fn Error.new(at: u64, message: str) -> Error { Error { at, message: message.clone() } }
+
+pub fn Error.report(error: Error, path: str, source: str) -> str {
+    runtime.diagnostic(path, source, error.at, error.message)
+}
+
+@derive(Eq)
+pub struct Word {
+    pub text: str
+    pub at: u64
+}
+
+@derive(Eq)
+pub enum Operand { Name(Word), Literal(Word) }
+
+pub fn Operand.word(operand: Operand) -> view Word from { operand } {
+    match operand {
+        .Name(word) => word
+        .Literal(word) => word
+    }
+}
+
+@derive(Eq)
+pub enum Body { Literal(str), Pattern(str) }
+
+@derive(Eq)
+pub enum Turn { Stay, Push(Word), Pop, Switch(Word) }
+
+@derive(Eq)
+pub struct Token {
+    pub name: str
+    pub at: u64
+    pub body: Body
+    pub body_at: u64
+    pub skipped: bool = false
+    pub mode: u64 = 0
+    pub turn: Turn = .Stay
+}
+
+@derive(Eq)
+pub struct Fragment {
+    pub name: str
+    pub body: Body
+    pub at: u64
+}
+
+@derive(Copy, Eq, std.Name)
+pub enum Associativity { Left, Right, Nonassoc, @std.Name(text: "precedence") Undecided }
+
+@derive(Eq)
+pub struct Level {
+    pub associativity: Associativity
+    pub operands: Vec<Operand>
+}
+
+@derive(Copy, Eq, std.Name, std.FromName)
+pub enum Algorithm { Slr, Lalr, Lr1 }
+
+pub fn Algorithm.title(algorithm: Algorithm) -> str {
+    match algorithm {
+        .Slr => "SLR"
+        .Lalr => "LALR"
+        .Lr1 => "LR(1)"
+    }
+}
+
+@derive(Eq)
+pub struct Alternative {
+    pub head: str
+    pub at: u64
+    pub body: Vec<Operand>
+    pub label: str = ""
+    pub rank: Option<Operand> = .None
+}
+
+@derive(Eq)
+pub struct Repeat {
+    pub operand: Operand
+    pub operator: Word
+}
+
+@derive(Eq)
+pub struct Spec {
+    pub algorithm: Option<Algorithm> = .None
+    pub start: Option<Word> = .None
+    pub modes: Vec<Word> = [Word { text: "INITIAL", at: 0 }]
+    pub fragments: Vec<Fragment> = []
+    pub tokens: Vec<Token> = []
+    pub levels: Vec<Level> = []
+    pub alternatives: Vec<Alternative> = []
+    pub helpers: Vec<Alternative> = []
+    pub repeats: Vec<Repeat> = []
+    pub invented: u64 = 0
+}
+
+pub fn Spec.is_scanner(spec: Spec) -> bool {
+    spec.alternatives.is_empty() && spec.start.is_none() && spec.algorithm.is_none() && spec.levels.is_empty()
+}
+
+pub fn Spec.mode(spec: Spec, name: str) -> Option<u64> {
+    for i in 0..spec.modes.len() {
+        if spec.modes[i].text == name { return .Some(i) }
+    }
+    .None
+}

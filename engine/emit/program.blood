@@ -1,0 +1,91 @@
+namespace emit
+
+@derive(Copy, Eq, cli.Value)
+pub enum Form { Library, Program, Server }
+
+const SHOW_TREES: str = r#"
+fn show(source: str, how: Show) -> str fails { Error } {
+    match how {
+        .Tree => parse(source)?.outline(LANGUAGE)
+        .Json => "${parse(source)?.to_json(LANGUAGE)}\n"
+        .Tokens => {
+            let out = ""
+            for token in LANGUAGE.tokenize(source)? {
+                let text = std.json.encode(source[token.start..token.end])
+                out.push("${token.start}..${token.end} ${Symbol.of(token.symbol).name()} $text\n")
+            }
+            out
+        }
+"#
+
+const SHOW_REPAIR: str = r#"        .Repaired => match LANGUAGE.repair(source, 3)? {
+            .Valid => source.clone()
+            .Found { source: repaired, fault, .. } => repaired.clone() ?? fail fault.clone()
+            .NotFound { fault, .. } => fail fault.clone()
+        }
+"#
+
+const SHOW_READINGS: str = r#"
+fn show(source: str, how: Show) -> str fails { Error } {
+    let forest = LANGUAGE.forest(source)?
+    match how {
+        .Best => {
+            let out = ""
+            for reading in forest.best(LANGUAGE, [], 10)? { out.push("${reading.tree.outline(LANGUAGE)}\n") }
+            out
+        }
+        .Forks => "${std.json.encode_pretty(forest.forks(LANGUAGE))}\n"
+"#
+
+const MAIN: str = r#"
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
+    let file = arguments.file
+    let source = try { std.sys.Fs.read_text(file)? } catch {
+        std.sys.IoError { kind, .. } => return complain("$file: $kind", 1)
+        std.Malformed { .. } => return complain("$file is not UTF-8 text", 1)
+    }
+    try {
+        std.sys.Stdio.write_out(show(source, arguments.show)?)?
+        0
+    } catch {
+        Error { at, reason } => complain(Error { at, reason }.report(file, source), 2)
+        std.sys.IoError { kind, .. } => complain("standard output: $kind", 1)
+    }
+}
+"#
+
+fn push_program(mut out: str, options: Options) {
+    let general = options.features.contains(.Forest)
+    let shows: Vec<str> = if general { ["Best", "Forks"] } else { ["Tree", "Json", "Tokens"] }
+    if options.features.contains(.Repair) { shows.push("Repaired") }
+    if options.style.is_some() { shows.push("Formatted") }
+    out.push("\n@derive(Copy, cli.Value)\nenum Show { ${std.text.join(shows, ", ")} }\n")
+    out.push("\n@derive(cli.Command)\nstruct Arguments {\n    @cli.Command(positional: true, help: \"File to parse\")\n    file: str\n")
+    out.push("    @cli.Command(default: \"${shows[0].ascii_lower_str()}\", help: \"What to print\")\n    show: Show\n}\n")
+    out.push(if general { SHOW_READINGS } else { SHOW_TREES })
+    if options.features.contains(.Repair) { out.push(SHOW_REPAIR) }
+    if options.style.is_some() { out.push("        .Formatted => LANGUAGE.format(source, STYLE)?.source\n") }
+    out.push("    }\n}\n")
+    out.push(MAIN)
+}
+
+fn push_server(mut out: str, options: Options) {
+    let style = if options.style.is_some() { ".Some(STYLE)" } else { ".None" }
+    out.push("\npub fn main() -> u8 needs { std.sys.Stdio } { LANGUAGE.serve($style) }\n")
+}
+
+fn push_style(mut out: str, style: runtime.Style) {
+    push_line(mut out, "\npub const STYLE: Style = Style {\n    width: ${style.width}\n    indent: ${style.indent}\n    groups: [")
+    for group in style.groups {
+        push_line(mut out, "        Group { label: ${quoted(group.label)}, open: ${group.open}, separator: ${quoted(group.separator)} }")
+    }
+    push_line(mut out, "    ]\n    lines: [${quoted_list(style.lines)}]\n    rows: [${quoted_list(style.rows)}]")
+    push_line(mut out, "    prefixes: [${quoted_list(style.prefixes)}]\n    left: [${quoted_list(style.left)}]")
+    push_line(mut out, "    right: [${quoted_list(style.right)}]\n}")
+}

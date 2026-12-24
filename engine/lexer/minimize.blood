@@ -1,0 +1,45 @@
+namespace lexer
+
+const MAX_REFINEMENT: u64 = 4194304
+
+struct Partition {
+    classes: Vec<u64>
+    leaders: Vec<u64>
+}
+
+fn Partition.by(dfa: Dfa, key: u64 -> State from { key }) -> Partition {
+    let ids: Map<str, u64> = Map.new()
+    let partition = Partition { classes: [], leaders: [] }
+    for id in 0..dfa.states.len() {
+        let state = key(id)
+        let name = "${state.accept}"
+        for arc in state.arcs { name.push("/${arc.low}:${arc.high}:${arc.to}") }
+        let class = ids.lookup(name) ?? partition.leaders.len()
+        if class == partition.leaders.len() {
+            ids.insert(name, class)
+            partition.leaders.push(id)
+        }
+        partition.classes.push(class)
+    }
+    partition
+}
+
+fn State.renamed(state: State, accept: u64, classes: Vec<u64>) -> State {
+    let renamed = State { accept }
+    for arc in state.arcs { renamed.push_arc(runtime.Arc { to: classes[arc.to], ..arc }) }
+    renamed
+}
+
+pub fn Dfa.minimize(dfa: Dfa, modes: u64) -> Dfa fails { grammar.Error } {
+    let offset = MAX_STATES + modes
+    let partition = Partition.by(dfa) { id => State { accept: if id < modes { offset + id } else { dfa.states[id].accept } } }
+    let work: u64 = 0
+    loop {
+        work += dfa.states.len() + dfa.arcs()
+        if work > MAX_REFINEMENT { fail grammar.Error.new(0, "scanner minimization budget exceeded") }
+        let count = partition.leaders.len()
+        partition = Partition.by(dfa) { id => dfa.states[id].renamed(partition.classes[id], partition.classes) }
+        if partition.leaders.len() == count { break }
+    }
+    Dfa { states: [dfa.states[id].renamed(dfa.states[id].accept, partition.classes) for id in partition.leaders] }
+}

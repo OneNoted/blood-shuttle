@@ -1,0 +1,76 @@
+namespace study
+
+const MAX_SENTENCE: u64 = 4096
+
+@derive(Copy, Eq, std.Name)
+pub enum Status { Verified, Diverted, Rejected, Unspelled, TooLong, Unreachable }
+
+pub struct Sample {
+    pub rule: u64
+    pub status: Status
+    pub text: str = ""
+    pub covers: Vec<u64> = []
+}
+
+pub fn spell(language: runtime.Language, symbols: Vec<u64>) -> Option<str> {
+    let words = [language.terminals[symbol].sample.clone() for symbol in symbols]
+    if words.contains("") { return .None }
+    for gap in ["", " ", "\n", "\t"] {
+        let text = std.text.join(words, gap)
+        let modes = runtime.Modes {}
+        let matches = try { language.scan_from(text, 0, mut modes)? } catch { runtime.Error { .. } => continue }
+        let read = [found.token.symbol for found in matches if language.is_visible(found.token.symbol)]
+        if read == symbols { return .Some(text) }
+    }
+    .None
+}
+
+fn sample(language: runtime.Language, g: grammar.Grammar, costs: Costs, rule: u64) -> Sample {
+    let .Some(around) = costs.outside[g.rules[rule].head] else { return Sample { rule, status: .Unreachable } }
+    let .Some(own) = costs.rule(g, rule) else { return Sample { rule, status: .Unreachable } }
+    if around.tokens + own.tokens > MAX_SENTENCE { return Sample { rule, status: .TooLong } }
+    let .Some(text) = spell(language, costs.sentence(g, rule)) else { return Sample { rule, status: .Unspelled } }
+    let coverage = Coverage.new(language)
+    let accepted = (try coverage.add(language, text)).is_ok()
+    if !accepted { return Sample { rule, status: .Rejected, text } }
+    let covers = [id for id in 1..coverage.rules.len() if coverage.rules[id] > 0]
+    Sample { rule, status: if covers.contains(rule) { .Verified } else { .Diverted }, text, covers }
+}
+
+pub fn samples(machine: shuttle.Machine, covered: Coverage) -> Vec<Sample> {
+    let language = machine.language()
+    let costs = Costs.of(machine.grammar)
+    [sample(language, machine.grammar, costs, rule) for rule in 1..language.rules.len() if covered.rules[rule] == 0]
+}
+
+pub fn smallest_suite(samples: Vec<Sample>, covered: Coverage) -> Vec<u64> {
+    let hits = covered.rules.clone()
+    let chosen: Vec<u64> = []
+    loop {
+        let best: Option<(u64, std.Reverse<u64>)> = .None
+        let pick: u64 = 0
+        for i in 0..samples.len() {
+            if samples[i].status != .Verified { continue }
+            let gain = [rule for rule in samples[i].covers if hits[rule] == 0].len()
+            let score = (gain, std.Reverse.new(samples[i].text.len()))
+            let better = match best {
+                .Some(known) => score > known
+                .None => gain > 0
+            }
+            if better {
+                best = .Some(score)
+                pick = i
+            }
+        }
+        if best.is_none() || !(samples[pick].covers.any { rule => hits[rule] == 0 }) { break }
+        for rule in samples[pick].covers { hits[rule] += 1 }
+        chosen.push(pick)
+    }
+    for back in 1..=chosen.len() {
+        let covers = samples[chosen[chosen.len() - back]].covers
+        if covers.any({ rule => hits[rule] == 1 }) { continue }
+        for rule in covers { hits[rule] -= 1 }
+        chosen[chosen.len() - back] = samples.len()
+    }
+    [i for i in chosen if i < samples.len()]
+}

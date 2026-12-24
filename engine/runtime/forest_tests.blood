@@ -1,0 +1,130 @@
+namespace runtime
+
+const DOUBLE: str = "s: s s @join | \"x\" @leaf;"
+
+fn forest(grammar: str, source: str) -> Forest fails { grammar.Error, Error } { shuttle.general(grammar)?.forest(source)? }
+
+fn best(grammar: str, source: str, penalties: Vec<Penalty>, limit: u64) -> Vec<Reading> fails { grammar.Error, Error } {
+    let language = shuttle.general(grammar)?
+    language.forest(source)?.best(language, penalties, limit)?
+}
+
+test "An impossible sentence is refused at its first wrong token" {
+    let language = shuttle.general("%skip WS / +/; s: \"🍋\" \"=\" \"x\";")?
+    assert (try language.forest("🍋 x")) is .Err(error) && error.at == 5 && error.message() == "unexpected \"x\", expected \"=\""
+    assert (try language.forest("🍋=  ")) is .Err(end) && end.at == 7 && end.message().contains("end of input")
+}
+
+test "Empty completions wake items that begin to wait later" {
+    let grammar = "s: a a b; a: b | %empty; b: a | \"x\";"
+    for source in ["", "x", "xx", "xxx"] { assert (try shuttle.general(grammar)?.forest(source)).is_ok() }
+    assert (try shuttle.general(grammar)?.forest("xxxx")) is .Err(error) && error.at == 3
+}
+
+test "Long sentences are refused before any work" {
+    assert (try shuttle.general("s: \"x\"+;")?.forest("x".repeat(4097))) is .Err(error) && error.at == 4096
+}
+
+test "Readings share their words and record each split" {
+    let forest = forest(DOUBLE, "xxx")?
+    assert forest.nodes[0].families.len() == 2 && forest.nodes[0].span.last == 3
+    assert [node.start for node in forest.nodes if node.families.is_empty()].len() == 3
+}
+
+test "A cycle keeps a way back and a way out" {
+    let forest = forest("s: s @again | %empty @stop;", "")?
+    assert forest.nodes.len() == 1 && [family.children.clone() for family in forest.nodes[0].families] == [[], [0]]
+    assert forest.counts() == [.Infinite] && (try forest.derivation(0)).is_err()
+}
+
+test "Unfinished alternatives are dropped and offsets skip blanks" {
+    let forest = forest("%skip Space / +/; p: a \"🍐\" | b \"🍎\"; a: \"x\"; b: \"x\";", "  x 🍐  ")?
+    assert forest.nodes[0].start == 2 && forest.nodes[0].end == 8 && forest.nodes.len() == 5
+}
+
+test "Counts follow the Catalan numbers without building trees" {
+    let source = ""
+    for count in [1u64, 1, 2, 5, 14, 42, 132, 429, 1430, 4862] {
+        source.push("x")
+        assert forest(DOUBLE, source)?.counts()[0] == .Exactly(count)
+    }
+}
+
+test "Choices multiply, large counts are capped and stray cycles do not matter" {
+    assert forest("s: t t t; t: a | b; a: %empty; b: %empty;", "")?.counts()[0] == .Exactly(8)
+    assert forest("s:${" t".repeat(54)}; t: a | b; a: %empty; b: %empty;", "")?.counts()[0] == .Over(MAX_COUNT)
+    assert forest("s: a \"x\"; a: b | %empty; b: a;", "x")?.counts()[0] == .Infinite
+    assert forest("s: a \"x\" | \"y\"; a: a | %empty;", "y")?.counts()[0] == .Exactly(1)
+}
+
+test "Every reading of a sentence has its own number" {
+    let forest = forest(DOUBLE, "xxxxx")?
+    let seen: Vec<Tree> = []
+    for rank in 0..14 {
+        let tree = forest.derivation(rank)?
+        assert !seen.contains(tree) && tree.root() == 13
+        seen.push(tree)
+    }
+    assert (try forest.derivation(14)).is_err()
+}
+
+test "Each use of a shared empty node chooses for itself" {
+    let forest = forest("s: a a; a: x | y; x: %empty; y: %empty;", "")?
+    for rank in 0..4 {
+        let tree = forest.derivation(rank)?
+        let kids = tree.children(tree.root())
+        assert tree.nodes[kids[0]].rule == 2 + rank / 2 && tree.nodes[kids[1]].rule == 2 + rank % 2
+    }
+}
+
+test "A sentence with one reading gives the tree of the ordinary parser" {
+    let grammar = "%skip WS / +/; s: a (\"+\" a)* e; e: %empty; a: \"x\";"
+    let language = shuttle.compile(grammar)?
+    for source in [" x ", "x + x", "x+x+x   "] { assert forest(grammar, source)?.derivation(0)?.splice(language) == language.parse(source)? }
+}
+
+test "Costs apply to every use, also of a shared empty node" {
+    let grammar = "s: t t; t: a @one | b @two | c @three; a: %empty; b: %empty; c: %empty;"
+    let penalties: Vec<Penalty> = [Penalty { label: "one", cost: 9 }, Penalty { label: "two", cost: 2 }]
+    assert [reading.cost for reading in best(grammar, "", penalties, 12)?] == [0, 2, 2, 4, 9, 9, 11, 11, 18]
+}
+
+test "Cycles are read cheapest first" {
+    for cost in [0u64, 3] {
+        let readings = best("s: s @again | \"x\" @base;", "x", [Penalty { label: "again", cost }], 20)?
+        assert readings.len() == 20
+        for i in 0..20 { assert readings[i].cost == cost * i && readings[i].size == i + 2 }
+    }
+    let sizes = [reading.size for reading in best("s: s s @join | %empty @unit;", "", [], 10)?]
+    assert sizes == [1, 3, 5, 5, 7, 7, 7, 7, 7, 9]
+}
+
+test "A small limit ends quickly on a huge family" {
+    assert best("s:${" a".repeat(48)}; a: b | c; b: %empty; c: %empty;", "", [], 3)?.len() == 3
+}
+
+test "The five readings of the telescope sentence come in order of cost" {
+    provide { std.sys.Host } {
+        let language = shuttle.general(std.sys.Fs.read_text("examples/attachment.shuttle")?)?
+        let forest = language.forest(std.sys.Fs.read_text("examples/platform.txt")?)?
+        let readings = forest.best(language, [Penalty { label: "verbAttachment", cost: 10 }], 8)?
+        assert [reading.cost for reading in readings] == [0, 0, 10, 10, 20]
+        let all = [forest.derivation(rank)?.splice(language) for rank in 0..5]
+        for reading in readings { assert all.contains(reading.tree) }
+        assert readings[4].charges == [Charge { rule: 3, label: "verbAttachment", count: 2, cost: 10 }]
+        assert forest.forks(language).len() == 3
+    }
+}
+
+test "Costs must name labels of the grammar once and stay below a billion" {
+    let language = shuttle.general("s: %empty @nothing;")?
+    assert language.rule_costs([Penalty { label: "nothing", cost: 7 }])? == [0, 7]
+    let wrong: Vec<Vec<Penalty>> = [
+        [Penalty { label: "missing", cost: 0 }], [Penalty { label: "nothing", cost: 1_000_000_001 }]
+        [Penalty { label: "nothing", cost: 7 }, Penalty { label: "nothing", cost: 2 }]
+    ]
+    for penalties in wrong { assert (try language.rule_costs(penalties)).is_err() }
+    let forest = language.forest("")?
+    for limit in [0u64, 129] { assert (try forest.best(language, [], limit)).is_err() }
+    assert best("s: %empty;", "", [], 128)?.len() == 1
+}

@@ -1,0 +1,100 @@
+namespace study
+
+@derive(Copy, Eq, Ord)
+struct Cost {
+    tokens: u64 = 0
+    steps: u64 = 0
+    rule: u64 = 0
+    slot: u64 = 0
+}
+
+struct Costs {
+    inside: Vec<Option<Cost>>
+    outside: Vec<Option<Cost>>
+}
+
+fn improves(cost: Cost, known: Option<Cost>) -> bool {
+    match known {
+        .Some(best) => cost < best
+        .None => true
+    }
+}
+
+fn Costs.rule(costs: Costs, g: grammar.Grammar, rule: u64) -> Option<Cost> {
+    let total = Cost { steps: 1, rule }
+    for symbol in g.rules[rule].body {
+        let part = costs.inside[symbol]?
+        total.tokens += part.tokens
+        total.steps += part.steps
+    }
+    .Some(total)
+}
+
+fn Costs.of(g: grammar.Grammar) -> Costs {
+    let inside: Vec<Option<Cost>> = [if id < g.terminals { Option.Some(Cost { tokens: 1 }) } else { .None } for id in 0..g.symbols.len()]
+    let costs = Costs { inside, outside: Vec.filled(g.symbols.len(), .None) }
+    let changed = true
+    while changed {
+        changed = false
+        for rule in 1..g.rules.len() {
+            let cost = costs.rule(g, rule) ?? continue
+            if !improves(cost, costs.inside[g.rules[rule].head]) { continue }
+            costs.inside[g.rules[rule].head] = .Some(cost)
+            changed = true
+        }
+    }
+    costs.outside[g.start] = .Some(Cost {})
+    changed = true
+    while changed {
+        changed = false
+        for rule in 1..g.rules.len() {
+            let around = costs.outside[g.rules[rule].head] ?? continue
+            let total = costs.rule(g, rule) ?? continue
+            for slot in 0..g.rules[rule].body.len() {
+                let child = g.rules[rule].body[slot]
+                if child < g.terminals { continue }
+                let part = costs.inside[child] ?? continue
+                let cost = Cost {
+                    tokens: around.tokens + total.tokens - part.tokens, steps: around.steps + total.steps - part.steps, rule, slot
+                }
+                if !improves(cost, costs.outside[child]) { continue }
+                costs.outside[child] = .Some(cost)
+                changed = true
+            }
+        }
+    }
+    costs
+}
+
+fn Costs.spell(costs: Costs, g: grammar.Grammar, symbols: [u64]) -> Vec<u64> {
+    let tokens: Vec<u64> = []
+    let pending = symbols.to_vec()
+    pending.reverse()
+    while pending.try_pop() is .Some(symbol) {
+        if symbol < g.terminals {
+            tokens.push(symbol)
+            continue
+        }
+        let best = costs.inside[symbol] ?? continue
+        let body = g.rules[best.rule].body
+        for back in 1..=body.len() { pending.push(body[body.len() - back]) }
+    }
+    tokens
+}
+
+fn Costs.sentence(costs: Costs, g: grammar.Grammar, rule: u64) -> Vec<u64> {
+    let before: Vec<Vec<u64>> = []
+    let after = costs.spell(g, g.rules[rule].body)
+    let symbol = g.rules[rule].head
+    while symbol != g.start {
+        let step = costs.outside[symbol] ?? break
+        let body = g.rules[step.rule].body
+        before.push(costs.spell(g, body.view_of()[..step.slot]))
+        after.append_copy(costs.spell(g, body.view_of()[step.slot + 1..]))
+        symbol = g.rules[step.rule].head
+    }
+    let tokens: Vec<u64> = []
+    while before.try_pop() is .Some(part) { tokens.append_copy(part) }
+    tokens.append_copy(after)
+    tokens
+}

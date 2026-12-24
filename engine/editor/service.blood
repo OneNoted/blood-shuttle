@@ -1,0 +1,179 @@
+namespace editor
+
+const FEATURES: str = ",\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,\"foldingRangeProvider\":true,\"selectionRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},\"completionProvider\":{\"triggerCharacters\":[\"%\",\"@\",\":\",\"|\"]}"
+
+fn issues(buffer: runtime.Buffer) -> Vec<runtime.Issue> fails { runtime.Error } {
+    if buffer.document.error.is_some() { return buffer.syntax_issues()? }
+    let lines = runtime.Lines.of(buffer.document.source)
+    let found: Vec<runtime.Issue> = []
+    let index = Index.read(buffer.document.source) ?? return []
+    for binding in index.bindings {
+        if binding.is_defined() { continue }
+        let kind = binding.kind.name()
+        for site in binding.sites {
+            found.push(runtime.Issue {
+                range: lines.range(site.start, site.end)?, message: "Undefined $kind '${binding.name}'", code: "undefined-$kind"
+            })
+        }
+    }
+    if found.is_empty() {
+        let result = try {
+            let machine = shuttle.Machine.read(buffer.document.source)?
+            machine.check()?
+        }
+        if result is .Err(error) {
+            found.push(runtime.Issue { range: lines.char_range(error.at)?, message: error.message.clone(), code: "grammar" })
+        }
+    }
+    found
+}
+
+@derive(std.Json)
+struct Location {
+    uri: str
+    range: runtime.Range
+}
+
+@derive(std.Json)
+struct Symbol {
+    name: str
+    kind: u64
+    location: Location
+    @std.Json(rename: "containerName")
+    container: str = ""
+}
+
+fn symbols(uri: str, index: Index, lines: runtime.Lines) -> Vec<Symbol> fails { runtime.Error } {
+    let symbols: Vec<Symbol> = []
+    let tree = index.tree
+    for binding in index.bindings {
+        let kind: u64 = match binding.kind {
+            .Production => 12
+            .Mode => 3
+            .Fragment => 14
+            .Skip => 15
+            .Label => 6
+            .Token => 22
+            .Symbol | .Precedence | .Literal => continue
+        }
+        for site in binding.sites {
+            if site.role != .Definition { continue }
+            let container = ""
+            for id in tree.children(tree.root()) {
+                if binding.kind == .Label && tree.nodes[id].start < site.start && site.start < tree.nodes[id].end {
+                    container = tree.text(tree.children(id)[0]).to_owned()
+                }
+            }
+            symbols.push(Symbol {
+                name: binding.name.clone(), kind, container
+                location: Location { uri: uri.clone(), range: lines.range(site.start, site.end)? }
+            })
+        }
+    }
+    symbols.sort_by_key { symbol => (symbol.location.range.start.line, symbol.location.range.start.character) }
+    symbols
+}
+
+@derive(Copy, std.Json)
+struct ReferenceContext {
+    @std.Json(rename: "includeDeclaration")
+    declarations: bool = true
+}
+
+@derive(Copy, std.Json)
+struct References { context: ReferenceContext = ReferenceContext {} }
+
+@derive(std.Json)
+struct NewName {
+    @std.Json(rename: "newName")
+    name: str
+}
+
+@derive(Copy, std.Json)
+struct Indentation {
+    @std.Json(rename: "tabSize")
+    size: u64
+    @std.Json(rename: "insertSpaces")
+    spaces: bool
+}
+
+@derive(Copy, std.Json)
+struct Formatting { options: Indentation }
+
+@derive(std.Json)
+struct Prepared {
+    range: runtime.Range
+    placeholder: str
+}
+
+fn invalid(error: grammar.Error) -> runtime.Error { runtime.Error.invalid(error.at, error.message) }
+
+fn tidy_edits(source: str, lines: runtime.Lines, params: str) -> str fails { runtime.Error } {
+    let options = runtime.decode<Formatting>(params, "formatting options")?.options
+    if options.size == 0 || options.size > 16 { fail runtime.Error.invalid(0, "tab size outside 1..16") }
+    let tidied = tidy(source, if options.spaces { " ".repeat(options.size) } else { "\t" }) catch { grammar.Error { .. } => return "null" }
+    let edits: Vec<runtime.TextEdit> = []
+    if runtime.smallest_edit(0, source, tidied) is .Some(edit) {
+        edits.push(runtime.TextEdit { range: lines.range(edit.start, edit.end)?, text: edit.text })
+    }
+    std.json.encode(edits)
+}
+
+fn answer(server: runtime.Server, query: runtime.Query) -> str fails { runtime.Error } {
+    let buffer = server.buffers[query.buffer]
+    let source = buffer.document.source
+    let lines = runtime.Lines.of(source)
+    match query.method {
+        "textDocument/completion" => {
+            let at = lines.offset(runtime.decode<runtime.Cursor>(query.params, "position")?.position)?
+            return std.json.encode(hints(lines, at))
+        }
+        "textDocument/formatting" => return tidy_edits(source, lines, query.params)?
+        "textDocument/codeAction" | "textDocument/selectionRange" => return notation.LANGUAGE.answer(server, query, .None)?
+        _ => {}
+    }
+    let index = Index.read(source) ?? return "null"
+    match query.method {
+        "textDocument/semanticTokens/full" => return "{\"data\":${std.json.encode(index.colors()?)}}"
+        "textDocument/foldingRange" => return std.json.encode(index.folds()?)
+        "textDocument/documentSymbol" => return std.json.encode(symbols(buffer.uri, index, lines)?)
+        _ => {}
+    }
+    let at = lines.offset(runtime.decode<runtime.Cursor>(query.params, "position")?.position)?
+    let hit = index.at(at) ?? return "null"
+    let binding = index.bindings[hit.binding]
+    let range = lines.range(hit.site.start, hit.site.end)?
+    match query.method {
+        "textDocument/hover" => runtime.hover(index.describe(hit.binding), range)
+        "textDocument/definition" | "textDocument/references" => {
+            let references = query.method.ends_with("references")
+            let declarations = !references || runtime.decode<References>(query.params, "reference context")?.context.declarations
+            let wanted = [site for site in binding.sites if if site.role == .Use { references } else { declarations && (references || site.role == .Definition) }]
+            std.json.encode([Location { uri: buffer.uri.clone(), range: lines.range(site.start, site.end)? } for site in wanted])
+        }
+        "textDocument/prepareRename" => {
+            if !hit.site.editable || !binding.is_defined() { return "null" }
+            std.json.encode(Prepared { range, placeholder: binding.name.clone() })
+        }
+        "textDocument/rename" => {
+            if !hit.site.editable || !binding.is_defined() { return "null" }
+            let name = runtime.decode<NewName>(query.params, "newName")?.name
+            let edits = index.rename(hit.binding, name) catch { grammar.Error { at, message } => fail invalid(grammar.Error { at, message }) }
+            let changes = [runtime.TextEdit { range: lines.range(edit.start, edit.end)?, text: edit.text.clone() } for edit in edits]
+            runtime.workspace_edit(buffer, server.versioned, changes)
+        }
+        _ => fail runtime.Error.invalid(0, "unknown method ${query.method}")
+    }
+}
+
+pub fn respond(mut server: runtime.Server, body: str) -> Option<str> {
+    let features = "$FEATURES,\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":$TOKEN_TYPES,\"tokenModifiers\":[\"declaration\",\"definition\"]},\"full\":true}"
+    match server.accept(notation.LANGUAGE, body, features) {
+        .Nothing => .None
+        .Reply(text) => .Some(text)
+        .Changed(i) => .Some(server.buffers[i].publish(try { issues(server.buffers[i])? }))
+        .Query(query) => .Some(query.reply(try { answer(server, query)? }))
+    }
+}
+
+pub fn serve() -> u8 needs { std.sys.Stdio } { runtime.run_server { mut server, body => respond(mut server, body) } }
