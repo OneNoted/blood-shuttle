@@ -40,7 +40,7 @@ fn Tidy.gap(mut tidy: Tidy, text: str, comment: bool) {
 pub fn tidy(source: str, indent: str) -> str fails { grammar.Error } {
     let tree = grammar.parse(source)?
     for id in tree.children(tree.root()) {
-        if notation.Case.of(tree, id) is .Unknown(_) { fail grammar.Error.new(tree.nodes[id].start, "unknown directive '${tree.text(id)}'") }
+        if notation.Case.of(tree, id) is .Unknown(_) { fail grammar.unknown_directive(tree.nodes[id].start, tree.text(id)) }
     }
     let tidy = Tidy { indent: indent.clone(), newline: if source.contains("\r\n") { "\r\n" } else { "\n" } }
     for token in notation.LANGUAGE.scan(source) ?? [] {

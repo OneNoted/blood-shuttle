@@ -23,6 +23,7 @@ test "Malformed literals are reported at their opening delimiter" {
         assert refusal(source).at == 3 && refusal(source).message != ""
     }
     assert refusal("a: \"oops").message == "unterminated literal"
+    assert refusal("a: \"x\"; %parse lalr;").message == "unknown directive '%parse'" && refusal("a: \"x\"; %parse lalr;").at == 8
 }
 
 test "The chosen start is augmented and forward references resolve" {

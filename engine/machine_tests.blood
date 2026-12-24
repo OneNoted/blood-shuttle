@@ -182,3 +182,62 @@ test "Precedence groups random expressions like precedence climbing does" (seed:
         assert grouped(language, tree, tree.root()) == climber.read(1)
     }
 }
+
+fn damaged(mut rng: std.rand.Rng, source: str, pieces: [str]) -> str {
+    let text = source.clone()
+    for _ in 0..1 + rng.below(3) {
+        let start = text.floor_char_boundary(rng.below(text.len() + 1))
+        let end = std.num.max(start, text.floor_char_boundary(std.num.min(text.len(), start + rng.below(5))))
+        text = "${text[..start]}${pieces[rng.below(pieces.len())]}${text[end..]}"
+    }
+    text
+}
+
+test "Damaged grammars are refused with a place or do what they say" (seed: u64) {
+    let source = "%parser lalr;\n%fragment D /[0-9]/;\n%skip S / +/;\n%token N /{D}+/;\n%token Open \"{\" %push In;\n%mode In;\n%token Close \"}\" %pop;\ns: (N | Open Close)* @all | \"=\" %list1(e, \",\", trailing) @some;\n%left \"+\";\ne: e \"+\" e @add | N;\n"
+    let pieces = ["", "N", "s", " ", "\"", "/", "%", ";", ":", "|", "(", ")", "*", "?", "{2}", "@", "[", "é", "\n", "%empty", "#", "\\"]
+    let rng = std.rand.seeded(seed)
+    let valid: u64 = 0
+    for _ in 0..300 {
+        let text = damaged(mut rng, source, pieces)
+        let lines = runtime.Lines.of(text)
+        let _ = editor.hints(lines, text.floor_char_boundary(rng.below(text.len() + 1)))
+        if (try editor.Index.read(text)) is .Ok(index) {
+            let _ = index.colors()?
+            let _ = index.folds()?
+            if (try editor.tidy(text, "    ")) is .Ok(tidy) { assert editor.tidy(tidy, "    ")? == tidy }
+        }
+        match (try Machine.read(text)) {
+            .Err(error) => assert error.at <= text.len()
+            .Ok(machine) => {
+                valid += 1
+                let _ = study.witnesses(machine).report(machine)
+                let plain = Machine.read(grammar.expand(text)?)?
+                assert plain.table.cells() == machine.table.cells()
+            }
+        }
+    }
+    assert valid > 0
+}
+
+test "Damaged inputs give a tree or an error, and repairs are read again" (seed: u64) {
+    let language = shuttle.compile("%skip S /[ \\n]+/; %token T /[a-zé]+/; %token Open \"{\" %push In; %token Text /'[^']*'/; %mode In; %token N /[0-9]+/; %token Close \"}\" %pop;
+        s: %list(item, \",\") @list; item: T @name | Text @text | Open N Close @number;")?
+    let pieces = ["", "a", "é", "12", "{", "}", "'", ",", " ", "\n", "?", "{4}"]
+    let rng = std.rand.seeded(seed)
+    for _ in 0..300 {
+        let text = damaged(mut rng, "one, {23}, 'two é', {4}, five", pieces)
+        let prefix = text[..text.floor_char_boundary(rng.below(text.len() + 1))].clone()
+        if (try language.complete(prefix)) is .Ok(completion) {
+            for suggestion in completion.suggestions {
+                if suggestion.insert is .Some(insert) { assert (try language.complete("$prefix$insert")).is_ok() }
+            }
+        }
+        match (try language.repair(text, 2)) {
+            .Err(error) => assert error.at <= text.len()
+            .Ok(.Valid) => assert (try language.parse(text)).is_ok()
+            .Ok(.Found { source: .Some(repaired), .. }) => assert (try language.parse(repaired)).is_ok()
+            .Ok(_) => assert (try language.parse(text)).is_err()
+        }
+    }
+}
