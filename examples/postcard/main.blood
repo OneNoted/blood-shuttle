@@ -18,8 +18,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let arguments = try { cli.parse<Arguments>(std.os.args())? } catch { usage => return cli.report(usage) }
     let fields: Map<str, str> = Map.new()
     for field in arguments.fields {
-        let pair = field.split_once("=") ?? return complain("expected NAME=VALUE instead of '$field'", 2)
-        fields.insert(pair.before, pair.after)
+        let at = field.find("=") ?? 0
+        if at == 0 { return complain("expected NAME=VALUE instead of '$field'", 2) }
+        fields.insert(field[..at].clone(), field[at + 1..].clone())
     }
     let path = arguments.template
     let source = std.sys.Fs.read_text(path) catch {

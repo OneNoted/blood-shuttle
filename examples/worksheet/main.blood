@@ -29,7 +29,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         return complain("give a file or --expr EXPRESSION", 2)
     }
     let rows = evaluate(source) catch {
-        Error { at, message } => return complain(worksheet.syntax.diagnostic(path, source, at, message), 1)
+        Error { at, message } => return complain(worksheet.syntax.diagnostic(path, source, at, message), 2)
     }
     let output = if arguments.json { "${std.json.encode(rows)}\n" } else { table(rows) }
     std.sys.Stdio.write_out(output) catch { std.sys.IoError { kind, .. } => return complain("standard output: $kind", 1) }

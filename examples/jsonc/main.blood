@@ -99,8 +99,9 @@ fn Loaded.settle<T>(loaded: Loaded, move result: Result<T, Error>) -> T fails { 
 fn Command.output(command: Command) -> str needs { std.sys.Fs } fails { Fault } {
     match command {
         .Paths { file: path } => {
-            let file = load(path)?.file
-            std.text.join(["${std.json.encode(address.pointer.text())} ${file.kind(address.node)}\n" for address in file.addresses()], "")
+            let loaded = load(path)?
+            let addresses = loaded.settle(try { loaded.file.addresses()? })?
+            std.text.join(["${std.json.encode(address.pointer.text())} ${loaded.file.kind(address.node)}\n" for address in addresses], "")
         }
         .Get { file: path, pointer } => {
             let loaded = load(path)?
@@ -115,7 +116,7 @@ fn Command.output(command: Command) -> str needs { std.sys.Fs } fails { Fault } 
             loaded.settle(try {
                 let wanted = File.open(value)?.canonical()?
                 let values = loaded.file.canonical()?
-                let found = ["${std.json.encode(address.pointer.text())}\n" for address in loaded.file.addresses() if values[address.node] == wanted[wanted.len() - 1]]
+                let found = ["${std.json.encode(address.pointer.text())}\n" for address in loaded.file.addresses()? if values[address.node] == wanted[wanted.len() - 1]]
                 std.text.join(found, "")
             })?
         }
@@ -157,9 +158,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         std.sys.Stdio.write_out(command.output()?)?
         0
     } catch {
-        Fault.Refused(report) => complain(report, 1)
-        Fault.Io(message) => complain(message, 2)
-        std.sys.IoError { kind, .. } => complain("standard output: $kind", 2)
+        Fault.Refused(report) => complain(report, 2)
+        Fault.Io(message) => complain(message, 1)
+        std.sys.IoError { kind, .. } => complain("standard output: $kind", 1)
     }
 }
 

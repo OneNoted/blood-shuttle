@@ -95,9 +95,11 @@ test "Every address of a migrated board leads to its value" {
         ] {
             assert file.text(file.at(Pointer.parse(pointer)?)?) == expected
         }
-        for address in file.addresses() { assert file.at(Pointer.parse(address.pointer.text())?)? == address.node }
-        let names = [address.pointer.text() for address in File.open("{\"\":{\"/~\":[1,null]}}")?.addresses()]
+        for address in file.addresses()? { assert file.at(Pointer.parse(address.pointer.text())?)? == address.node }
+        let names = [address.pointer.text() for address in File.open("{\"\":{\"/~\":[1,null]}}")?.addresses()?]
         assert names == ["", "/", "//~1~0", "//~1~0/0", "//~1~0/1"]
+        assert File.open("${"[".repeat(257)}${"]".repeat(257)}")?.addresses()?.len() == 257
+        assert (try File.open("${"[".repeat(258)}${"]".repeat(258)}")?.addresses()) is .Err(error) && error.at == 256
     }
 }
 

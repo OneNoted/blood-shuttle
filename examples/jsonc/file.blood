@@ -167,11 +167,14 @@ pub struct Address {
     pub node: u64
 }
 
-pub fn File.addresses(file: File) -> Vec<Address> {
+pub fn File.addresses(file: File) -> Vec<Address> fails { Error } {
     let found: Vec<Address> = []
     let pending: Vec<Address> = [Address { pointer: Pointer {}, node: file.root() }]
     while pending.try_pop() is .Some(address) {
         let items = file.items(address.node)
+        if !items.is_empty() && address.pointer.parts.len() == MAX_PARTS {
+            fail Error.new(file.start(address.node), "values nest deeper than the $MAX_PARTS names a pointer can have")
+        }
         for back in 1..=items.len() {
             let i = items.len() - back
             let part = file.keys.lookup(items[i]) ?? "$i"
