@@ -1,0 +1,200 @@
+namespace shuttle
+
+priv const VERSION: str = "shuttle 0.30.0"
+
+pub enum Fault {
+    Usage(str)
+    Refused(str)
+    Untidy(str)
+}
+
+pub struct Source {
+    pub path: str
+    pub text: str
+}
+
+pub fn Source.read(path: str) -> Source needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    if path != "-" {
+        let text = std.sys.Fs.read_text(path) catch {
+            std.Malformed { .. } => fail .Usage("$path is not UTF-8 text")
+            _ => ?
+        }
+        return Source { path: path.clone(), text }
+    }
+    let bytes = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+    Source { path: "<stdin>", text: bytes.to_str() ?? fail .Usage("standard input is not UTF-8 text") }
+}
+
+fn Source.of(input: Input) -> Source needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    match (input.input, input.text) {
+        (.Some(path), .None) => Source.read(path)?
+        (.None, .Some(text)) => Source { path: "<text>", text: text.clone() }
+        (.Some(_), .Some(_)) => fail .Usage("give a file or --text, not both")
+        (.None, .None) => fail .Usage("give a file, - for standard input, or --text")
+    }
+}
+
+fn Source.refuse(source: Source, error: grammar.Error) -> Fault {
+    .Refused(error.report(source.path, source.text))
+}
+
+fn Source.reject(source: Source, error: runtime.Error) -> Fault {
+    .Refused(error.report(source.path, source.text))
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
+
+pub fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse_versioned<Command>("shuttle", VERSION, words)? } catch { usage => return cli.report(usage) }
+    try {
+        match command {
+            .Serve { grammar, style } => serve_language(grammar, style)?
+            _ => {
+                std.sys.Stdio.write_out(command.output()?)?
+                0
+            }
+        }
+    } catch {
+        Fault.Usage(text) => complain("shuttle: $text", 2)
+        Fault.Refused(report) => complain(report, 2)
+        Fault.Untidy(path) => complain("$path needs formatting", 1)
+        std.sys.IoError { path, kind } => complain("shuttle: ${if path == "" { "standard output" } else { path }}: $kind", 1)
+    }
+}
+
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}
+
+fn Source.style(path: str, language: runtime.Language) -> runtime.Style needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(path)?
+    let style = std.json.decode<runtime.Style>(source.text) catch {
+        std.json.Bad { at, .. } => fail source.refuse(grammar.Error.new(at, "expected a layout style"))
+    }
+    if (try style.check(language)) is .Err(error) { fail .Usage("$path: ${error.message()}") }
+    style
+}
+
+fn serve_language(path: Option<str>, style: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let .Some(name) = path else { return editor.serve() }
+    let language = load(name)?
+    let rules: Option<runtime.Style> = if style is .Some(file) { .Some(Source.style(file, language)?) } else { .None }
+    language.serve(rules)
+}
+
+fn Command.output(command: Command) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    match command {
+        .Emit { emission } => emission.output()?
+        .Parse { input, show } => {
+            let language = load(input.grammar)?
+            let source = Source.of(input)?
+            source.tree(language, show)?
+        }
+        .Tokens { input, show } => {
+            let lexer = load_lexer(input.grammar)?
+            let source = Source.of(input)?
+            source.tokens(lexer, show)?
+        }
+        .Complete { input } => {
+            let language = load(input.grammar)?
+            Source.of(input)?.completion(language)?
+        }
+        .Repair { input, edits } => {
+            let language = load(input.grammar)?
+            Source.of(input)?.repaired(language, edits)?
+        }
+        .Select { grammar: path, input, path: steps, replace } => {
+            let language = load(path)?
+            Source.read(input)?.selected(language, steps, replace)?
+        }
+        .Layout { grammar: path, input, style, check } => {
+            let language = load(path)?
+            let rules = Source.style(style, language)?
+            let source = Source.read(input)?
+            let formatted = source.allow(try { language.format(source.text, rules)? })?
+            if !check { return formatted.source }
+            if !formatted.edits.is_empty() { fail .Untidy(input.clone()) }
+            ""
+        }
+        .Readings { input, limit, costs, rank } => {
+            if limit < 1 || limit > 128 { fail .Usage("--limit takes 1 through 128") }
+            let language = load_general(input.grammar)?
+            let penalties: Vec<runtime.Penalty> = if costs is .Some(file) {
+                std.json.decode<Vec<runtime.Penalty>>(Source.read(file)?.text) ?? fail .Usage("$file: expected a list of {\"label\", \"cost\"}")
+            } else { [] }
+            Source.of(input)?.readings(language, limit, penalties, rank)?
+        }
+        .Ambiguity { input } => {
+            let language = load_general(input.grammar)?
+            Source.of(input)?.ambiguity(language)?
+        }
+        .Coverage { grammar: path, inputs } => {
+            let language = load(path)?
+            if inputs.is_empty() { fail .Usage("give at least one file to cover") }
+            covered(language, inputs)?.report(language)
+        }
+        .Samples { grammar: path, inputs, suite } => {
+            sample_text(load_machine(path)?, covered(load(path)?, inputs)?, suite)
+        }
+        .Check { grammar: path } => Source.read(path)?.summary()?
+        .States { grammar: path } => {
+            let machine = load_machine(path)?
+            machine.table.report(machine.grammar, machine.automaton)
+        }
+        .Conflicts { grammar: path } => {
+            let machine = load_machine(path)?
+            study.witnesses(machine).report(machine)
+        }
+        .Compare { grammar: path } => {
+            let source = Source.read(path)?
+            source.accept(try { study.compare(grammar.Spec.read(source.text)?)? })?
+        }
+        .Sets { grammar: path } => {
+            let source = Source.read(path)?
+            source.accept(try { lr.set_report(grammar.Grammar.read(source.text)?)? })?
+        }
+        .Scanner { grammar: path } => load_lexer(path)?.report()
+        .DiffLexer { grammar: path, other } => {
+            let left = load_lexer(path)?
+            let right = load_lexer(other)?
+            compared(left, right, path, other)?
+        }
+        .Format { grammar: path } => {
+            let source = Source.read(path)?
+            source.accept(try { editor.tidy(source.text, "    ")? })?
+        }
+        .Expand { grammar: path } => {
+            let source = Source.read(path)?
+            source.accept(try { grammar.expand(source.text)? })?
+        }
+        .Rename { grammar: path, kind, old, new } => {
+            {
+            let source = Source.read(path)?
+            source.accept(try { editor.rename(source.text, kind, old, new)? })?
+        }
+        }
+        .Serve { .. } => ""
+    }
+}
+
+fn load(path: str) -> runtime.Language needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(path)?
+    source.accept(try { compile(source.text)? })?
+}
+
+fn load_general(path: str) -> runtime.Language needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(path)?
+    source.accept(try { general(source.text)? })?
+}
+
+fn load_machine(path: str) -> Machine needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(path)?
+    source.accept(try { Machine.read(source.text)? })?
+}
+
+fn load_lexer(path: str) -> lexer.Lexer needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(path)?
+    source.accept(try { lexer.Lexer.read(source.text)? })?
+}

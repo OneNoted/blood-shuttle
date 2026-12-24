@@ -1,7 +1,7 @@
 Package {
     name: "shuttle"
-    version: "0.29.0"
-    src: "src"
+    version: "0.30.0"
+    src: "cli"
     entry: "shuttle.main"
-    ffi: Ffi { symbols: ["forest", "verify", "layout", "parse", "predict", "scan"] }
+    deps: [Dep { name: "shuttle-engine", source: .Path { path: "engine" } }]
 }

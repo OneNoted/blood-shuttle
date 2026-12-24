@@ -1,0 +1,90 @@
+namespace shuttle
+
+struct Outcome {
+    code: u8
+    out: str
+    err: str
+}
+
+const LIST: str = "%skip S /[ \\n]+/; %token N /[0-9]+/; list: \"[\" %list(N, \",\") \"]\" @list;"
+const DOUBLE: str = "s: s s @join | \"x\" @leaf;"
+
+fn shuttle(line: str) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed, std.sys.IoError } {
+    std.sys.write_text("list.shuttle", LIST)?
+    std.sys.write_text("double.shuttle", DOUBLE)?
+    std.sys.write_text("good.txt", "[1, 23]")?
+    std.sys.write_text("bad.txt", "[1 23]")?
+    std.sys.write_text("style.json", "{\"groups\":[{\"label\":\"list\",\"open\":0,\"separator\":\",\"}],\"left\":[\",\",\"]\"],\"right\":[\"[\"]}")?
+    std.sys.Stdio.CaptureControl.clear_stdout()
+    std.sys.Stdio.CaptureControl.clear_stderr()
+    let code = run(line.split(" "))
+    Outcome { code, out: std.sys.Stdio.CaptureControl.stdout_text()?, err: std.sys.Stdio.CaptureControl.stderr_text()? }
+}
+
+test "Good input prints to standard output and exits with 0" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for (line, expected) in [
+            ("check list.shuttle", "5 declarations"), ("parse list.shuttle good.txt", "list @list  0..7\n")
+            ("parse list.shuttle --text [] --show json", "{\"root\":2,"), ("tokens list.shuttle good.txt", "1..2 N \"1\"\n")
+            ("tokens list.shuttle good.txt --show all", "3..4 S \" \"\n"), ("tokens list.shuttle good.txt --show trace", "states 0 ")
+            ("complete list.shuttle --text [1", "\"]\" \"]\"\n"), ("select list.shuttle good.txt /list/N", "good.txt:1:5: \"23\"\n")
+            ("select list.shuttle good.txt N[3] --replace 4", "[1, 4]"), ("layout list.shuttle good.txt style.json", "[1, 23]\n")
+            ("readings double.shuttle --text xxx --limit 2", "cost 0, 8 nodes"), ("readings double.shuttle --text xxx --rank 1", "s @join  0..3\n")
+            ("ambiguity double.shuttle --text xxx", "2 readings\n0..3 s \"xxx\"\n"), ("coverage list.shuttle good.txt", "tokens  5 of 5\n")
+            ("samples list.shuttle good.txt", "$$list2 : %empty @empty\n  \"[]\"\n"), ("samples list.shuttle --suite", "\"[0,0]\"")
+            ("states list.shuttle", "0 conflicts"), ("conflicts double.shuttle", "reached by \"xxx\""), ("compare double.shuttle", "1 shift/reduce")
+            ("sets list.shuttle", "  first  \"[\"\n"), ("scanner list.shuttle", "token 4 S (skipped) \" \"\n"), ("diff-lexer list.shuttle list.shuttle", "the same way")
+            ("format double.shuttle", "s: s s @join\n    | \"x\" @leaf;\n"), ("expand list.shuttle", "%parser slr;\n"), ("rename double.shuttle label leaf word", "@word")
+            ("emit list.shuttle --name lists", "namespace lists\n"), ("emit double.shuttle --with forest --form program", "fn main()")
+        ] {
+            let outcome = shuttle(line)?
+            assert outcome.code == 0 && outcome.err == "" && outcome.out.contains(expected)
+        }
+    }
+}
+
+test "Broken input is shown with its place and exits with 2" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let outcome = shuttle("parse list.shuttle bad.txt")?
+        assert outcome.code == 2 && outcome.out == ""
+        assert outcome.err == "bad.txt:1:4: unexpected N \"23\", expected \",\", \"]\"\n  [1 23]\n     ^\n"
+        std.sys.write_text("odd.shuttle", "s: t;")?
+        assert shuttle("check odd.shuttle")?.err.starts_with("odd.shuttle:1:4: undefined symbol 't'\n")
+        assert shuttle("check double.shuttle")?.err.contains("shift/reduce conflict")
+    }
+}
+
+test "A repair prints the fixed text and says what it changed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let outcome = shuttle("repair list.shuttle bad.txt")?
+        assert outcome.code == 0 && outcome.out == "[1, 23]" && outcome.err == "bad.txt:1:3: insert \",\"\n"
+        assert shuttle("repair list.shuttle --text [[[[[[")?.code == 2
+    }
+}
+
+test "Wrong commands and missing files are explained" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for (line, code, expected) in [
+            ("parse list.shuttle", 2u8, "give a file, - for standard input, or --text"), ("parse list.shuttle good.txt -t x", 2, "not both")
+            ("check none.shuttle", 1, "none.shuttle"), ("nope", 2, "nope"), ("check", 2, "GRAMMAR"), ("coverage list.shuttle", 2, "at least one file")
+            ("layout list.shuttle good.txt list.shuttle", 2, "expected a layout style"), ("emit list.shuttle --name 9", 2, "lower-case names")
+            ("layout list.shuttle good.txt style.json --check", 1, "good.txt needs formatting"), ("readings list.shuttle good.txt -l 0", 2, "1 through 128")
+        ] {
+            let outcome = shuttle(line)?
+            assert outcome.code == code && outcome.out == "" && outcome.err.contains(expected)
+        }
+    }
+}
+
+test "Every example grammar and input of the repository works" {
+    provide { std.sys.Host } {
+        for (grammar, input) in [
+            ("pulse", "dawn.pulse"), ("json", "manifest.json"), ("ferry", "strait.ferry"), ("postcard", "greeting.card"), ("worksheet", "crossing.sheet")
+            ("jsonc", "board.jsonc"), ("jsonc", "night.jsonc"), ("observations", "estuary.obs"), ("shuttle", "shuttle.shuttle")
+        ] {
+            let language = compile(std.sys.Fs.read_text("examples/$grammar.shuttle")?)?
+            let source = std.sys.Fs.read_text("examples/$input")?
+            assert (try language.parse(source)).is_ok()
+        }
+    }
+}

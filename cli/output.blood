@@ -1,0 +1,176 @@
+namespace shuttle
+
+fn Source.accept<T>(source: Source, move result: Result<T, grammar.Error>) -> T fails { Fault } {
+    match move result {
+        .Ok(value) => value
+        .Err(error) => fail source.refuse(error)
+    }
+}
+
+fn Source.allow<T>(source: Source, move result: Result<T, runtime.Error>) -> T fails { Fault } {
+    match move result {
+        .Ok(value) => value
+        .Err(error) => fail source.reject(error)
+    }
+}
+
+fn Source.summary(source: Source) -> str fails { Fault } {
+    source.accept(try {
+        let spec = grammar.Spec.read(source.text)?
+        if spec.is_scanner() { "${lexer.Lexer.of(spec)?.summary()}\n" } else {
+            let machine = Machine.of(spec)?
+            machine.check()?
+            "${machine.summary()}\n"
+        }
+    })?
+}
+
+fn Source.tree(source: Source, language: runtime.Language, show: TreeFormat) -> str fails { Fault } {
+    let tree = source.allow(try { language.parse(source.text)? })?
+    match show {
+        .Outline => tree.outline(language)
+        .Json => "${tree.to_json(language)}\n"
+        .Quiet => ""
+    }
+}
+
+fn Source.tokens(source: Source, lexer: lexer.Lexer, show: TokenFormat) -> str fails { Fault } {
+    let language = lexer.language()
+    if show is .Trace { return source.allow(try { lexer.trace(source.text)? })? }
+    let tokens = source.allow(try { language.scan(source.text)? })?
+    let out = ""
+    for token in tokens {
+        if show is .Visible && !language.is_visible(token.symbol) { continue }
+        let text = std.json.encode(source.text[token.start..token.end])
+        out.push("${token.start}..${token.end} ${language.symbols[token.symbol]} $text\n")
+    }
+    out
+}
+
+fn Source.completion(source: Source, language: runtime.Language) -> str fails { Fault } {
+    let completion = source.allow(try { language.complete(source.text)? })?
+    let out = if completion.may_end { "end of input\n" } else { "" }
+    for suggestion in completion.suggestions {
+        let insert = if suggestion.insert is .Some(text) { " ${std.json.encode(text)}" } else { "" }
+        out.push("${suggestion.name}$insert\n")
+    }
+    out
+}
+
+fn Source.repaired(source: Source, language: runtime.Language, edits: u64) -> str needs { std.sys.Stdio } fails { Fault } {
+    let repair = source.allow(try { language.repair(source.text, edits)? })?
+    match repair {
+        .Valid => source.text.clone()
+        .NotFound { fault, limited } => {
+            let why = if limited { "the search for a repair ran out of budget" } else { "no repair within $edits token edits" }
+            fail .Refused("${fault.report(source.path, source.text)}\n$why")
+        }
+        .Found { fault, changes, source: repaired } => {
+            for change in changes {
+                let action = match (change.remove, change.insert) {
+                    (.Some(old), .Some(new)) => "replace $old with $new"
+                    (.Some(old), .None) => "remove $old"
+                    (.None, .Some(new)) => "insert $new"
+                    (.None, .None) => continue
+                }
+                let place = runtime.Position.of(source.text, change.start)
+                std.sys.Stdio.eprintln("${source.path}:${place.line}:${place.column}: $action")
+            }
+            repaired.clone() ?? fail source.reject(fault)
+        }
+    }
+}
+
+fn Source.selected(source: Source, language: runtime.Language, path: str, replace: Option<str>) -> str fails { Fault } {
+    let selector = Source { path: "<path>", text: path.clone() }.allow(try { runtime.Selector.parse(path)? })?
+    let syntax = source.allow(try { language.syntax(source.text)? })?
+    let nodes = source.allow(try { syntax.select(language, selector)? })?
+    if replace is .Some(text) {
+        let replacements = [syntax.replace(node, text) for node in nodes]
+        return source.allow(try { syntax.rewrite(language, replacements)?.tree.source.clone() })?
+    }
+    let out = ""
+    for id in nodes {
+        let node = syntax.tree.nodes[id]
+        let place = runtime.Position.of(source.text, node.start)
+        out.push("${source.path}:${place.line}:${place.column}: ${std.json.encode(syntax.tree.text(id))}\n")
+    }
+    out
+}
+
+fn Source.readings(source: Source, language: runtime.Language, limit: u64, penalties: Vec<runtime.Penalty>, rank: Option<u64>) -> str fails { Fault } {
+    let forest = source.allow(try { language.forest(source.text)? })?
+    if rank is .Some(wanted) { return source.allow(try { forest.derivation(wanted)?.splice(language).outline(language) })? }
+    let out = ""
+    for reading in source.allow(try { forest.best(language, penalties, limit)? })? {
+        let charges = [" ${charge.count} x @${charge.label}" for charge in reading.charges]
+        out.push("cost ${reading.cost}, ${reading.size} nodes${std.text.join(charges, ",")}\n${reading.tree.outline(language)}\n")
+    }
+    out
+}
+
+fn Source.ambiguity(source: Source, language: runtime.Language) -> str fails { Fault } {
+    let forest = source.allow(try { language.forest(source.text)? })?
+    let out = match forest.counts()[0] {
+        .Exactly(1) => "1 reading\n"
+        .Exactly(count) => "$count readings\n"
+        .Over(count) => "more than $count readings\n"
+        .Infinite => "infinitely many readings\n"
+    }
+    for fork in forest.forks(language) {
+        out.push("${fork.start}..${fork.end} ${fork.symbol} ${std.json.encode(source.text[fork.start..fork.end])}\n")
+        for alternative in fork.alternatives { out.push("  $alternative\n") }
+    }
+    out
+}
+
+fn covered(language: runtime.Language, paths: Vec<str>) -> study.Coverage needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let coverage = study.Coverage.new(language)
+    for path in paths {
+        let source = Source.read(path)?
+        source.allow(try { coverage.add(language, source.text)? })?
+    }
+    coverage
+}
+
+fn sample_text(machine: Machine, coverage: study.Coverage, suite: bool) -> str {
+    let samples = study.samples(machine, coverage)
+    let out = ""
+    if suite {
+        for i in study.smallest_suite(samples, coverage) { out.push("${std.json.encode(samples[i].text)}\n") }
+        return out
+    }
+    for sample in samples {
+        let rule = lr.rule_text(machine.grammar, sample.rule, .None)
+        let result = if sample.status == .Verified { std.json.encode(sample.text) } else { "${sample.status.name()} ${std.json.encode(sample.text)}" }
+        out.push("$rule\n  $result\n")
+    }
+    out
+}
+
+fn compared(left: lexer.Lexer, right: lexer.Lexer, first: str, second: str) -> str fails { Fault } {
+    let difference = left.compare(right) catch { grammar.Error { message, .. } => fail .Usage(message) }
+    match difference {
+        .Same => "the scanners split every text the same way\n"
+        .MissingMode(mode) => "only one scanner has the mode $mode\n"
+        .Different { mode, input, left: a, right: b } => {
+            "in mode $mode, ${std.json.encode(input)} is\n  ${outcome_text(a)} in $first\n  ${outcome_text(b)} in $second\n"
+        }
+    }
+}
+
+fn outcome_text(outcome: Option<lexer.Outcome>) -> str {
+    let .Some(found) = outcome else { return "no token" }
+    "${found.token}${if found.skipped { " (skipped)" } else { "" }}${if found.turn == "stay" { "" } else { ", ${found.turn}" }}"
+}
+
+fn Emission.output(emission: Emission) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Fault } {
+    let source = Source.read(emission.grammar)?
+    let style: Option<runtime.Style> = .None
+    if emission.style is .Some(path) { style = .Some(Source.style(path, source.accept(try { compile(source.text)? })?)?) }
+    let features = emission.with.clone()
+    if emission.form == .Server { features.push(.Server) }
+    if style.is_some() { features.push(.Format) }
+    let options = emit.Options { name: emission.name.clone(), runtime: emission.runtime.clone(), form: emission.form, features, style }
+    source.accept(try { emit.parser(source.text, options)? })?
+}

@@ -1,0 +1,174 @@
+namespace shuttle
+
+@derive(cli.Command)
+pub struct Input {
+    @cli.Command(positional: true, help: "Grammar file")
+    grammar: str
+    @cli.Command(positional: true, help: "File to read, or - for standard input")
+    input: Option<str>
+    @cli.Command(short: "t", allow_hyphen_values: true, help: "Read this text instead of a file")
+    text: Option<str>
+}
+
+@derive(Copy, cli.Value)
+pub enum TreeFormat { Outline, Json, Quiet }
+
+@derive(Copy, cli.Value)
+pub enum TokenFormat { Visible, All, Trace }
+
+@derive(cli.Command)
+pub struct Emission {
+    @cli.Command(positional: true, help: "Grammar file")
+    grammar: str
+    @cli.Command(short: "n", value_name: "NAME", default: "parser", help: "Namespace of the parser")
+    name: emit.Namespace
+    @cli.Command(short: "f", default: "library", help: "What to add besides the parser")
+    form: emit.Form
+    @cli.Command(short: "w", delimiter: ",", help: "Extra features")
+    with: Vec<emit.Feature>
+    @cli.Command(value_name: "JSON", help: "Formatting style to build in")
+    style: Option<str>
+    @cli.Command(value_name: "NAME", help: "Use the runtime in this namespace instead of including one")
+    runtime: Option<emit.Namespace>
+}
+
+@derive(cli.Command)
+pub enum Command {
+    @cli.Command(help: "Check a grammar and count its states")
+    Check {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Write a standalone Blood parser to standard output")
+    Emit { emission: Emission }
+    @cli.Command(help: "Parse a file and print its syntax tree")
+    Parse {
+        input: Input
+        @cli.Command(short: "s", default: "outline", help: "How to print the tree")
+        show: TreeFormat
+    }
+    @cli.Command(help: "Split a file into tokens")
+    Tokens {
+        input: Input
+        @cli.Command(short: "s", default: "visible", help: "Which tokens to print")
+        show: TokenFormat
+    }
+    @cli.Command(help: "List what can follow the end of a file")
+    Complete { input: Input }
+    @cli.Command(help: "Fix a syntax error with a few token edits")
+    Repair {
+        input: Input
+        @cli.Command(default: "3", help: "Most tokens to change, up to 4")
+        edits: u64
+    }
+    @cli.Command(help: "Find tree nodes by path, such as @entry/@number")
+    Select {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "File to read")
+        input: str
+        @cli.Command(positional: true, help: "Steps separated by / or //")
+        path: str
+        @cli.Command(value_name: "TEXT", allow_hyphen_values: true, help: "Print the file with every match replaced")
+        replace: Option<str>
+    }
+    @cli.Command(help: "Format a file with a style for its grammar")
+    Layout {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "File to format")
+        input: str
+        @cli.Command(positional: true, help: "Style as JSON")
+        style: str
+        @cli.Command(help: "Print nothing and fail if the file would change")
+        check: bool
+    }
+    @cli.Command(help: "List the readings of an ambiguous sentence, cheapest first")
+    Readings {
+        input: Input
+        @cli.Command(short: "l", default: "5", help: "Most readings to print, up to 128")
+        limit: u64
+        @cli.Command(value_name: "JSON", help: "Costs for labels, as [{\"label\", \"cost\"}]")
+        costs: Option<str>
+        @cli.Command(help: "Print this reading instead, counted from 0 in grammar order")
+        rank: Option<u64>
+    }
+    @cli.Command(help: "Count the readings of a sentence and show where they part")
+    Ambiguity { input: Input }
+    @cli.Command(help: "Show which rules and states a set of files uses")
+    Coverage {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "Files to read")
+        inputs: Vec<str>
+    }
+    @cli.Command(help: "Write a shortest example for every rule the files do not use")
+    Samples {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "Files that are already covered")
+        inputs: Vec<str>
+        @cli.Command(help: "Print only a small set that covers the same rules")
+        suite: bool
+    }
+    @cli.Command(help: "Print LR states with their items and actions")
+    States {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Explain each conflict with an input that reaches it")
+    Conflicts {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Compare SLR, LALR and LR(1) for a grammar")
+    Compare {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Print nullable, FIRST and FOLLOW for every rule")
+    Sets {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Print scanner states, tokens and samples")
+    Scanner {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Find a text that two scanners split differently")
+    DiffLexer {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "Grammar to compare with")
+        other: str
+    }
+    @cli.Command(help: "Format a grammar file")
+    Format {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Rewrite groups, lists and repeats as plain rules")
+    Expand {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+    }
+    @cli.Command(help: "Rename a token, rule, mode, fragment or label")
+    Rename {
+        @cli.Command(positional: true, help: "Grammar file")
+        grammar: str
+        @cli.Command(positional: true, help: "What the name is, or symbol for any token or rule")
+        kind: editor.Kind
+        @cli.Command(positional: true, help: "Name to change")
+        old: str
+        @cli.Command(positional: true, help: "New name")
+        new: str
+    }
+    @cli.Command(help: "Speak the Language Server Protocol for files of a grammar, or for grammars")
+    Serve {
+        @cli.Command(positional: true, help: "Grammar of the files (default: serve grammars themselves)")
+        grammar: Option<str>
+        @cli.Command(value_name: "JSON", help: "Formatting style")
+        style: Option<str>
+    }
+}
