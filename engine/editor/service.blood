@@ -1,5 +1,9 @@
 namespace editor
 
+const OFFERED: [runtime.Method; 12] = [
+    .Completion, .Hover, .Definition, .References, .DocumentSymbol, .PrepareRename, .Rename, .Formatting, .FoldingRange, .SelectionRange
+    .SemanticTokens, .CodeAction
+]
 const FEATURES: str = ",\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,\"foldingRangeProvider\":true,\"selectionRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]},\"completionProvider\":{\"triggerCharacters\":[\"%\",\"@\",\":\",\"|\"]}"
 
 fn issues(buffer: runtime.Buffer) -> Vec<runtime.Issue> fails { runtime.Error } {
@@ -124,19 +128,19 @@ fn answer(server: runtime.Server, query: runtime.Query) -> str fails { runtime.E
     let source = buffer.document.source
     let lines = runtime.Lines.of(source)
     match query.method {
-        "textDocument/completion" => {
+        .Completion => {
             let at = lines.offset(runtime.decode<runtime.Cursor>(query.params, "position")?.position)?
             return std.json.encode(hints(lines, at))
         }
-        "textDocument/formatting" => return tidy_edits(source, lines, query.params)?
-        "textDocument/codeAction" | "textDocument/selectionRange" => return notation.LANGUAGE.answer(server, query, .None)?
+        .Formatting => return tidy_edits(source, lines, query.params)?
+        .CodeAction | .SelectionRange => return notation.LANGUAGE.answer(server, query, .None)?
         _ => {}
     }
     let index = Index.read(source) ?? return "null"
     match query.method {
-        "textDocument/semanticTokens/full" => return "{\"data\":${std.json.encode(index.colors()?)}}"
-        "textDocument/foldingRange" => return std.json.encode(index.folds()?)
-        "textDocument/documentSymbol" => return std.json.encode(symbols(buffer.uri, index, lines)?)
+        .SemanticTokens => return "{\"data\":${std.json.encode(index.colors()?)}}"
+        .FoldingRange => return std.json.encode(index.folds()?)
+        .DocumentSymbol => return std.json.encode(symbols(buffer.uri, index, lines)?)
         _ => {}
     }
     let at = lines.offset(runtime.decode<runtime.Cursor>(query.params, "position")?.position)?
@@ -144,31 +148,31 @@ fn answer(server: runtime.Server, query: runtime.Query) -> str fails { runtime.E
     let binding = index.bindings[hit.binding]
     let range = lines.range(hit.site.start, hit.site.end)?
     match query.method {
-        "textDocument/hover" => runtime.hover(index.describe(hit.binding), range)
-        "textDocument/definition" | "textDocument/references" => {
-            let references = query.method.ends_with("references")
+        .Hover => runtime.hover(index.describe(hit.binding), range)
+        .Definition | .References => {
+            let references = query.method == .References
             let declarations = !references || runtime.decode<References>(query.params, "reference context")?.context.declarations
             let wanted = [site for site in binding.sites if if site.role == .Use { references } else { declarations && (references || site.role == .Definition) }]
             std.json.encode([Location { uri: buffer.uri.clone(), range: lines.range(site.start, site.end)? } for site in wanted])
         }
-        "textDocument/prepareRename" => {
+        .PrepareRename => {
             if !hit.site.editable || !binding.is_defined() { return "null" }
             std.json.encode(Prepared { range, placeholder: binding.name.clone() })
         }
-        "textDocument/rename" => {
+        .Rename => {
             if !hit.site.editable || !binding.is_defined() { return "null" }
             let name = runtime.decode<NewName>(query.params, "newName")?.name
             let edits = index.rename(hit.binding, name) catch { grammar.Error { at, message } => fail invalid(grammar.Error { at, message }) }
             let changes = [runtime.TextEdit { range: lines.range(edit.start, edit.end)?, text: edit.text.clone() } for edit in edits]
             runtime.workspace_edit(buffer, server.versioned, changes)
         }
-        _ => fail runtime.Error.invalid(0, "unknown method ${query.method}")
+        _ => "null"
     }
 }
 
 pub fn respond(mut server: runtime.Server, body: str) -> Option<str> {
     let features = "$FEATURES,\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":$TOKEN_TYPES,\"tokenModifiers\":[\"declaration\",\"definition\"]},\"full\":true}"
-    match server.accept(notation.LANGUAGE, body, features) {
+    match server.accept(notation.LANGUAGE, body, OFFERED, features) {
         .Nothing => .None
         .Reply(text) => .Some(text)
         .Changed(i) => .Some(server.buffers[i].publish(try { issues(server.buffers[i])? }))

@@ -109,9 +109,31 @@ pub struct Server {
     pub buffers: Vec<Buffer> = []
 }
 
+@derive(Copy, Eq, std.Name, std.FromName)
+pub enum Method {
+    @std.Name(text: "initialize") Initialize
+    @std.Name(text: "shutdown") Shutdown
+    @std.Name(text: "exit") Exit
+    @std.Name(text: "textDocument/didOpen") DidOpen
+    @std.Name(text: "textDocument/didChange") DidChange
+    @std.Name(text: "textDocument/didClose") DidClose
+    @std.Name(text: "textDocument/completion") Completion
+    @std.Name(text: "textDocument/hover") Hover
+    @std.Name(text: "textDocument/definition") Definition
+    @std.Name(text: "textDocument/references") References
+    @std.Name(text: "textDocument/documentSymbol") DocumentSymbol
+    @std.Name(text: "textDocument/prepareRename") PrepareRename
+    @std.Name(text: "textDocument/rename") Rename
+    @std.Name(text: "textDocument/formatting") Formatting
+    @std.Name(text: "textDocument/foldingRange") FoldingRange
+    @std.Name(text: "textDocument/selectionRange") SelectionRange
+    @std.Name(text: "textDocument/semanticTokens/full") SemanticTokens
+    @std.Name(text: "textDocument/codeAction") CodeAction
+}
+
 pub struct Query {
     pub id: str
-    pub method: str
+    pub method: Method
     pub params: str
     pub buffer: u64
 }
@@ -154,6 +176,7 @@ pub struct Issue {
 @derive(std.Json)
 struct Diagnostics {
     uri: str
+    @std.Json(omit_empty: true)
     version: Option<i64> = .None
     diagnostics: Vec<Issue>
 }
@@ -182,7 +205,7 @@ fn supports_versions(params: str) -> bool {
     value is .Bool(true)
 }
 
-pub fn Server.accept(mut server: Server, language: Language, body: str, features: str) -> Incoming {
+pub fn Server.accept(mut server: Server, language: Language, body: str, offered: [Method], features: str) -> Incoming {
     let message = std.json.decode<Message>(body) ?? {
         let readable = (try std.json.decode<std.json.Value>(body)).is_ok()
         return .Reply(if readable { refused("null", -32600, "invalid request") } else { refused("null", -32700, "invalid JSON") })
@@ -194,37 +217,42 @@ pub fn Server.accept(mut server: Server, language: Language, body: str, features
     }
     let id = message.id
     if server.phase == .Stopping { return .Reply(refused(id, -32600, "server shut down")) }
-    if message.method == "initialize" {
+    let method = Method.from_name(message.method)
+    if method == .Some(.Initialize) {
         if server.phase != .Waiting { return .Reply(refused(id, -32600, "server already initialized")) }
         server.phase = .Running
         server.versioned = supports_versions(message.params)
         return .Reply(accepted(id, "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}$features}}"))
     }
     if server.phase == .Waiting { return .Reply(refused(id, -32002, "server not initialized")) }
-    if message.method == "shutdown" {
+    if method == .Some(.Shutdown) {
         server.phase = .Stopping
         return .Reply(accepted(id, "null"))
     }
-    let target = std.json.decode<Target>(message.params) ?? return .Reply(refused(id, -32601, "unknown method ${message.method}"))
+    let place = std.slice.find_index(offered) { other => method == .Some(other) } ?? {
+        return .Reply(refused(id, -32601, "unknown method ${message.method}"))
+    }
+    let target = std.json.decode<Target>(message.params) ?? return .Reply(refused(id, -32602, "expected a text document"))
     let buffer = server.find(target.document.uri) ?? return .Reply(refused(id, -32602, "document not open"))
     if !server.buffers[buffer].synced { return .Reply(refused(id, -32602, "document needs full synchronization")) }
-    .Query(Query { id, method: message.method, params: message.params, buffer })
+    .Query(Query { id, method: offered[place], params: message.params, buffer })
 }
 
 fn Server.find(server: Server, uri: str) -> Option<u64> { server.buffers.find_index { buffer => buffer.uri == uri } }
 
 fn Server.notified(mut server: Server, language: Language, message: Message) -> Incoming {
-    if message.method == "exit" {
+    let method = Method.from_name(message.method) ?? return .Nothing
+    if method == .Exit {
         server.clean = server.phase == .Stopping
         server.phase = .Stopped
         return .Nothing
     }
     if server.phase != .Running { return .Nothing }
     let result = try {
-        match message.method {
-            "textDocument/didOpen" => server.open(language, decode<Open>(message.params, "didOpen parameters")?)?
-            "textDocument/didChange" => server.change(language, message.params)?
-            "textDocument/didClose" => server.close(decode<Target>(message.params, "didClose parameters")?.document.uri)
+        match method {
+            .DidOpen => server.open(language, decode<Open>(message.params, "didOpen parameters")?)?
+            .DidChange => server.change(language, message.params)?
+            .DidClose => server.close(decode<Target>(message.params, "didClose parameters")?.document.uri)
             _ => Incoming.Nothing
         }
     }

@@ -36,10 +36,7 @@ pub fn Document.syntax(document: Document, language: Language) -> Syntax fails {
     Syntax.of(document.tree(language)?, [found.token for found in document.matches])?
 }
 
-pub fn syntax_features(formats: bool) -> str {
-    let formatting = if formats { ",\"documentFormattingProvider\":true" } else { "" }
-    ",\"hoverProvider\":true,\"completionProvider\":{},\"selectionRangeProvider\":true,\"foldingRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}$formatting"
-}
+const PROVIDERS: str = ",\"hoverProvider\":true,\"completionProvider\":{},\"selectionRangeProvider\":true,\"foldingRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
 
 fn Syntax.around(syntax: Syntax, at: u64) -> Vec<u64> fails { Error } {
     [id for id in syntax.path(syntax.node_at(at)?) if syntax.tree.nodes[id].start <= at && at < syntax.tree.nodes[id].end]
@@ -187,34 +184,34 @@ fn Language.format_edits(language: Language, lines: Lines, style: Style) -> Vec<
 pub fn Language.answer(language: Language, server: Server, query: Query, style: Option<Style>) -> str fails { Error } {
     let buffer = server.buffers[query.buffer]
     let lines = Lines.of(buffer.document.source)
-    match query.method {
-        "textDocument/completion" => {
-            let cursor = decode<Cursor>(query.params, "position")?
-            return std.json.encode(language.hints(lines, lines.offset(cursor.position)?))
-        }
-        "textDocument/codeAction" => {
-            return language.fixes(buffer, server.versioned, lines, decode<ActionQuery>(query.params, "range")?)?
-        }
-        "textDocument/hover" | "textDocument/selectionRange" | "textDocument/foldingRange" | "textDocument/formatting" => {}
-        _ => fail Error.invalid(0, "unknown method ${query.method}")
+    if query.method == .Completion {
+        let cursor = decode<Cursor>(query.params, "position")?
+        return std.json.encode(language.hints(lines, lines.offset(cursor.position)?))
+    }
+    if query.method == .CodeAction {
+        return language.fixes(buffer, server.versioned, lines, decode<ActionQuery>(query.params, "range")?)?
     }
     if buffer.document.error.is_some() { return "null" }
     match query.method {
-        "textDocument/formatting" => {
-            let .Some(rules) = style else { fail Error.invalid(0, "no formatting style configured") }
-            std.json.encode(language.format_edits(lines, rules)?)
-        }
-        "textDocument/foldingRange" => std.json.encode(buffer.document.tree(language)?.folds(lines)?)
-        "textDocument/hover" => {
+        .Hover => {
             let at = lines.offset(decode<Cursor>(query.params, "position")?.position)?
             language.hover_at(buffer.document.syntax(language)?, lines, at)?
         }
-        _ => buffer.document.syntax(language)?.selections(lines, decode<Positions>(query.params, "positions")?.positions)?
+        .SelectionRange => buffer.document.syntax(language)?.selections(lines, decode<Positions>(query.params, "positions")?.positions)?
+        .FoldingRange => std.json.encode(buffer.document.tree(language)?.folds(lines)?)
+        .Formatting => std.json.encode(language.format_edits(lines, style ?? return "null")?)
+        _ => "null"
     }
 }
 
 pub fn Language.respond(language: Language, mut server: Server, body: str, style: Option<Style>) -> Option<str> {
-    match server.accept(language, body, syntax_features(style.is_some())) {
+    let offered: Vec<Method> = [.Hover, .Completion, .SelectionRange, .FoldingRange, .CodeAction]
+    let features = PROVIDERS.clone()
+    if style.is_some() {
+        offered.push(.Formatting)
+        features.push(",\"documentFormattingProvider\":true")
+    }
+    match server.accept(language, body, offered, features) {
         .Nothing => .None
         .Reply(text) => .Some(text)
         .Changed(i) => .Some(server.buffers[i].publish(try { server.buffers[i].syntax_issues()? }))

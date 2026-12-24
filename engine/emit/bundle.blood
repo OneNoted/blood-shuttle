@@ -1743,9 +1743,31 @@ pub struct Server {
     pub buffers: Vec<Buffer> = []
 }
 
+@derive(Copy, Eq, std.Name, std.FromName)
+pub enum Method {
+    @std.Name(text: "initialize") Initialize
+    @std.Name(text: "shutdown") Shutdown
+    @std.Name(text: "exit") Exit
+    @std.Name(text: "textDocument/didOpen") DidOpen
+    @std.Name(text: "textDocument/didChange") DidChange
+    @std.Name(text: "textDocument/didClose") DidClose
+    @std.Name(text: "textDocument/completion") Completion
+    @std.Name(text: "textDocument/hover") Hover
+    @std.Name(text: "textDocument/definition") Definition
+    @std.Name(text: "textDocument/references") References
+    @std.Name(text: "textDocument/documentSymbol") DocumentSymbol
+    @std.Name(text: "textDocument/prepareRename") PrepareRename
+    @std.Name(text: "textDocument/rename") Rename
+    @std.Name(text: "textDocument/formatting") Formatting
+    @std.Name(text: "textDocument/foldingRange") FoldingRange
+    @std.Name(text: "textDocument/selectionRange") SelectionRange
+    @std.Name(text: "textDocument/semanticTokens/full") SemanticTokens
+    @std.Name(text: "textDocument/codeAction") CodeAction
+}
+
 pub struct Query {
     pub id: str
-    pub method: str
+    pub method: Method
     pub params: str
     pub buffer: u64
 }
@@ -1788,6 +1810,7 @@ pub struct Issue {
 @derive(std.Json)
 struct Diagnostics {
     uri: str
+    @std.Json(omit_empty: true)
     version: Option<i64> = .None
     diagnostics: Vec<Issue>
 }
@@ -1816,7 +1839,7 @@ fn supports_versions(params: str) -> bool {
     value is .Bool(true)
 }
 
-pub fn Server.accept(mut server: Server, language: Language, body: str, features: str) -> Incoming {
+pub fn Server.accept(mut server: Server, language: Language, body: str, offered: [Method], features: str) -> Incoming {
     let message = std.json.decode<Message>(body) ?? {
         let readable = (try std.json.decode<std.json.Value>(body)).is_ok()
         return .Reply(if readable { refused("null", -32600, "invalid request") } else { refused("null", -32700, "invalid JSON") })
@@ -1828,37 +1851,42 @@ pub fn Server.accept(mut server: Server, language: Language, body: str, features
     }
     let id = message.id
     if server.phase == .Stopping { return .Reply(refused(id, -32600, "server shut down")) }
-    if message.method == "initialize" {
+    let method = Method.from_name(message.method)
+    if method == .Some(.Initialize) {
         if server.phase != .Waiting { return .Reply(refused(id, -32600, "server already initialized")) }
         server.phase = .Running
         server.versioned = supports_versions(message.params)
         return .Reply(accepted(id, "{\"serverInfo\":{\"name\":\"Shuttle\"},\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2}$features}}"))
     }
     if server.phase == .Waiting { return .Reply(refused(id, -32002, "server not initialized")) }
-    if message.method == "shutdown" {
+    if method == .Some(.Shutdown) {
         server.phase = .Stopping
         return .Reply(accepted(id, "null"))
     }
-    let target = std.json.decode<Target>(message.params) ?? return .Reply(refused(id, -32601, "unknown method ${message.method}"))
+    let place = std.slice.find_index(offered) { other => method == .Some(other) } ?? {
+        return .Reply(refused(id, -32601, "unknown method ${message.method}"))
+    }
+    let target = std.json.decode<Target>(message.params) ?? return .Reply(refused(id, -32602, "expected a text document"))
     let buffer = server.find(target.document.uri) ?? return .Reply(refused(id, -32602, "document not open"))
     if !server.buffers[buffer].synced { return .Reply(refused(id, -32602, "document needs full synchronization")) }
-    .Query(Query { id, method: message.method, params: message.params, buffer })
+    .Query(Query { id, method: offered[place], params: message.params, buffer })
 }
 
 fn Server.find(server: Server, uri: str) -> Option<u64> { server.buffers.find_index { buffer => buffer.uri == uri } }
 
 fn Server.notified(mut server: Server, language: Language, message: Message) -> Incoming {
-    if message.method == "exit" {
+    let method = Method.from_name(message.method) ?? return .Nothing
+    if method == .Exit {
         server.clean = server.phase == .Stopping
         server.phase = .Stopped
         return .Nothing
     }
     if server.phase != .Running { return .Nothing }
     let result = try {
-        match message.method {
-            "textDocument/didOpen" => server.open(language, decode<Open>(message.params, "didOpen parameters")?)?
-            "textDocument/didChange" => server.change(language, message.params)?
-            "textDocument/didClose" => server.close(decode<Target>(message.params, "didClose parameters")?.document.uri)
+        match method {
+            .DidOpen => server.open(language, decode<Open>(message.params, "didOpen parameters")?)?
+            .DidChange => server.change(language, message.params)?
+            .DidClose => server.close(decode<Target>(message.params, "didClose parameters")?.document.uri)
             _ => Incoming.Nothing
         }
     }
@@ -1978,10 +2006,7 @@ pub fn Document.syntax(document: Document, language: Language) -> Syntax fails {
     Syntax.of(document.tree(language)?, [found.token for found in document.matches])?
 }
 
-pub fn syntax_features(formats: bool) -> str {
-    let formatting = if formats { ",\"documentFormattingProvider\":true" } else { "" }
-    ",\"hoverProvider\":true,\"completionProvider\":{},\"selectionRangeProvider\":true,\"foldingRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}$formatting"
-}
+const PROVIDERS: str = ",\"hoverProvider\":true,\"completionProvider\":{},\"selectionRangeProvider\":true,\"foldingRangeProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
 
 fn Syntax.around(syntax: Syntax, at: u64) -> Vec<u64> fails { Error } {
     [id for id in syntax.path(syntax.node_at(at)?) if syntax.tree.nodes[id].start <= at && at < syntax.tree.nodes[id].end]
@@ -2129,34 +2154,34 @@ fn Language.format_edits(language: Language, lines: Lines, style: Style) -> Vec<
 pub fn Language.answer(language: Language, server: Server, query: Query, style: Option<Style>) -> str fails { Error } {
     let buffer = server.buffers[query.buffer]
     let lines = Lines.of(buffer.document.source)
-    match query.method {
-        "textDocument/completion" => {
-            let cursor = decode<Cursor>(query.params, "position")?
-            return std.json.encode(language.hints(lines, lines.offset(cursor.position)?))
-        }
-        "textDocument/codeAction" => {
-            return language.fixes(buffer, server.versioned, lines, decode<ActionQuery>(query.params, "range")?)?
-        }
-        "textDocument/hover" | "textDocument/selectionRange" | "textDocument/foldingRange" | "textDocument/formatting" => {}
-        _ => fail Error.invalid(0, "unknown method ${query.method}")
+    if query.method == .Completion {
+        let cursor = decode<Cursor>(query.params, "position")?
+        return std.json.encode(language.hints(lines, lines.offset(cursor.position)?))
+    }
+    if query.method == .CodeAction {
+        return language.fixes(buffer, server.versioned, lines, decode<ActionQuery>(query.params, "range")?)?
     }
     if buffer.document.error.is_some() { return "null" }
     match query.method {
-        "textDocument/formatting" => {
-            let .Some(rules) = style else { fail Error.invalid(0, "no formatting style configured") }
-            std.json.encode(language.format_edits(lines, rules)?)
-        }
-        "textDocument/foldingRange" => std.json.encode(buffer.document.tree(language)?.folds(lines)?)
-        "textDocument/hover" => {
+        .Hover => {
             let at = lines.offset(decode<Cursor>(query.params, "position")?.position)?
             language.hover_at(buffer.document.syntax(language)?, lines, at)?
         }
-        _ => buffer.document.syntax(language)?.selections(lines, decode<Positions>(query.params, "positions")?.positions)?
+        .SelectionRange => buffer.document.syntax(language)?.selections(lines, decode<Positions>(query.params, "positions")?.positions)?
+        .FoldingRange => std.json.encode(buffer.document.tree(language)?.folds(lines)?)
+        .Formatting => std.json.encode(language.format_edits(lines, style ?? return "null")?)
+        _ => "null"
     }
 }
 
 pub fn Language.respond(language: Language, mut server: Server, body: str, style: Option<Style>) -> Option<str> {
-    match server.accept(language, body, syntax_features(style.is_some())) {
+    let offered: Vec<Method> = [.Hover, .Completion, .SelectionRange, .FoldingRange, .CodeAction]
+    let features = PROVIDERS.clone()
+    if style.is_some() {
+        offered.push(.Formatting)
+        features.push(",\"documentFormattingProvider\":true")
+    }
+    match server.accept(language, body, offered, features) {
         .Nothing => .None
         .Reply(text) => .Some(text)
         .Changed(i) => .Some(server.buffers[i].publish(try { server.buffers[i].syntax_issues()? }))

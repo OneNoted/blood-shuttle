@@ -116,7 +116,10 @@ test "Requests wait for initialize and stop after shutdown" {
     assert client.ask("unknown", "{}").contains("-32002") && client.open("a") == ""
     assert client.ask("initialize", "{}").starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"雪\",\"result\":")
     assert client.ask("initialize", "{}").contains("-32600") && client.tell("initialized", "{}") == ""
-    assert client.ask("unknown", "null").contains("-32601") && client.tell("textDocument/didOpen", "{}").contains("window/logMessage")
+    for method in ["unknown", "textDocument/rename", "textDocument/formatting", "exit"] {
+        assert client.ask(method, "{\"textDocument\":{\"uri\":\"file:a\"}}").contains("-32601")
+    }
+    assert client.ask("textDocument/hover", "null").contains("-32602") && client.tell("textDocument/didOpen", "{}").contains("window/logMessage")
     assert client.send("{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"id\":0}") == "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":null}"
     assert client.ask("shutdown", "{}").contains("-32600") && client.tell("exit", "null") == "" && client.server.clean
 }
@@ -157,7 +160,7 @@ test "Closed documents are forgotten" {
         let client = board()?
         let _ = client.open("[1]")
         assert client.open("[1]").contains("already open") && client.ask("textDocument/hover", at(0, 1)).contains("@number")
-        assert client.tell("textDocument/didClose", at(0, 0)).contains("\"diagnostics\":[]")
+        assert client.tell("textDocument/didClose", at(0, 0)).ends_with("\"params\":{\"uri\":\"file:a\",\"diagnostics\":[]}}")
         assert client.ask("textDocument/hover", at(0, 1)).contains("document not open")
     }
 }
